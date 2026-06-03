@@ -1,0 +1,44 @@
+/* ShipBG AI Address Normalization — checkout suggestion banner. */
+
+.shipbg-address-suggestion {
+	margin: 8px 0 16px;
+	padding: 12px 14px;
+	border-left: 4px solid #2271b1;
+	background: #f6fbff;
+	border-radius: 4px;
+	font-size: 0.95em;
+	line-height: 1.4;
+}
+
+.shipbg-address-suggestion__heading {
+	font-weight: 600;
+	margin-bottom: 6px;
+	color: #1d2327;
+}
+
+.shipbg-address-suggestion__body {
+	margin-bottom: 8px;
+	color: #1d2327;
+}
+
+.shipbg-address-suggestion__provider {
+	font-size: 0.85em;
+	color: #50575e;
+	margin-bottom: 8px;
+}
+
+.shipbg-address-suggestion__confidence {
+	opacity: 0.7;
+}
+
+.shipbg-address-suggestion__actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.shipbg-address-suggestion__actions .button {
+	min-height: 30px;
+	line-height: 28px;
+	font-size: 0.9em;
+}

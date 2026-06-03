@@ -1,0 +1,235 @@
+/**
+ * ShipBG Tracking Timeline Styles
+ */
+
+.shipbg-tracking-timeline {
+	margin-top: 2rem;
+	padding: 1.5rem;
+	background-color: #f9fafb;
+	border-radius: 0.5rem;
+	border: 1px solid #e5e7eb;
+	font-family: inherit;
+}
+
+.shipbg-tracking-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 1.5rem;
+	flex-wrap: wrap;
+	gap: 1rem;
+}
+
+.shipbg-tracking-title {
+	font-size: 1.25rem;
+	font-weight: 600;
+	color: #111827;
+	margin: 0;
+}
+
+.shipbg-tracking-code {
+	font-size: 0.875rem;
+	color: #6b7280;
+	margin-left: 0.5rem;
+	font-weight: 400;
+}
+
+.shipbg-refresh-button {
+	background-color: #fff;
+	border: 1px solid #d1d5db;
+	color: #374151;
+	padding: 0.5rem 1rem;
+	border-radius: 0.375rem;
+	cursor: pointer;
+	font-size: 0.875rem;
+	transition: all 0.2s;
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+}
+
+.shipbg-refresh-button:hover {
+	background-color: #f3f4f6;
+	border-color: #9ca3af;
+	text-decoration: none;
+}
+
+.shipbg-timeline {
+	position: relative;
+	padding-left: 2rem;
+	border-left: 2px solid #e5e7eb;
+	margin-left: 0.5rem;
+}
+
+.shipbg-timeline-item {
+	position: relative;
+	padding-bottom: 2rem;
+}
+
+.shipbg-timeline-item:last-child {
+	padding-bottom: 0;
+}
+
+.shipbg-timeline-marker {
+	position: absolute;
+	left: -2.475rem; /* -2rem padding - 0.4375rem half-width - 1px border-offset */
+	top: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+	border-radius: 50%;
+	background-color: #e5e7eb;
+	border: 2px solid #fff;
+	box-shadow: 0 0 0 1px #e5e7eb;
+	z-index: 10;
+}
+
+.shipbg-timeline-item.current .shipbg-timeline-marker {
+	width: 1.25rem;
+	height: 1.25rem;
+	left: -2.6625rem; /* -2rem - 0.625rem - 1px */
+	background-color: #3b82f6; /* Default current */
+	box-shadow: 0 0 0 2px #dbeafe;
+}
+
+/* Status Colors - Base */
+.shipbg-timeline-item.shipbg-status-delivered .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-completed .shipbg-timeline-marker {
+	background-color: #22c55e;
+}
+
+.shipbg-timeline-item.shipbg-status-in-transit .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-out-for-delivery .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-picked-up .shipbg-timeline-marker {
+	background-color: #3b82f6;
+}
+
+.shipbg-timeline-item.shipbg-status-pending .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-accepted .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-label-generated .shipbg-timeline-marker {
+	background-color: #eab308;
+}
+
+.shipbg-timeline-item.shipbg-status-failed .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-cancelled .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-returned .shipbg-timeline-marker,
+.shipbg-timeline-item.shipbg-status-failed-delivery .shipbg-timeline-marker {
+	background-color: #ef4444;
+}
+
+/* Status Colors - Current Item Overrides */
+.shipbg-timeline-item.current.shipbg-status-delivered .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-completed .shipbg-timeline-marker {
+	box-shadow: 0 0 0 2px #dcfce7;
+}
+
+.shipbg-timeline-item.current.shipbg-status-in-transit .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-out-for-delivery .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-picked-up .shipbg-timeline-marker {
+	box-shadow: 0 0 0 2px #dbeafe;
+}
+
+.shipbg-timeline-item.current.shipbg-status-pending .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-accepted .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-label-generated .shipbg-timeline-marker {
+	box-shadow: 0 0 0 2px #fef9c3;
+}
+
+.shipbg-timeline-item.current.shipbg-status-failed .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-cancelled .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-returned .shipbg-timeline-marker,
+.shipbg-timeline-item.current.shipbg-status-failed-delivery .shipbg-timeline-marker {
+	box-shadow: 0 0 0 2px #fee2e2;
+}
+
+.shipbg-timeline-content {
+	background: #fff;
+	padding: 1rem;
+	border-radius: 0.5rem;
+	border: 1px solid #f3f4f6;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+	position: relative;
+	top: -0.25rem; /* Align with marker */
+}
+
+.shipbg-event-status {
+	font-weight: 600;
+	color: #111827;
+	margin-bottom: 0.25rem;
+	display: block;
+}
+
+.shipbg-event-meta {
+	font-size: 0.875rem;
+	color: #6b7280;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	margin-bottom: 0.5rem;
+}
+
+.shipbg-event-time,
+.shipbg-event-location {
+	display: flex;
+	align-items: center;
+}
+
+.shipbg-event-description {
+	font-size: 0.875rem;
+	color: #374151;
+	margin: 0;
+}
+
+/* Loading state */
+.shipbg-refresh-button.loading {
+	opacity: 0.7;
+	cursor: not-allowed;
+}
+
+.shipbg-refresh-spinner {
+	display: none;
+	width: 1rem;
+	height: 1rem;
+	border: 2px solid rgba(0, 0, 0, 0.1);
+	border-radius: 50%;
+	border-top-color: #374151;
+	animation: shipbg-spin 1s ease-in-out infinite;
+	margin-right: 0.5rem;
+}
+
+.shipbg-refresh-button.loading .shipbg-refresh-spinner {
+	display: inline-block;
+}
+
+@keyframes shipbg-spin {
+
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* Responsive */
+@media (max-width: 640px) {
+
+	.shipbg-tracking-timeline {
+		padding: 1rem;
+	}
+
+	.shipbg-timeline {
+		padding-left: 1.5rem;
+		margin-left: 0.25rem;
+	}
+
+	.shipbg-timeline-marker {
+		left: -1.975rem;
+	}
+
+	.shipbg-timeline-item.current .shipbg-timeline-marker {
+		left: -2.1625rem;
+	}
+
+	.shipbg-event-meta {
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+}
+

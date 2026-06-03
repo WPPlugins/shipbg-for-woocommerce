@@ -1,0 +1,588 @@
+<?php
+/**
+ * Client file.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+namespace ShipBG\WooCommerce\API;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+
+use ShipBG\WooCommerce\API\ApiException;
+use ShipBG\WooCommerce\API\Exceptions\AuthenticationException;
+use ShipBG\WooCommerce\API\Exceptions\AuthorizationException;
+use ShipBG\WooCommerce\API\Exceptions\ConnectionException;
+use ShipBG\WooCommerce\API\Exceptions\NotFoundException;
+use ShipBG\WooCommerce\API\Exceptions\RateLimitException;
+use ShipBG\WooCommerce\API\Exceptions\ValidationException;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Central HTTP client for ShipBG API communication.
+ */
+class Client {
+
+	/**
+	 * Base API URL.
+	 *
+	 * @var string
+	 */
+	private $api_url;
+
+	/**
+	 * Sanctum bearer token.
+	 *
+	 * @var string
+	 */
+	private $token;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param string $api_url Base API URL.
+	 * @param string $token Bearer token.
+	 */
+	public function __construct( $api_url, $token ) {
+		$this->api_url = rtrim( (string) $api_url, '/' );
+		$this->token   = (string) $token;
+	}
+
+	/**
+	 * Execute GET request.
+	 *
+	 * @param string               $endpoint API endpoint.
+	 * @param array<string, mixed> $query Query params.
+	 * @param array<string, mixed> $args Additional request args.
+	 * @return mixed
+	 */
+	public function get( $endpoint, array $query = array(), array $args = array() ) {
+		return $this->request( 'GET', $endpoint, null, $query, $args );
+	}
+
+	/**
+	 * Build a full URL for direct HTTP requests (e.g. binary downloads).
+	 *
+	 * @param string               $endpoint Relative endpoint.
+	 * @param array<string, mixed> $query    Query args.
+	 * @return string
+	 */
+	public function get_download_url( string $endpoint, array $query = array() ): string {
+		return $this->build_url( $endpoint, $query );
+	}
+
+	/**
+	 * Execute a raw GET request that returns the WP HTTP response (not JSON-decoded).
+	 *
+	 * Used for binary downloads (e.g. PDF labels) where JSON decoding would corrupt the content.
+	 *
+	 * @param string $url     Full URL.
+	 * @param int    $timeout Timeout in seconds.
+	 * @return array|\WP_Error Raw WP HTTP response.
+	 */
+	public function raw_get( string $url, int $timeout = 30 ) {
+		return wp_remote_get(
+			$url,
+			array(
+				'timeout' => max( 1, $timeout ),
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $this->token,
+					'Accept'        => 'application/pdf',
+				),
+			)
+		);
+	}
+
+	/**
+	 * Execute POST request.
+	 *
+	 * @param string               $endpoint API endpoint.
+	 * @param array<string, mixed> $data Request payload.
+	 * @param array<string, mixed> $args Additional request args.
+	 * @return mixed
+	 */
+	public function post( $endpoint, array $data = array(), array $args = array() ) {
+		return $this->request( 'POST', $endpoint, $data, array(), $args );
+	}
+
+	/**
+	 * Execute PUT request.
+	 *
+	 * @param string               $endpoint API endpoint.
+	 * @param array<string, mixed> $data Request payload.
+	 * @param array<string, mixed> $args Additional request args.
+	 * @return mixed
+	 */
+	public function put( $endpoint, array $data = array(), array $args = array() ) {
+		return $this->request( 'PUT', $endpoint, $data, array(), $args );
+	}
+
+	/**
+	 * Execute PATCH request.
+	 *
+	 * @param string               $endpoint API endpoint.
+	 * @param array<string, mixed> $data Request payload.
+	 * @param array<string, mixed> $args Additional request args.
+	 * @return mixed
+	 */
+	public function patch( $endpoint, array $data = array(), array $args = array() ) {
+		return $this->request( 'PATCH', $endpoint, $data, array(), $args );
+	}
+
+	/**
+	 * Execute DELETE request.
+	 *
+	 * @param string               $endpoint API endpoint.
+	 * @param array<string, mixed> $data Request payload.
+	 * @param array<string, mixed> $args Additional request args.
+	 * @return mixed
+	 */
+	public function delete( $endpoint, array $data = array(), array $args = array() ) {
+		return $this->request( 'DELETE', $endpoint, $data, array(), $args );
+	}
+
+	/**
+	 * Execute GET request and return pagination metadata.
+	 *
+	 * @param string               $endpoint API endpoint.
+	 * @param array<string, mixed> $query Query params.
+	 * @param array<string, mixed> $args Additional request args.
+	 * @return array<string, mixed>
+	 */
+	public function get_paginated( $endpoint, array $query = array(), array $args = array() ) {
+		$response = $this->request( 'GET', $endpoint, null, $query, $args, true );
+
+		return array(
+			'data'  => isset( $response['data'] ) ? $response['data'] : array(),
+			'links' => isset( $response['links'] ) && is_array( $response['links'] ) ? $response['links'] : array(),
+			'meta'  => isset( $response['meta'] ) && is_array( $response['meta'] ) ? $response['meta'] : array(),
+		);
+	}
+
+	/**
+	 * Execute API request with one-time 429 retry support.
+	 *
+	 * @param string                    $method HTTP method.
+	 * @param string                    $endpoint API endpoint.
+	 * @param array<string, mixed>|null $body Request body.
+	 * @param array<string, mixed>      $query Query params.
+	 * @param array<string, mixed>      $args Additional request args.
+	 * @param bool                      $include_meta Include links/meta in output.
+	 * @param bool                      $has_retried Whether a rate-limit retry already happened.
+	 *
+	 * @throws ConnectionException When transport fails.
+	 * @throws ApiException On HTTP error responses (including subtypes).
+	 *
+	 * @return mixed
+	 */
+	private function request( $method, $endpoint, $body = null, array $query = array(), array $args = array(), $include_meta = false, $has_retried = false ) {
+		$method = strtoupper( (string) $method );
+		$url    = $this->build_url( (string) $endpoint, $query );
+
+		$timeout = (int) $this->call_wp_function(
+			'apply_filters',
+			array(
+				'shipbg_api_timeout',
+				30,
+				$method,
+				$endpoint,
+			)
+		);
+
+		$headers = array(
+			'Authorization' => 'Bearer ' . $this->token,
+			'Accept'        => 'application/json',
+			'User-Agent'    => 'ShipBG-WooCommerce/' . $this->get_plugin_version(),
+		);
+
+		// Only advertise a JSON body when we actually have one. Some
+		// Laravel middleware pipelines treat `Content-Type: application/json`
+		// on a GET as "look for params in the body" and ignore the
+		// query string — which silently blanked out /geocode?q=... for
+		// months until we isolated it against the staging backend.
+		if ( null !== $body ) {
+			$headers['Content-Type'] = 'application/json';
+		}
+
+		// Merge caller-supplied headers (e.g. cache directives) into the base
+		// set without losing Authorization / Accept / User-Agent. A plain
+		// array_merge at the request_args level would replace the whole
+		// 'headers' entry whenever a caller passed even a single extra header.
+		$caller_args = $args;
+		if ( isset( $caller_args['headers'] ) && is_array( $caller_args['headers'] ) ) {
+			$headers = array_merge( $headers, $caller_args['headers'] );
+			unset( $caller_args['headers'] );
+		}
+
+		// Transport-layer idempotency. Endpoints protected by the backend's
+		// EnforceIdempotency middleware require a non-empty Idempotency-Key
+		// header. Callers declare intent with `'idempotent' => true`; the
+		// Client mints one fresh UUID per call so that the internal 429-retry
+		// path replays the same key (replay protection), while each fresh
+		// `post(...)` invocation is treated as a distinct attempt
+		// (Stripe convention). Centralising this here keeps Service classes
+		// free of HTTP-level concerns — see "Architectural Role" in AGENTS.md.
+		if ( isset( $caller_args['idempotent'] ) && true === $caller_args['idempotent'] ) {
+			if ( ! isset( $headers['Idempotency-Key'] ) || '' === (string) $headers['Idempotency-Key'] ) {
+				$headers['Idempotency-Key'] = (string) $this->call_wp_function( 'wp_generate_uuid4', array() );
+			}
+		}
+		unset( $caller_args['idempotent'] );
+
+		$request_args = array_merge(
+			array(
+				'timeout' => max( 1, $timeout ),
+				'headers' => $headers,
+			),
+			$caller_args
+		);
+
+		if ( null !== $body ) {
+			$request_args['body'] = (string) $this->call_wp_function( 'wp_json_encode', array( $body ) );
+		}
+
+		/**
+		 * Filters ShipBG API request arguments before dispatch.
+		 *
+		 * @param array<string, mixed> $request_args Prepared request args.
+		 * @param string               $method HTTP method.
+		 * @param string               $url Resolved request URL.
+		 * @param string               $endpoint Relative endpoint.
+		 * @return array<string, mixed>
+		 */
+		$request_args = $this->call_wp_function( 'apply_filters', array( 'shipbg_api_request_args', $request_args, $method, $url, $endpoint ) );
+
+		try {
+			$response = $this->dispatch_request( $method, $url, $request_args );
+
+			if ( ( is_object( $response ) && 'WP_Error' === get_class( $response ) ) || (bool) $this->call_wp_function( 'is_wp_error', array( $response ) ) ) {
+				$error_message = 'ShipBG API connection failed.';
+
+				if ( is_object( $response ) && method_exists( $response, 'get_error_message' ) ) {
+					$error_message = (string) $response->get_error_message();
+				}
+
+				throw new ConnectionException( $error_message, 0 );
+			}
+
+			$status_code = (int) $this->call_wp_function( 'wp_remote_retrieve_response_code', array( $response ) );
+			$body_data   = $this->decode_response_body( (string) $this->call_wp_function( 'wp_remote_retrieve_body', array( $response ) ) );
+
+			if ( 429 === $status_code && ! $has_retried ) {
+				$retry_after = $this->get_retry_after_seconds( $response );
+
+				/**
+				 * Filters whether the client retries once on HTTP 429.
+				 *
+				 * @param bool                 $should_retry Whether retry should happen.
+				 * @param int                  $retry_after Retry delay in seconds.
+				 * @param string               $method HTTP method.
+				 * @param string               $endpoint Relative endpoint.
+				 * @param array<string, mixed> $response Raw WP HTTP response.
+				 * @return bool
+				 */
+				$should_retry = (bool) $this->call_wp_function(
+					'apply_filters',
+					array( 'shipbg_rate_limit_retry', true, $retry_after, $method, $endpoint, $response )
+				);
+
+				if ( $should_retry ) {
+					if ( $retry_after > 0 ) {
+						sleep( $retry_after );
+					}
+
+					return $this->request( $method, $endpoint, $body, $query, $args, $include_meta, true );
+				}
+			}
+
+			if ( $status_code < 200 || $status_code > 299 ) {
+				$this->throw_for_http_status( $status_code, $body_data, $response );
+			}
+
+			$parsed_response = $this->parse_success_response( $body_data, $include_meta );
+
+			/**
+			 * Filters ShipBG API parsed response.
+			 *
+			 * @param mixed                $parsed_response Parsed response data.
+			 * @param int                  $status_code HTTP status code.
+			 * @param array<string, mixed> $response Raw WP HTTP response.
+			 * @param string               $endpoint Relative endpoint.
+			 * @param string               $method HTTP method.
+			 * @return mixed
+			 */
+			return $this->call_wp_function( 'apply_filters', array( 'shipbg_api_response', $parsed_response, $status_code, $response, $endpoint, $method ) );
+		} catch ( ApiException $exception ) {
+			/**
+			 * Fires when a ShipBG API request fails with an exception.
+			 *
+			 * @param ApiException $exception API exception instance.
+			 * @param string       $method HTTP method.
+			 * @param string       $endpoint Relative endpoint.
+			 * @param array<string, mixed> $args Request arguments used for request.
+			 */
+			$this->call_wp_function( 'do_action', array( 'shipbg_api_request_failed', $exception, $method, $endpoint, $request_args ) );
+
+			throw $exception;
+		}
+	}
+
+	/**
+	 * Dispatches request using WordPress HTTP API methods.
+	 *
+	 * @param string               $method HTTP method.
+	 * @param string               $url URL.
+	 * @param array<string, mixed> $request_args Request args.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	private function dispatch_request( $method, $url, array $request_args ) {
+		if ( 'GET' === $method ) {
+			return $this->call_wp_function( 'wp_remote_get', array( $url, $request_args ) );
+		}
+
+		if ( 'POST' === $method ) {
+			return $this->call_wp_function( 'wp_remote_post', array( $url, $request_args ) );
+		}
+
+		$request_args['method'] = $method;
+
+		return $this->call_wp_function( 'wp_remote_request', array( $url, $request_args ) );
+	}
+
+	/**
+	 * Builds full request URL.
+	 *
+	 * @param string               $endpoint Relative endpoint.
+	 * @param array<string, mixed> $query Query args.
+	 * @return string
+	 */
+	private function build_url( $endpoint, array $query ) {
+		$endpoint = ltrim( $endpoint, '/' );
+		$url      = $this->api_url . '/' . $endpoint;
+
+		if ( ! empty( $query ) ) {
+			$url = (string) $this->call_wp_function( 'add_query_arg', array( $query, $url ) );
+		}
+
+		return $url;
+	}
+
+	/**
+	 * Decode JSON response body.
+	 *
+	 * @param string $body Raw body.
+	 * @return array<string, mixed>
+	 */
+	private function decode_response_body( $body ) {
+		if ( '' === trim( $body ) ) {
+			return array();
+		}
+
+		$decoded = json_decode( $body, true );
+
+		return is_array( $decoded ) ? $decoded : array();
+	}
+
+	/**
+	 * Parse successful API response.
+	 *
+	 * @param array<string, mixed> $body_data Decoded JSON body.
+	 * @param bool                 $include_meta Include links/meta metadata.
+	 * @return mixed
+	 */
+	private function parse_success_response( array $body_data, $include_meta ) {
+		$data = isset( $body_data['data'] ) ? $body_data['data'] : $body_data;
+
+		if ( ! $include_meta ) {
+			return $data;
+		}
+
+		return array(
+			'data'  => $data,
+			'links' => isset( $body_data['links'] ) && is_array( $body_data['links'] ) ? $body_data['links'] : array(),
+			'meta'  => isset( $body_data['meta'] ) && is_array( $body_data['meta'] ) ? $body_data['meta'] : array(),
+		);
+	}
+
+	/**
+	 * Resolve Retry-After header value.
+	 *
+	 * @param mixed $response Raw response.
+	 * @return int
+	 */
+	private function get_retry_after_seconds( $response ) {
+		$retry_after = (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'retry-after' ) );
+
+		if ( '' === $retry_after ) {
+			$retry_after = (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'Retry-After' ) );
+		}
+
+		$seconds = (int) $this->call_wp_function( 'absint', array( $retry_after ) );
+
+		if ( $seconds > 0 ) {
+			return $seconds;
+		}
+
+		$timestamp = strtotime( $retry_after );
+
+		if ( false === $timestamp ) {
+			return 1;
+		}
+
+		return max( 1, $timestamp - time() );
+	}
+
+	/**
+	 * Throw typed exception for HTTP error status.
+	 *
+	 * @param int                  $status_code HTTP status code.
+	 * @param array<string, mixed> $body_data Decoded response body.
+	 * @param mixed                $response Raw response.
+	 *
+	 * @throws AuthenticationException On 401 responses.
+	 * @throws AuthorizationException On 403 responses.
+	 * @throws NotFoundException On 404 responses.
+	 * @throws ValidationException On 422 responses.
+	 * @throws RateLimitException On 429 responses.
+	 * @throws ApiException On other error responses.
+	 *
+	 * @return void
+	 */
+	private function throw_for_http_status( $status_code, array $body_data, $response ) {
+		$message = $this->resolve_error_message( $status_code, $body_data );
+
+		if ( 401 === $status_code ) {
+			throw new AuthenticationException( esc_html( $message ), 401 );
+		}
+
+		if ( 403 === $status_code ) {
+			throw new AuthorizationException( esc_html( $message ), 403 );
+		}
+
+		if ( 404 === $status_code ) {
+			throw new NotFoundException( esc_html( $message ), 404 );
+		}
+
+		if ( 422 === $status_code ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- normalize_validation_errors returns array, not output.
+			throw new ValidationException( esc_html( $message ), $this->normalize_validation_errors( $body_data ), 422 );
+		}
+
+		if ( 429 === $status_code ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- get_retry_after_seconds returns int, not output.
+			throw new RateLimitException( esc_html( $message ), 429, $this->get_retry_after_seconds( $response ) );
+		}
+
+		throw new ApiException( esc_html( $message ), (int) $status_code );
+	}
+
+	/**
+	 * Resolve API error message from payload.
+	 *
+	 * @param int                  $status_code HTTP status code.
+	 * @param array<string, mixed> $body_data Decoded response body.
+	 * @return string
+	 */
+	private function resolve_error_message( $status_code, array $body_data ) {
+		foreach ( array( 'detail', 'message', 'title' ) as $key ) {
+			if ( isset( $body_data[ $key ] ) && is_string( $body_data[ $key ] ) && '' !== trim( $body_data[ $key ] ) ) {
+				return $body_data[ $key ];
+			}
+		}
+
+		return sprintf( 'ShipBG API request failed with status %d.', (int) $status_code );
+	}
+
+	/**
+	 * Normalize validation errors into field => messages[] map.
+	 *
+	 * @param array<string, mixed> $body_data Decoded response body.
+	 * @return array<string, array<int, string>>
+	 */
+	private function normalize_validation_errors( array $body_data ) {
+		if ( ! isset( $body_data['errors'] ) || ! is_array( $body_data['errors'] ) ) {
+			return array();
+		}
+
+		$normalized = array();
+
+		$is_rfc7807_list = array_is_list( $body_data['errors'] )
+			&& isset( $body_data['errors'][0] )
+			&& is_array( $body_data['errors'][0] )
+			&& array_key_exists( 'field', $body_data['errors'][0] );
+
+		if ( $is_rfc7807_list ) {
+			foreach ( $body_data['errors'] as $entry ) {
+				if ( ! is_array( $entry ) ) {
+					continue;
+				}
+				$field   = isset( $entry['field'] ) && is_string( $entry['field'] ) ? $entry['field'] : '';
+				$message = isset( $entry['message'] ) && is_string( $entry['message'] ) ? $entry['message'] : '';
+				if ( '' === $field || '' === $message ) {
+					continue;
+				}
+				$normalized[ $field ][] = $message;
+			}
+
+			return $normalized;
+		}
+
+		foreach ( $body_data['errors'] as $field => $messages ) {
+			$field_key = is_string( $field ) ? $field : (string) $field;
+
+			if ( is_string( $messages ) ) {
+				$normalized[ $field_key ] = array( $messages );
+				continue;
+			}
+
+			if ( ! is_array( $messages ) ) {
+				continue;
+			}
+
+			$normalized[ $field_key ] = array_values(
+				array_filter(
+					$messages,
+					'is_string'
+				)
+			);
+		}
+
+		return $normalized;
+	}
+
+	/**
+	 * Call a WordPress function by name.
+	 *
+	 * @param string            $callable_name Function name.
+	 * @param array<int, mixed> $arguments Function arguments.
+	 *
+	 * @throws ApiException When the function does not exist.
+	 *
+	 * @return mixed
+	 */
+	private function call_wp_function( $callable_name, array $arguments = array() ) {
+		if ( ! function_exists( $callable_name ) ) {
+			throw new ApiException( sprintf( 'Required WordPress function is unavailable: %s', esc_html( (string) $callable_name ) ), 500 );
+		}
+
+		return call_user_func_array( $callable_name, $arguments );
+	}
+
+	/**
+	 * Get plugin version for HTTP user agent.
+	 *
+	 * @return string
+	 */
+	private function get_plugin_version() {
+		if ( defined( 'SHIPBG_VERSION' ) ) {
+			return (string) constant( 'SHIPBG_VERSION' );
+		}
+
+		return '1.0.0';
+	}
+}

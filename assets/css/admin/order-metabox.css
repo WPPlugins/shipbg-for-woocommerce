@@ -1,0 +1,638 @@
+/**
+ * ShipBG Order Meta Box Styles
+ *
+ * Replicates WooCommerce's native product-data tab layout, scoped to
+ * #shipbg-shipping to avoid conflicts. Mirrors WC's own admin.css rules
+ * for .panel-wrap, .wc-tabs, .woocommerce_options_panel, and .form-field.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+/* ==========================================================================
+   Tab Layout — mirrors #woocommerce-product-data rules from WC admin.css
+   ========================================================================== */
+
+#shipbg-shipping .panel-wrap {
+	background: #fff;
+	overflow: hidden;
+	position: relative;
+}
+
+/* Tab sidebar — same #fafafa bg + right border as WC product data */
+#shipbg-shipping ul.wc-tabs {
+	margin: 0;
+	width: 20%;
+	float: left;
+	line-height: 1em;
+	padding: 0 0 10px;
+	position: relative;
+	background-color: #fafafa;
+	border-right: 1px solid #eee;
+	box-sizing: border-box;
+	list-style: none;
+}
+
+/* Extend the sidebar background infinitely downward (WC trick) */
+#shipbg-shipping ul.wc-tabs::after {
+	content: "";
+	display: block;
+	width: 100%;
+	height: 9999em;
+	position: absolute;
+	bottom: -9999em;
+	left: 0;
+	background-color: #fafafa;
+	border-right: 1px solid #eee;
+}
+
+#shipbg-shipping ul.wc-tabs li {
+	margin: 0;
+	padding: 0;
+	display: block;
+	position: relative;
+}
+
+#shipbg-shipping ul.wc-tabs li a {
+	margin: 0;
+	padding: 10px;
+	display: block;
+	box-shadow: none;
+	text-decoration: none;
+	line-height: 20px !important;
+	border-bottom: 1px solid #eee;
+	color: #555;
+}
+
+#shipbg-shipping ul.wc-tabs li a span {
+	margin-left: 0.618em;
+	margin-right: 0.618em;
+}
+
+#shipbg-shipping ul.wc-tabs li a::before {
+	font-family: Dashicons;
+	speak: never;
+	font-weight: 400;
+	font-variant: normal;
+	text-transform: none;
+	line-height: 1;
+	-webkit-font-smoothing: antialiased;
+	content: "\f107";
+	text-decoration: none;
+	vertical-align: middle;
+}
+
+/* Tab-specific icons */
+#shipbg-shipping ul.wc-tabs li.general_tab a::before {
+	content: "\f107"; /* dashicons-admin-generic */
+}
+
+#shipbg-shipping ul.wc-tabs li.recipient_tab a::before {
+	content: "\f110"; /* dashicons-admin-users */
+}
+
+#shipbg-shipping ul.wc-tabs li.carrier_options_tab a::before {
+	content: "\f175"; /* dashicons-tag */
+}
+
+#shipbg-shipping ul.wc-tabs li.shipping_tracking_tab a::before {
+	content: "\f501"; /* dashicons-location */
+}
+
+/* Active tab — same #eee bg as WC */
+#shipbg-shipping ul.wc-tabs li.active a {
+	color: #555;
+	position: relative;
+	background-color: #eee;
+}
+
+/* Status + tracking code pinned at the bottom of the tab sidebar */
+#shipbg-shipping ul.wc-tabs li.shipbg-status-tab {
+	padding: 10px;
+	border-top: 1px solid #eee;
+	margin-top: auto;
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	background: #fafafa;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+#shipbg-shipping ul.wc-tabs li.shipbg-status-tab .shipbg-status-tab__tracking {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+}
+
+#shipbg-shipping ul.wc-tabs li.shipbg-status-tab code {
+	font-size: 11px;
+	word-break: break-all;
+}
+
+/* Panel content area — 80% right column */
+#shipbg-shipping .woocommerce_options_panel {
+	float: left;
+	width: 80%;
+	min-height: 175px;
+	box-sizing: border-box;
+	padding: 9px;
+	color: #555;
+}
+
+/* Options groups — same top/bottom borders as WC */
+#shipbg-shipping .woocommerce_options_panel .options_group {
+	border-top: 1px solid #fff;
+	border-bottom: 1px solid #eee;
+}
+
+#shipbg-shipping .woocommerce_options_panel .options_group:first-child {
+	border-top: 0;
+}
+
+#shipbg-shipping .woocommerce_options_panel .options_group:last-child {
+	border-bottom: 0;
+}
+
+#shipbg-shipping .woocommerce_options_panel .options_group fieldset {
+	margin: 9px 0;
+	font-size: 12px;
+	padding: 5px 9px;
+	line-height: 24px;
+}
+
+#shipbg-shipping .woocommerce_options_panel .options_group fieldset label {
+	width: auto;
+	float: none;
+}
+
+#shipbg-shipping .woocommerce_options_panel .options_group fieldset ul {
+	float: left;
+	width: 50%;
+	margin: 0;
+	padding: 0;
+}
+
+#shipbg-shipping .woocommerce_options_panel .options_group fieldset ul li {
+	margin: 0;
+	width: auto;
+}
+
+#shipbg-shipping .woocommerce_options_panel .options_group fieldset ul li input {
+	width: auto;
+	float: none;
+	margin-right: 4px;
+}
+
+/* ==========================================================================
+   Form Fields — mirrors .woocommerce_options_panel p.form-field from WC
+   ========================================================================== */
+
+#shipbg-shipping .woocommerce_options_panel fieldset.form-field,
+#shipbg-shipping .woocommerce_options_panel p.form-field {
+	padding: 8px 20px 8px 162px !important;
+	margin: 0 0 12px;
+	font-size: 12px;
+	line-height: 24px;
+	display: flow-root;
+}
+
+#shipbg-shipping .woocommerce_options_panel fieldset.form-field::after,
+#shipbg-shipping .woocommerce_options_panel p.form-field::after {
+	content: ".";
+	display: block;
+	height: 0;
+	clear: both;
+	visibility: hidden;
+}
+
+#shipbg-shipping .woocommerce_options_panel .form-field .woocommerce-help-tip {
+	font-size: 1.4em;
+}
+
+#shipbg-shipping .woocommerce_options_panel label {
+	float: left;
+	width: 150px;
+	padding: 0;
+	margin: 0 0 0 -150px;
+}
+
+#shipbg-shipping .woocommerce_options_panel label .required,
+#shipbg-shipping .woocommerce_options_panel label .req {
+	font-weight: 700;
+	font-style: normal;
+	color: #a00;
+}
+
+/* Force below the float:left input — WC's parent panel leaves it inline. */
+#shipbg-shipping .woocommerce_options_panel .description {
+	display: block;
+	clear: both;
+	float: none;
+	width: auto;
+	padding: 0;
+	margin: 6px 0 0;
+	color: #757575;
+	font-style: italic;
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+#shipbg-shipping .woocommerce_options_panel p.form-field > label,
+#shipbg-shipping .woocommerce_options_panel fieldset.form-field > label {
+	display: inline-block;
+	max-width: calc(100% - 24px);
+	vertical-align: middle;
+}
+
+#shipbg-shipping .woocommerce_options_panel p.form-field > label:has(> input[type="checkbox"]) {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	width: auto;
+	max-width: 100%;
+	margin: 0;
+	float: none;
+}
+
+#shipbg-shipping .woocommerce_options_panel input[type="text"],
+#shipbg-shipping .woocommerce_options_panel input[type="number"],
+#shipbg-shipping .woocommerce_options_panel input[type="email"],
+#shipbg-shipping .woocommerce_options_panel input[type="password"] {
+	width: 50%;
+	float: left;
+	margin: 0;
+}
+
+#shipbg-shipping .woocommerce_options_panel select {
+	float: left;
+	margin: 0;
+}
+
+#shipbg-shipping .woocommerce_options_panel textarea {
+	float: left;
+	height: 3.5em;
+	line-height: 1.5em;
+	vertical-align: top;
+	margin: 0;
+}
+
+#shipbg-shipping .woocommerce_options_panel input.button {
+	width: auto;
+	margin-left: 8px;
+}
+
+#shipbg-shipping .woocommerce_options_panel .select2-container {
+	float: left;
+}
+
+#shipbg-shipping .woocommerce_options_panel .short,
+#shipbg-shipping .woocommerce_options_panel input.short,
+#shipbg-shipping .woocommerce_options_panel select.short {
+	width: 50%;
+}
+
+#shipbg-shipping .woocommerce_options_panel textarea.short {
+	width: 50%;
+}
+
+/* Checkboxes — same as WC .checkbox */
+#shipbg-shipping .woocommerce_options_panel input[type="checkbox"] {
+	margin: 4px 8px 4px 0 !important;
+	vertical-align: middle;
+	float: left;
+	width: auto;
+}
+
+/* ==========================================================================
+   Shipment Info DL (tracking/status display)
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-shipment-info {
+	margin: 0;
+	padding: 5px 20px;
+	font-size: 12px;
+}
+
+#shipbg-shipping .shipbg-shipment-info dt {
+	float: left;
+	clear: left;
+	width: 140px;
+	font-weight: 600;
+	color: #555;
+	padding: 4px 0;
+}
+
+#shipbg-shipping .shipbg-shipment-info dd {
+	margin-left: 150px;
+	padding: 4px 0;
+	color: #1d2327;
+}
+
+/* ==========================================================================
+   Status Badges
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-status {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 3px;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+#shipbg-shipping .shipbg-status--yellow {
+	background: #fef3cd;
+	color: #856404;
+}
+
+#shipbg-shipping .shipbg-status--green {
+	background: #d1e7dd;
+	color: #0f5132;
+}
+
+#shipbg-shipping .shipbg-status--blue {
+	background: #cfe2ff;
+	color: #084298;
+}
+
+#shipbg-shipping .shipbg-status--red {
+	background: #f8d7da;
+	color: #842029;
+}
+
+/* ==========================================================================
+   Footer Bar — action buttons at the bottom
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-footer-bar {
+	border-top: 1px solid #dfdfdf;
+	padding: 1em 2em;
+	background: #f8f8f8;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	flex-wrap: wrap;
+	clear: both;
+}
+
+#shipbg-shipping .shipbg-action-link {
+	background: none;
+	border: none;
+	padding: 0;
+	cursor: pointer;
+	color: #2271b1;
+	font-size: 13px;
+	text-decoration: underline;
+}
+
+#shipbg-shipping .shipbg-action-link:hover {
+	color: #135e96;
+}
+
+/* ==========================================================================
+   Tracking Timeline
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-tracking-events {
+	list-style: none;
+	margin: 0;
+	padding: 5px 20px;
+}
+
+#shipbg-shipping .shipbg-tracking-event {
+	padding: 6px 0;
+	border-bottom: 1px solid #f0f0f1;
+	font-size: 12px;
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+}
+
+#shipbg-shipping .shipbg-tracking-event:last-child {
+	border-bottom: none;
+}
+
+#shipbg-shipping .shipbg-tracking-icon {
+	flex-shrink: 0;
+	width: 20px;
+	text-align: center;
+}
+
+#shipbg-shipping .shipbg-tracking-detail {
+	flex: 1;
+}
+
+#shipbg-shipping .shipbg-tracking-desc {
+	font-weight: 500;
+	color: #1d2327;
+}
+
+#shipbg-shipping .shipbg-tracking-meta {
+	color: #646970;
+	font-size: 11px;
+	margin-top: 2px;
+}
+
+#shipbg-shipping .shipbg-tracking-hidden {
+	display: none;
+}
+
+#shipbg-shipping .shipbg-tracking-toggle {
+	background: none;
+	border: none;
+	padding: 5px 20px;
+	cursor: pointer;
+	color: #2271b1;
+	font-size: 12px;
+	text-decoration: underline;
+	display: block;
+	width: 100%;
+	text-align: left;
+}
+
+/* ==========================================================================
+   Copy Button
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-copy-btn {
+	background: none;
+	border: 1px solid #dcdcde;
+	border-radius: 3px;
+	padding: 1px 5px;
+	cursor: pointer;
+	font-size: 11px;
+	color: #2271b1;
+	vertical-align: middle;
+}
+
+#shipbg-shipping .shipbg-copy-btn:hover {
+	border-color: #2271b1;
+}
+
+#shipbg-shipping .shipbg-copy-wrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+/* ==========================================================================
+   Return Form
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-return-form {
+	display: none;
+	padding: 5px 20px;
+}
+
+#shipbg-shipping .shipbg-return-form.is-visible {
+	display: block;
+}
+
+#shipbg-shipping .shipbg-return-info {
+	display: none;
+	padding: 5px 20px;
+}
+
+#shipbg-shipping .shipbg-return-info.is-visible {
+	display: block;
+}
+
+/* ==========================================================================
+   Notices
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-metabox-notices {
+	margin: 0 0 8px;
+}
+
+#shipbg-shipping .shipbg-notice {
+	padding: 8px 10px;
+	margin: 4px 0;
+	border-left: 4px solid;
+	font-size: 12px;
+}
+
+#shipbg-shipping .shipbg-notice--success {
+	border-color: #00a32a;
+	background: #edfaef;
+}
+
+#shipbg-shipping .shipbg-notice--error {
+	border-color: #d63638;
+	background: #fcf0f1;
+}
+
+#shipbg-shipping .shipbg-notice--info {
+	border-color: #72aee6;
+	background: #f0f6fc;
+}
+
+#shipbg-shipping .shipbg-notice--warning {
+	border-color: #dba617;
+	background: #fcf9e8;
+}
+
+/* ==========================================================================
+   Miscellaneous
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-readonly-value {
+	font-size: 13px;
+	color: #1d2327;
+	line-height: 24px;
+}
+
+#shipbg-shipping .shipbg-spinner {
+	display: none;
+	float: none;
+	margin: 0 0 0 4px;
+	vertical-align: middle;
+}
+
+#shipbg-shipping .shipbg-spinner.is-active {
+	display: inline-block;
+	visibility: visible;
+}
+
+/* ==========================================================================
+   Responsive — mirrors WC's product data responsive breakpoints
+   ========================================================================== */
+
+/* Collapse tabs to icon-only at 900px (same as WC) */
+@media only screen and (max-width: 900px) {
+	#shipbg-shipping ul.wc-tabs {
+		width: 10%;
+	}
+
+	#shipbg-shipping .woocommerce_options_panel {
+		width: 90%;
+	}
+
+	#shipbg-shipping ul.wc-tabs li a {
+		position: relative;
+		text-indent: -999px;
+		padding: 10px;
+	}
+
+	#shipbg-shipping ul.wc-tabs li a::before {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		text-indent: 0;
+		text-align: center;
+		line-height: 40px;
+		width: 100%;
+		height: 40px;
+	}
+}
+
+@media only screen and (max-width: 782px) {
+	#shipbg-shipping .woocommerce_options_panel .short,
+	#shipbg-shipping .woocommerce_options_panel input[type="text"].short,
+	#shipbg-shipping .woocommerce_options_panel input[type="number"].short,
+	#shipbg-shipping .woocommerce_options_panel select.short {
+		width: 80%;
+	}
+}
+
+@media only screen and (max-width: 500px) {
+	#shipbg-shipping .woocommerce_options_panel label,
+	#shipbg-shipping .woocommerce_options_panel legend {
+		float: none;
+		width: auto;
+		display: block;
+		margin: 0;
+	}
+
+	#shipbg-shipping .woocommerce_options_panel fieldset.form-field,
+	#shipbg-shipping .woocommerce_options_panel p.form-field {
+		padding: 5px 20px !important;
+	}
+
+	#shipbg-shipping .woocommerce_options_panel input[type="text"],
+	#shipbg-shipping .woocommerce_options_panel input[type="number"],
+	#shipbg-shipping .woocommerce_options_panel input[type="email"],
+	#shipbg-shipping .woocommerce_options_panel select,
+	#shipbg-shipping .woocommerce_options_panel textarea,
+	#shipbg-shipping .woocommerce_options_panel .short {
+		width: 100%;
+		float: none;
+		box-sizing: border-box;
+	}
+
+	#shipbg-shipping .woocommerce_options_panel .select2-container {
+		width: 100% !important;
+		float: none;
+		box-sizing: border-box;
+	}
+}
+
+
+

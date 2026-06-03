@@ -1,0 +1,787 @@
+<?php
+/**
+ * CarriersEndpoint file.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+namespace ShipBG\WooCommerce\API\Endpoints;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\API\RestController;
+use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\CarrierService;
+
+/**
+ * Carriers Endpoint class
+ *
+ * Handles carrier account CRUD and lookup operations.
+ *
+ * @since 1.0.0
+ */
+class CarriersEndpoint extends RestController {
+
+	/**
+	 * Route base.
+	 *
+	 * @var string
+	 */
+	protected $rest_base = 'carriers';
+
+	/**
+	 * Carrier service instance.
+	 *
+	 * @var CarrierService
+	 */
+	private $carrier_service;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param CarrierService $carrier_service Carrier service instance.
+	 */
+	public function __construct( CarrierService $carrier_service ) {
+		$this->carrier_service = $carrier_service;
+	}
+
+	/**
+	 * Register routes.
+	 *
+	 * @return void
+	 */
+	public function register_routes() {
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base,
+			array(
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'save_carrier' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'carrier'          => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+						'credentials'      => array(
+							'required' => false,
+							'type'     => 'object',
+						),
+						'is_test'          => array(
+							'required'          => false,
+							'type'              => 'boolean',
+							'default'           => false,
+							'sanitize_callback' => array( $this, 'sanitize_boolean' ),
+						),
+						'account_id'       => array(
+							'required'          => false,
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+						'carrier_settings' => array(
+							'required' => false,
+							'type'     => 'object',
+							'default'  => array(),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/test',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'test_carrier' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'carrier'     => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+						'credentials' => array(
+							'required' => false,
+							'type'     => 'object',
+							'default'  => array(),
+						),
+						'is_test'     => array(
+							'required'          => false,
+							'type'              => 'boolean',
+							'default'           => false,
+							'sanitize_callback' => array( $this, 'sanitize_boolean' ),
+						),
+						'account_id'  => array(
+							'required'          => false,
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/(?P<id>[\w-]+)',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'delete_carrier' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'id' => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+					),
+				),
+				array(
+					'methods'             => \WP_REST_Server::EDITABLE,
+					'callback'            => array( $this, 'update_carrier' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'id'        => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+						'is_active' => array(
+							'required'          => false,
+							'type'              => 'boolean',
+							'sanitize_callback' => array( $this, 'sanitize_boolean' ),
+						),
+						'carrier'   => array(
+							'required'          => false,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/lookup/hs-codes',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_hs_codes' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'query' => array(
+							'required'          => false,
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+						'limit' => array(
+							'required'          => false,
+							'type'              => 'integer',
+							'default'           => 20,
+							'sanitize_callback' => array( $this, 'sanitize_integer' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/lookup/speedy-contracts',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_speedy_contracts' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'account_id' => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/lookup/speedy-services',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_speedy_services' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'account_id' => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/lookup/econt-agreements',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_econt_agreements' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'account_id' => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/(?P<account_id>[a-zA-Z0-9-]+)/discovery',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_discovery' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'account_id' => array(
+							'required'          => true,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Pass-through to the backend GET /api/v1/carrier-accounts/{id}/discovery
+	 * endpoint. Returns whatever live data the merchant's carrier exposes
+	 * (products, senders, insurances for PostOne). Plugin UIs use this to
+	 * populate dropdowns instead of asking the merchant to hand-type IDs.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_discovery( \WP_REST_Request $request ) {
+		$account_id = $request->get_param( 'account_id' );
+		$auth       = new AuthService();
+		$token      = $auth->get_token();
+
+		if ( empty( $token ) ) {
+			return new \WP_Error(
+				'shipbg_not_connected',
+				__( 'ShipBG is not connected. Configure the API token first.', 'shipbg-for-woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		try {
+			$client   = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
+			$response = $client->get( '/carrier-accounts/' . rawurlencode( $account_id ) . '/discovery' );
+		} catch ( ApiException $e ) {
+			return new \WP_Error(
+				'shipbg_discovery_failed',
+				$e->getMessage(),
+				array( 'status' => $e->getCode() > 0 ? $e->getCode() : 502 )
+			);
+		}
+
+		return rest_ensure_response( $response );
+	}
+
+	/**
+	 * Sanitize a boolean parameter.
+	 *
+	 * @param mixed $value Value to sanitize.
+	 * @return bool
+	 */
+	public function sanitize_boolean( $value ): bool {
+		return filter_var( $value, FILTER_VALIDATE_BOOLEAN );
+	}
+
+	/**
+	 * Save or update a carrier account.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 * @throws ApiException Re-thrown when updating an account fails with a non-404 status.
+	 */
+	public function save_carrier( \WP_REST_Request $request ) {
+		$carrier          = $request->get_param( 'carrier' );
+		$credentials      = $request->get_param( 'credentials' ) ? $request->get_param( 'credentials' ) : array();
+		$is_test          = $request->get_param( 'is_test' );
+		$account_id       = $request->get_param( 'account_id' );
+		$carrier_settings = $request->get_param( 'carrier_settings' ) ? $request->get_param( 'carrier_settings' ) : array();
+
+		// Drop empty/null credential values so a blank password input (e.g. the
+		// "leave blank to keep current" hint during partial updates) never overwrites
+		// a stored credential. For new accounts this surfaces missing required
+		// fields as a clean validation error from the carrier credential DTO
+		// instead of silently storing nulls.
+		$credentials = array_filter(
+			$credentials,
+			static fn( $value ): bool => null !== $value && '' !== $value
+		);
+
+		// PostOne's enabled_products is a list<string> in the backend Credentials
+		// DTO. The settings page encodes it as a comma-separated hidden input so
+		// the existing collectCredentials JS picks it up; convert it back to an
+		// array here, mirroring how this endpoint already splits
+		// allowed_delivery_methods and excluded_countries below.
+		if ( isset( $credentials['enabled_products'] ) && is_string( $credentials['enabled_products'] ) ) {
+			$credentials['enabled_products'] = array_values(
+				array_filter(
+					array_map( 'trim', explode( ',', $credentials['enabled_products'] ) ),
+					static fn( $value ): bool => '' !== $value
+				)
+			);
+		}
+
+		if ( empty( $carrier ) ) {
+			return $this->error_response( 'missing_carrier', __( 'Carrier is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		if ( empty( $account_id ) && empty( $credentials ) ) {
+			return $this->error_response( 'missing_credentials', __( 'Credentials are required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		$auth_field_keys = $this->carrier_service->get_auth_field_keys( $carrier );
+		$has_new_auth    = ! empty(
+			array_filter(
+				$credentials,
+				static function ( $value, string $key ) use ( $auth_field_keys ): bool {
+					return in_array( $key, $auth_field_keys, true ) && '' !== (string) $value;
+				},
+				ARRAY_FILTER_USE_BOTH
+			)
+		);
+
+		$sameday_pickup_error = $this->validate_sameday_pickup_point_id(
+			$carrier,
+			$credentials,
+			empty( $account_id ) || $has_new_auth
+		);
+		if ( null !== $sameday_pickup_error ) {
+			return $sameday_pickup_error;
+		}
+
+		if ( $has_new_auth ) {
+			try {
+				$this->carrier_service->test_credentials( $carrier, $credentials, $is_test );
+			} catch ( \ShipBG\WooCommerce\API\Exceptions\ValidationException $e ) {
+				return $this->handle_api_exception( $e );
+			} catch ( ApiException $e ) {
+				return $this->error_response(
+					'credential_validation_failed',
+					sprintf(
+					/* translators: %s: error message */
+						__( 'Credential validation failed: %s', 'shipbg-for-woocommerce' ),
+						$e->getMessage()
+					),
+					400
+				);
+			} catch ( \Throwable $e ) {
+				return $this->error_response( 'validation_error', $e->getMessage(), 400 );
+			}
+		}
+
+		try {
+			$account = null;
+			$updated = false;
+
+			if ( ! empty( $account_id ) ) {
+				$update_data = array( 'is_test' => $is_test );
+				if ( ! empty( $credentials ) ) {
+					$update_data['credentials'] = $credentials;
+				}
+				if ( ! empty( $carrier_settings ) ) {
+					$settings_payload = array();
+
+					if ( isset( $carrier_settings['allowed_delivery_methods'] ) ) {
+						$raw_methods                                  = $carrier_settings['allowed_delivery_methods'];
+						$settings_payload['allowed_delivery_methods'] = '' !== $raw_methods
+						? array_filter( explode( ',', $raw_methods ) )
+						: array();
+						unset( $carrier_settings['allowed_delivery_methods'] );
+					}
+
+					if ( isset( $carrier_settings['excluded_countries'] ) ) {
+						$raw_countries                          = trim( (string) $carrier_settings['excluded_countries'] );
+						$settings_payload['excluded_countries'] = '' !== $raw_countries
+						? array_values( array_filter( array_map( 'strtoupper', array_map( 'trim', explode( ',', $raw_countries ) ) ) ) )
+						: array();
+						unset( $carrier_settings['excluded_countries'] );
+					}
+
+					if ( 'speedy' === $carrier && array_key_exists( 'sender_account', $carrier_settings ) ) {
+						$raw_sender                        = $carrier_settings['sender_account'];
+						$settings_payload['sender_config'] = '' === (string) $raw_sender
+							? array(
+								'sender_type' => 'private_person',
+								'client_id'   => null,
+							)
+							: array(
+								'sender_type' => 'company',
+								'client_id'   => (int) $raw_sender,
+							);
+						unset( $carrier_settings['sender_account'] );
+					}
+
+					if ( ! empty( $carrier_settings ) ) {
+						$settings_key                      = $carrier . '_defaults';
+						$settings_payload[ $settings_key ] = $carrier_settings;
+					}
+
+						$update_data['settings'] = $settings_payload;
+				}
+
+				try {
+					$account = $this->carrier_service->update_account( $account_id, $update_data );
+					$updated = true;
+				} catch ( ApiException $e ) {
+					if ( 404 === $e->getCode() ) {
+						$account_id = '';
+					} else {
+						throw $e;
+					}
+				}
+			}
+
+			if ( ! $updated ) {
+				$carriers = CarrierService::get_supported_carriers();
+				$name     = $carriers[ $carrier ] ?? $carrier;
+
+				$account = $this->carrier_service->create_account(
+					$carrier,
+					$name,
+					$credentials,
+					$is_test
+				);
+			}
+
+				return $this->success_response(
+					array(
+						'message'    => $updated
+							? __( 'Carrier account updated successfully.', 'shipbg-for-woocommerce' )
+							: __( 'Carrier account created successfully.', 'shipbg-for-woocommerce' ),
+						'account_id' => $account['id'] ?? $account_id,
+					)
+				);
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		} catch ( \InvalidArgumentException $e ) {
+			return $this->error_response( 'invalid_argument', $e->getMessage(), 400 );
+		}
+	}
+
+	/**
+	 * Test carrier connection.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function test_carrier( \WP_REST_Request $request ) {
+		$carrier     = $request->get_param( 'carrier' );
+		$credentials = $request->get_param( 'credentials' ) ? $request->get_param( 'credentials' ) : array();
+		$is_test     = $request->get_param( 'is_test' );
+		$account_id  = $request->get_param( 'account_id' );
+
+		if ( empty( $carrier ) ) {
+			return $this->error_response( 'missing_carrier', __( 'Carrier is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		if ( isset( $credentials['enabled_products'] ) && is_string( $credentials['enabled_products'] ) ) {
+			$credentials['enabled_products'] = array_values(
+				array_filter(
+					array_map( 'trim', explode( ',', $credentials['enabled_products'] ) ),
+					static fn( $value ): bool => '' !== $value
+				)
+			);
+		}
+
+		$auth_field_keys = $this->carrier_service->get_auth_field_keys( $carrier );
+		$has_new_auth    = ! empty(
+			array_filter(
+				$credentials,
+				static function ( string $key ) use ( $auth_field_keys ): bool {
+					return in_array( $key, $auth_field_keys, true );
+				},
+				ARRAY_FILTER_USE_KEY
+			)
+		);
+
+		$sameday_pickup_error = $this->validate_sameday_pickup_point_id( $carrier, $credentials, false );
+		if ( null !== $sameday_pickup_error ) {
+			return $sameday_pickup_error;
+		}
+
+		try {
+			if ( ! $has_new_auth && ! empty( $account_id ) ) {
+				$this->carrier_service->test_existing_account( $account_id );
+			} elseif ( $has_new_auth ) {
+				$this->carrier_service->test_credentials( $carrier, $credentials, $is_test );
+			} else {
+				return $this->error_response(
+					'no_credentials',
+					__( 'No credentials provided and no existing account to test.', 'shipbg-for-woocommerce' ),
+					400
+				);
+			}
+
+			return $this->success_response(
+				array( 'message' => __( 'Connection successful! Credentials are valid.', 'shipbg-for-woocommerce' ) )
+			);
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		} catch ( \InvalidArgumentException $e ) {
+			return $this->error_response( 'invalid_argument', $e->getMessage(), 400 );
+		}
+	}
+
+	/**
+	 * Validate and normalise Sameday's sender warehouse pickup point ID.
+	 *
+	 * @param string               $carrier     Carrier slug.
+	 * @param array<string, mixed> $credentials Submitted credential payload.
+	 * @param bool                 $required    Whether the value is required for this request.
+	 * @return \WP_Error|null
+	 */
+	private function validate_sameday_pickup_point_id( string $carrier, array &$credentials, bool $required ): ?\WP_Error {
+
+		if ( 'sameday' !== $carrier ) {
+			return null;
+		}
+
+		$pickup_point_id = isset( $credentials['pickup_point_id'] ) ? trim( (string) $credentials['pickup_point_id'] ) : '';
+
+		if ( '' === $pickup_point_id ) {
+			if ( ! $required ) {
+				return null;
+			}
+
+			return $this->error_response(
+				'missing_sameday_pickup_point_id',
+				__( 'Sameday Pickup Point ID (Warehouse) is required.', 'shipbg-for-woocommerce' ),
+				400
+			);
+		}
+
+		if ( ! ctype_digit( $pickup_point_id ) || (int) $pickup_point_id <= 0 ) {
+			return $this->error_response(
+				'invalid_sameday_pickup_point_id',
+				__( 'Sameday Pickup Point ID (Warehouse) must be a positive numeric value.', 'shipbg-for-woocommerce' ),
+				400
+			);
+		}
+
+		$credentials['pickup_point_id'] = $pickup_point_id;
+
+		return null;
+	}
+
+	/**
+	 * Delete a carrier account.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function delete_carrier( \WP_REST_Request $request ) {
+		$account_id = $request->get_param( 'id' );
+
+		if ( empty( $account_id ) ) {
+			return $this->error_response( 'missing_account_id', __( 'Account ID is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		try {
+			$this->carrier_service->delete_account( $account_id );
+
+			return $this->success_response(
+				array( 'message' => __( 'Carrier disconnected successfully.', 'shipbg-for-woocommerce' ) )
+			);
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		}
+	}
+
+	/**
+	 * Update a carrier account (toggle active status).
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function update_carrier( \WP_REST_Request $request ) {
+		$account_id = $request->get_param( 'id' );
+		$is_active  = $request->get_param( 'is_active' );
+		$carrier    = $request->get_param( 'carrier' );
+
+		if ( empty( $account_id ) ) {
+			return $this->error_response( 'missing_account_id', __( 'Account ID is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		try {
+			$this->carrier_service->update_account(
+				$account_id,
+				array( 'is_active' => $is_active )
+			);
+
+			if ( $is_active && ! empty( $carrier ) ) {
+				$all_accounts = $this->carrier_service->list_accounts();
+				foreach ( $all_accounts as $other ) {
+					if (
+						( $other['carrier'] ?? '' ) === $carrier
+						&& ( $other['id'] ?? '' ) !== $account_id
+						&& ! empty( $other['is_active'] )
+					) {
+						$this->carrier_service->update_account(
+							$other['id'],
+							array( 'is_active' => false )
+						);
+					}
+				}
+			}
+
+			return $this->success_response(
+				array( 'message' => __( 'Carrier status updated.', 'shipbg-for-woocommerce' ) )
+			);
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		}
+	}
+
+	/**
+	 * Get HS codes.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_hs_codes( \WP_REST_Request $request ) {
+		$query = $request->get_param( 'query' );
+		$limit = $request->get_param( 'limit' );
+
+		$auth  = new AuthService();
+		$token = $auth->get_token();
+
+		if ( empty( $token ) ) {
+			return $this->error_response( 'not_connected', __( 'Not connected to ShipBG.', 'shipbg-for-woocommerce' ), 403 );
+		}
+
+		$api_url = rtrim( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), '/' );
+
+		if ( empty( $api_url ) ) {
+			return $this->error_response( 'missing_api_url', __( 'ShipBG API URL not configured.', 'shipbg-for-woocommerce' ), 403 );
+		}
+
+		try {
+			$client   = new Client( $api_url, $token );
+			$response = $client->get(
+				'/hs-codes',
+				array(
+					'q'     => $query,
+					'limit' => min( $limit, 20 ),
+				)
+			);
+
+			$results = array();
+			if ( is_array( $response ) ) {
+				foreach ( $response as $item ) {
+					if ( isset( $item['hscode'], $item['description'] ) ) {
+						$results[] = array(
+							'id'   => $item['hscode'],
+							'text' => $item['hscode'] . ' — ' . $item['description'],
+						);
+					}
+				}
+			}
+
+			return $this->success_response( array( 'results' => $results ) );
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		}
+	}
+
+	/**
+	 * Get Speedy contracts.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_speedy_contracts( \WP_REST_Request $request ) {
+		$account_id = $request->get_param( 'account_id' );
+
+		if ( empty( $account_id ) ) {
+			return $this->error_response( 'missing_account_id', __( 'Account ID is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		try {
+			$contracts = $this->carrier_service->get_speedy_contracts( $account_id );
+			return $this->success_response( array( 'contracts' => $contracts ) );
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		}
+	}
+
+	/**
+	 * Get Speedy services.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_speedy_services( \WP_REST_Request $request ) {
+		$account_id = $request->get_param( 'account_id' );
+
+		if ( empty( $account_id ) ) {
+			return $this->error_response( 'missing_account_id', __( 'Account ID is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		try {
+			$services = $this->carrier_service->get_speedy_all_services( $account_id );
+			return $this->success_response( array( 'services' => $services ) );
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		}
+	}
+
+	/**
+	 * Get Econt agreements.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_econt_agreements( \WP_REST_Request $request ) {
+		$account_id = $request->get_param( 'account_id' );
+
+		if ( empty( $account_id ) ) {
+			return $this->error_response( 'missing_account_id', __( 'Account ID is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		try {
+			$agreements = $this->carrier_service->get_econt_agreements( $account_id );
+			return $this->success_response( array( 'agreements' => $agreements ) );
+		} catch ( ApiException $e ) {
+			return $this->handle_api_exception( $e );
+		}
+	}
+}

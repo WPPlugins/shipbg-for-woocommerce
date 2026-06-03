@@ -1,0 +1,64 @@
+/**
+ * ShipBG Carrier Routing Admin Styles
+ *
+ * @since 1.0.0
+ */
+
+.shipbg-routing-section {
+	margin-bottom: 32px;
+}
+
+.shipbg-routing-section h2 {
+	font-size: 1.1em;
+	border-bottom: 1px solid #ccd0d4;
+	padding-bottom: 8px;
+}
+
+.shipbg-routing-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	max-width: 600px;
+}
+
+.shipbg-routing-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 12px;
+	background: #fff;
+	border: 1px solid #ccd0d4;
+	border-radius: 3px;
+	margin-bottom: 4px;
+	cursor: default;
+}
+
+.shipbg-routing-row:hover {
+	background: #f6f7f7;
+}
+
+.shipbg-routing-handle {
+	cursor: move;
+	color: #646970;
+	flex-shrink: 0;
+}
+
+.shipbg-routing-carrier-name {
+	flex: 1;
+	font-weight: 500;
+}
+
+.shipbg-routing-toggle {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.shipbg-routing-toggle-label {
+	font-size: 12px;
+	color: #646970;
+}
+
+.ui-sortable-helper {
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+}

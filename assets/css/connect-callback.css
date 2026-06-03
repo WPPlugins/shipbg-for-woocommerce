@@ -1,0 +1,63 @@
+/* Connect Callback Page Styles */
+body {
+	font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 100vh;
+	margin: 0;
+}
+
+body.shipbg-connect-success {
+	background: #f0fdf4;
+}
+
+body.shipbg-connect-error {
+	background: #fef2f2;
+}
+
+.box {
+	text-align: center;
+	padding: 2rem;
+}
+
+.box-error {
+	max-width: 400px;
+}
+
+.icon {
+	font-size: 3rem;
+}
+
+h1 {
+	margin: 0.5rem 0;
+	font-size: 1.25rem;
+}
+
+h1.success-title {
+	color: #16a34a;
+}
+
+h1.error-title {
+	color: #dc2626;
+}
+
+p {
+	color: #6b7280;
+	margin: 0;
+}
+
+p.error-message {
+	margin: 0.5rem 0;
+}
+
+button.close-button {
+	margin-top: 1rem;
+	padding: 0.5rem 1.25rem;
+	background: #dc2626;
+	color: #fff;
+	border: none;
+	border-radius: 4px;
+	cursor: pointer;
+	font-size: 0.9rem;
+}

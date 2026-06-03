@@ -1,0 +1,251 @@
+/**
+ * ShipBG optimized-checkout mode — scoped restyling of native WC shipping methods as cards.
+ *
+ * All rules below are scoped to body.shipbg-checkout-optimized so classic-mode
+ * checkouts (and merchants who toggle optimized mode off) see zero CSS impact.
+ *
+ * CSS variables that themes / merchants can override:
+ *   --shipbg-card-border         (default #e0e0e0)
+ *   --shipbg-card-border-radius  (default 8px)
+ *   --shipbg-card-padding        (default 12px)
+ *   --shipbg-card-gap            (default 12px)
+ *   --shipbg-card-selected       (default #1a73e8)
+ *   --shipbg-card-selected-bg    (default #f8fbff)
+ */
+
+body.shipbg-checkout-optimized .woocommerce-shipping-methods,
+body.shipbg-checkout-optimized .wc-block-components-shipping-rates-control__package-options {
+	list-style: none;
+	display: grid;
+	grid-template-columns: repeat( auto-fill, minmax( 220px, 1fr ) );
+	gap: var( --shipbg-card-gap, 12px );
+	margin: 0;
+	padding: 0;
+}
+
+body.shipbg-checkout-optimized .woocommerce-shipping-methods li {
+	border: 1px solid var( --shipbg-card-border, #e0e0e0 );
+	border-radius: var( --shipbg-card-border-radius, 8px );
+	padding: var( --shipbg-card-padding, 12px );
+	cursor: pointer;
+	transition: border-color 120ms ease, background 120ms ease;
+	margin: 0;
+}
+
+body.shipbg-checkout-optimized .woocommerce-shipping-methods li:has( input:checked ) {
+	border-color: var( --shipbg-card-selected, #1a73e8 );
+	background: var( --shipbg-card-selected-bg, #f8fbff );
+}
+
+body.shipbg-checkout-optimized .woocommerce-shipping-methods input[type="radio"] {
+	margin-right: 8px;
+}
+
+body.shipbg-checkout-optimized .woocommerce-shipping-methods label {
+	font-weight: 500;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+}
+
+/* Rate row extras (icon + carrier + delivery type + ETA + COD badge). */
+body.shipbg-checkout-optimized .shipbg-rate-extras {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 8px;
+	font-size: 0.875em;
+	color: #555;
+	flex-wrap: wrap;
+}
+
+body.shipbg-checkout-optimized .shipbg-rate-extras__icon {
+	height: 24px;
+	width: auto;
+	object-fit: contain;
+}
+
+body.shipbg-checkout-optimized .shipbg-rate-extras__carrier {
+	font-weight: 600;
+	color: #222;
+}
+
+body.shipbg-checkout-optimized .shipbg-rate-extras__delivery-type {
+	color: #666;
+}
+
+body.shipbg-checkout-optimized .shipbg-rate-extras__eta {
+	color: #444;
+}
+
+body.shipbg-checkout-optimized .shipbg-rate-extras__badge {
+	background: #ecfdf5;
+	color: #047857;
+	border-radius: 4px;
+	padding: 2px 6px;
+	font-size: 0.75em;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+/* Package-level pickup sub-form (rendered by OptimizedSubFormRenderer). */
+body.shipbg-checkout-optimized .shipbg-optimized-subform-row td {
+	padding: 12px 0;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform {
+	border-top: 1px solid #e0e0e0;
+	padding-top: 12px;
+	margin-top: 8px;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__label {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 6px;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__inputs {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__search {
+	flex: 1 1 200px;
+	min-width: 0;
+	padding: 6px 10px;
+	border: 1px solid #ccc;
+	border-radius: 6px;
+	font: inherit;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__map-button {
+	position: static;
+	right: auto;
+	top: auto;
+	transform: none;
+	white-space: nowrap;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__selected {
+	margin-top: 8px;
+	padding: 6px 10px;
+	background: #f5f5f5;
+	border-radius: 6px;
+	font-size: 0.875em;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__selected-label {
+	font-weight: 600;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__results {
+	margin-top: 8px;
+	list-style: none;
+	padding: 0;
+	max-height: 240px;
+	overflow-y: auto;
+	border: 1px solid #e0e0e0;
+	border-radius: 6px;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__results li {
+	padding: 8px 10px;
+	border-bottom: 1px solid #f0f0f0;
+	cursor: pointer;
+	transition: background 100ms ease;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__results li:hover {
+	background: #fafafa;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__results li:last-child {
+	border-bottom: none;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-subform__results-empty,
+body.shipbg-checkout-optimized .shipbg-optimized-subform__results-error {
+	padding: 8px 10px;
+	color: #888;
+	font-size: 0.875em;
+}
+
+/* =================================================================
+ * Phase 4: two-column layout + conditional address visibility.
+ * ----------------------------------------------------------------
+ * Native WC layout stacks #customer_details, #order_review_heading,
+ * #order_review vertically. Odonata-style checkout splits into two
+ * columns: identity + shipping picker + address on the LEFT,
+ * order summary + payment + submit on the RIGHT.
+ *
+ * To honor that without overriding form-checkout.php (per plan §5):
+ *   1. CSS grid on form.woocommerce-checkout for the column split.
+ *   2. JS (optimized-classic.js) MOVES `tr.shipping` contents from
+ *      #order_review into #shipbg-optimized-picker-slot (rendered
+ *      inside #customer_details by OptimizedSubFormRenderer).
+ *   3. JS relocates billing address fields (street/city/postcode/
+ *      state/address_2) into #shipbg-address-after-picker so they
+ *      appear BELOW the picker.
+ *   4. When chosen rate is a pickup kind, body.shipbg-pickup-active
+ *      is toggled by JS; CSS hides the relocated address container.
+ * ================================================================= */
+
+@media ( min-width: 768px ) {
+	body.shipbg-checkout-optimized form.woocommerce-checkout {
+		display: grid;
+		grid-template-columns: minmax( 0, 1fr ) minmax( 0, 1fr );
+		gap: 32px;
+		align-items: start;
+	}
+
+	body.shipbg-checkout-optimized form.woocommerce-checkout > #customer_details {
+		grid-column: 1;
+	}
+
+	body.shipbg-checkout-optimized form.woocommerce-checkout > #shipbg-order-column {
+		grid-column: 2;
+	}
+}
+
+body.shipbg-checkout-optimized #shipbg-order-column > #order_review_heading {
+	margin-bottom: 16px;
+}
+
+/* Hide the original tr.shipping inside #order_review — its contents are
+ * relocated into #shipbg-optimized-picker-slot by JS. The TR stays in
+ * the DOM as a marker so WC's update_checkout AJAX can refresh it,
+ * after which JS re-runs the move on the `updated_checkout` event. */
+body.shipbg-checkout-optimized #order_review tr.shipping {
+	display: none;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-picker-slot {
+	margin-top: 16px;
+	margin-bottom: 16px;
+}
+
+body.shipbg-checkout-optimized .shipbg-optimized-picker-slot:empty {
+	display: none;
+}
+
+body.shipbg-checkout-optimized .shipbg-address-after-picker {
+	margin-top: 8px;
+}
+
+/* Pickup chosen → address fields are irrelevant. Hide entirely. */
+body.shipbg-checkout-optimized.shipbg-pickup-active .shipbg-address-after-picker {
+	display: none;
+}
+
+/* Address-kind chosen → pickup search/map sub-form is irrelevant. Hide
+ * the relocated sub-form div in the picker slot. Phase 4 moves the
+ * sub-form OUT of its original <tr> shell, so toggling the row's
+ * `hidden` attribute no longer hides the rendered UI; the body-class
+ * rule below is what actually keeps the sub-form out of view when the
+ * chosen rate is address-kind. */
+body.shipbg-checkout-optimized:not( .shipbg-pickup-active ) .shipbg-optimized-subform {
+	display: none;
+}

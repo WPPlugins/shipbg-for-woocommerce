@@ -1,0 +1,755 @@
+<?php
+/**
+ * Plugin file.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+namespace ShipBG\WooCommerce\Core;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+
+defined( 'ABSPATH' ) || exit;
+
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
+use ShipBG\WooCommerce\Admin\BulkOperationsPage;
+use ShipBG\WooCommerce\Admin\OrderBulkActions;
+use ShipBG\WooCommerce\Admin\PricingRulesPage;
+use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
+use ShipBG\WooCommerce\Admin\CarrierSettings;
+use ShipBG\WooCommerce\Admin\CheckoutFieldsNotice;
+use ShipBG\WooCommerce\Admin\OrderMetaBox;
+use ShipBG\WooCommerce\Admin\ShippingCalculationNotice;
+use ShipBG\WooCommerce\Admin\ShippingZoneSetup;
+use ShipBG\WooCommerce\Admin\SenderSettings;
+use ShipBG\WooCommerce\Admin\Settings;
+use ShipBG\WooCommerce\Admin\SetupWizard;
+use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\Emails\TrackingEmail;
+use ShipBG\WooCommerce\API\Endpoints\CarriersEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\CancelEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ReturnEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\OrderShipmentsEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ConnectCallbackEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ConnectEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ConnectStartEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\DisconnectEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\GeocodeEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\HealthEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\LabelEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\AddressNormalizeEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\PickupPointsEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ProvisionEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\RatesEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ShipmentsEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\CheckoutFieldsEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ShippingZoneEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\TrackingEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\TrackingRefreshEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\WebhookEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\WizardEndpoint;
+use ShipBG\WooCommerce\Blocks\ShipBGBlocksExtend;
+use ShipBG\WooCommerce\Blocks\ShipBGBlocksIntegration;
+use ShipBG\WooCommerce\Frontend\AddressNormalizerEnqueue;
+use ShipBG\WooCommerce\Frontend\TrackingDisplay;
+use ShipBG\WooCommerce\Frontend\ShippingDetailsDisplay;
+use ShipBG\WooCommerce\Privacy\PrivacyHandler;
+use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\OrderShipmentService;
+use ShipBG\WooCommerce\Services\ShipmentService;
+use ShipBG\WooCommerce\Services\TrackingService;
+use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
+use ShipBG\WooCommerce\Shipping\ClassicCheckoutHandler;
+use ShipBG\WooCommerce\Shipping\CODHandler;
+use ShipBG\WooCommerce\Shipping\OptimizedAssetsLoader;
+use ShipBG\WooCommerce\Shipping\OptimizedFieldsMutator;
+use ShipBG\WooCommerce\Shipping\OptimizedSubFormRenderer;
+use ShipBG\WooCommerce\Shipping\OrderIntegration;
+use ShipBG\WooCommerce\Shipping\RateRowRenderer;
+use ShipBG\WooCommerce\Shipping\ShipBGShippingMethod;
+/**
+ * Plugin singleton class.
+ */
+class Plugin {
+
+	/**
+	 * Instance
+	 *
+	 * @var Plugin
+	 */
+	private static $instance = null;
+
+	/**
+	 * Get instance
+	 *
+	 * @return Plugin
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+
+		return self::$instance;
+	}
+
+	/**
+	 * Constructor
+	 */
+	private function __construct() {
+		$this->check_dependencies();
+		$this->init_hooks();
+	}
+
+	/**
+	 * Check WooCommerce dependency
+	 *
+	 * @return void
+	 */
+	private function check_dependencies() {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			add_action( 'admin_notices', array( $this, 'missing_woocommerce_notice' ) );
+			add_action( 'admin_init', array( $this, 'deactivate_plugin' ) );
+
+			return;
+		}
+	}
+
+	/**
+	 * Display missing WooCommerce notice
+	 *
+	 * @return void
+	 */
+	public function missing_woocommerce_notice() {
+		?>
+		<div class="notice notice-error is-dismissible">
+			<p>
+				<?php
+				esc_html_e(
+					'ShipBG for WooCommerce requires WooCommerce to be installed and activated.',
+					'shipbg-for-woocommerce'
+				);
+				?>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Deactivate plugin if WooCommerce is missing
+	 *
+	 * @return void
+	 */
+	public function deactivate_plugin() {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			deactivate_plugins( SHIPBG_PLUGIN_BASENAME );
+		}
+	}
+
+	/**
+	 * Initialize hooks
+	 *
+	 * @return void
+	 */
+	private function init_hooks() {
+		// Register shipping method early so WooCommerce discovers it in zones.
+		add_filter( 'woocommerce_shipping_methods', array( ShipBGShippingMethod::class, 'register_shipping_method' ) );
+		// The authoritative shipping-item meta writer lives in ClassicCheckoutHandler
+		// (priority 20, uses update_meta_data). A second callback here would create
+		// duplicate meta rows, so it was intentionally removed.
+
+		// Register tracking email class with WooCommerce.
+		add_filter( 'woocommerce_email_classes', array( $this, 'register_tracking_email' ) );
+
+		// Trigger tracking email when a label is generated.
+		add_action( 'shipbg_label_generated', array( $this, 'trigger_tracking_email' ), 20, 3 );
+
+		// Include the selected payment method in the shipping package hash.
+		// When the customer switches to/from COD, the hash changes, forcing
+		// WooCommerce to recalculate shipping rates with the correct COD context.
+		// Without this, cached rates persist and carriers that forbid COD still appear.
+		add_filter( 'woocommerce_cart_shipping_packages', array( $this, 'add_payment_method_to_packages' ) );
+
+		// REST API routes are registered regardless of WooCommerce availability
+		// because rest_api_init fires after plugins_loaded when WC is already loaded.
+		add_filter( 'woocommerce_get_settings_pages', array( $this, 'register_settings_page' ) );
+		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
+
+		// On disconnect, the AuthService clears auth tokens. We also wipe the
+		// account-tied wizard + carrier state so reconnecting starts from a clean
+		// slate instead of inheriting the previous merchant's onboarding flags.
+		add_action( 'shipbg_disconnected', array( $this, 'on_disconnected' ) );
+
+		// Hourly cron runs a backend health probe and caches the result in the
+		// shipbg_api_health transient. Admin notices read that transient to show
+		// an API-down banner when the backend is unreachable. The schedule is
+		// registered in Activator; this is just the listener that does the work.
+		add_action( 'shipbg_hourly_health_check', array( $this, 'run_health_check' ) );
+
+		// Admin-side surfacing: warn merchants about configuration gaps that
+		// silently cause empty rate responses or broken shipment creation.
+		add_action( 'admin_notices', array( $this, 'maybe_show_sender_notice' ) );
+		add_action( 'admin_notices', array( $this, 'maybe_show_health_notice' ) );
+
+		// WooCommerce may not be loaded yet at this point (alphabetical plugin loading).
+		// Register hooks unconditionally; callbacks check for WC availability themselves.
+		// Text domain loading is handled automatically by WordPress since 4.6 for plugins hosted on WordPress.org.
+		add_action( 'init', array( $this, 'init' ) );
+		add_action( 'before_woocommerce_init', array( $this, 'declare_wc_compatibility' ) );
+
+		// Register Store API extension (update callback + endpoint data) on every request.
+		// This must happen on woocommerce_blocks_loaded (not only during checkout block rendering)
+		// so the 'shipbg' namespace exists when extensionCartUpdate POSTs to /wc/store/v1/cart/extensions.
+		add_action(
+			'woocommerce_blocks_loaded',
+			static function () {
+				( new ShipBGBlocksExtend() )->register();
+			}
+		);
+
+		// Register the blocks checkout integration only after WooCommerce Blocks has loaded.
+		// Using add_action defers autoloading until the hook fires, avoiding a fatal error
+		// when IntegrationInterface is not yet available at plugin boot time.
+		add_action(
+			'woocommerce_blocks_checkout_block_registration',
+			static function ( $registry ) {
+				if ( interface_exists( 'Automattic\WooCommerce\Blocks\Integrations\IntegrationInterface' ) ) {
+					$registry->register( new ShipBGBlocksIntegration() );
+				}
+			},
+			10,
+			1
+		);
+	}
+
+	/**
+	 * Initialize plugin
+	 *
+	 * @return void
+	 */
+	public function init() {
+		// WooCommerce must be available for plugin functionality.
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			return;
+		}
+
+		// Plugin initialization logic.
+		$classic_checkout = new ClassicCheckoutHandler();
+		$cod_handler      = new CODHandler();
+		new PrivacyHandler();
+
+		// Sender settings (needed for admin + REST context).
+		$sender_settings = new SenderSettings();
+
+		// Bulk operations: REST routes (kept) + WC orders list integration (new).
+		$client       = $this->get_api_client();
+		$shipment_svc = $client ? new ShipmentService( $client, $sender_settings ) : null;
+		$bulk_ops     = new BulkOperationsPage( $client, $shipment_svc );
+		$bulk_ops->register_rest_routes_hook();
+
+		$order_bulk_actions = new OrderBulkActions();
+		$order_bulk_actions->init_hooks();
+
+		// Pricing rules admin page + REST routes.
+		$pricing_rules = new PricingRulesPage( $client );
+		$pricing_rules->init_hooks();
+
+		// Carrier routing admin page + REST routes.
+		$carrier_routing = new CarrierRoutingPage( $client );
+		$carrier_routing->init_hooks();
+
+		// Frontend tracking display.
+		if ( $client ) {
+			$tracking_service = new TrackingService( $client );
+			$tracking_display = new TrackingDisplay( $tracking_service );
+			$tracking_display->init();
+		}
+
+		// Frontend shipping details display (carrier, pickup point, tracking code).
+		$shipping_details_display = new ShippingDetailsDisplay();
+		$shipping_details_display->init();
+
+		// Classic-checkout AI address normalization — gated by the merchant's
+		// shipbg_ai_checkout_enabled toggle and the AddressNormalizationService::is_checkout_enabled() check.
+		$address_normalizer_enqueue = new AddressNormalizerEnqueue();
+		$address_normalizer_enqueue->init();
+
+		// Order integration (shipment lifecycle events).
+		$order_integration = new OrderIntegration();
+		$order_integration->init_hooks();
+
+		// Order admin meta box (admin only).
+		if ( is_admin() && $client ) {
+			$carrier_service = new CarrierService( $client );
+			$order_meta_box  = new OrderMetaBox( $sender_settings, $carrier_service );
+			$order_meta_box->init_hooks();
+		}
+
+		// Checkout fields notice — detects disabled/hidden required fields and warns admin.
+		$checkout_fields_notice = new CheckoutFieldsNotice();
+		$checkout_fields_notice->init_hooks();
+
+		// Optimized-checkout mode: toggle UI + native-rate-restyle renderers.
+		// Each renderer self-gates on CheckoutModeSetting::is_optimized() so
+		// classic mode pays the cost of five extra objects + zero side-effects.
+		( new CheckoutModeSetting() )->init_hooks();
+		( new OptimizedFieldsMutator() )->init_hooks();
+		( new OptimizedSubFormRenderer() )->init_hooks();
+		( new RateRowRenderer() )->init_hooks();
+		( new OptimizedAssetsLoader() )->init_hooks();
+		$shipping_zone_setup = new ShippingZoneSetup();
+		$shipping_zone_setup->init_hooks();
+
+		// Recommends enabling WC's "hide shipping costs until address entered" so we
+		// don't query carriers against an empty cart and surface wrong-city pickups.
+		$shipping_calculation_notice = new ShippingCalculationNotice();
+		$shipping_calculation_notice->init_hooks();
+
+		// Setup wizard — runs in admin only.
+		if ( is_admin() ) {
+			$setup_wizard = new SetupWizard();
+			$setup_wizard->init_hooks();
+		}
+
+		// Carrier AJAX handlers — registered whenever client is available so
+		// wp_ajax_* hooks fire even outside the settings page.
+		if ( $client ) {
+			$carrier_service  = new CarrierService( $client );
+			$carrier_settings = new CarrierSettings( $carrier_service );
+			$carrier_settings->register_hooks();
+		}
+	}
+
+	/**
+	 * Register ShipBG settings page with WooCommerce.
+	 *
+	 * Adds the ShipBG WC_Settings_Page so the Carriers section appears
+	 * under WooCommerce → Settings → ShipBG.
+	 *
+	 * @param  array<int, \WC_Settings_Page> $pages  Registered settings pages.
+	 * @return array<int, \WC_Settings_Page>
+	 */
+	public function register_settings_page( array $pages ): array {
+		$pages[] = new Settings();
+
+		return $pages;
+	}
+
+	/**
+	 * Register REST API routes.
+	 *
+	 * Registers all ShipBG REST API endpoints under the shipbg/v1 namespace.
+	 *
+	 * @return void
+	 */
+	public function register_rest_routes() {
+		$endpoints = array(
+			new ConnectEndpoint(),
+			new DisconnectEndpoint(),
+			new ConnectStartEndpoint(),
+			new ConnectCallbackEndpoint(),
+			new GeocodeEndpoint(),
+			new HealthEndpoint(),
+			new PickupPointsEndpoint(),
+			new AddressNormalizeEndpoint(),
+			new ProvisionEndpoint(),
+			new RatesEndpoint(),
+			new ShipmentsEndpoint(),
+			new CancelEndpoint(),
+			new ReturnEndpoint(),
+			new LabelEndpoint(),
+			new TrackingEndpoint(),
+			new TrackingRefreshEndpoint(),
+			new ShippingZoneEndpoint(),
+			new CheckoutFieldsEndpoint(),
+			new WebhookEndpoint(),
+			new WizardEndpoint(),
+		);
+
+		$client = $this->get_api_client();
+		if ( $client ) {
+			$carrier_service = new CarrierService( $client );
+			$endpoints[]     = new CarriersEndpoint( $carrier_service );
+		}
+
+		$sender_settings        = new SenderSettings();
+		$order_shipment_service = new OrderShipmentService( $sender_settings );
+		$endpoints[]            = new OrderShipmentsEndpoint( $order_shipment_service );
+
+		foreach ( $endpoints as $endpoint ) {
+			$endpoint->register_routes();
+		}
+	}
+
+	/**
+	 * Declare WooCommerce feature compatibility
+	 *
+	 * Declares compatibility with:
+	 * - High-Performance Order Storage (HPOS / Custom Order Tables)
+	 * - Cart & Checkout Blocks
+	 *
+	 * WooCommerce CRUD Patterns (for all future tasks):
+	 * - Get order meta: $order->get_meta('key')
+	 * - Update order meta: $order->update_meta_data('key', 'value')
+	 * - Save changes: $order->save()
+	 * - Delete order meta: $order->delete_meta_data('key')
+	 *
+	 * FORBIDDEN patterns (legacy, incompatible with HPOS):
+	 * - get_post_meta($order_id, 'key')
+	 * - update_post_meta($order_id, 'key', 'value')
+	 * - delete_post_meta($order_id, 'key')
+	 * - Direct $wpdb queries on wp_posts/wp_postmeta for orders
+	 *
+	 * @return void
+	 */
+	public function declare_wc_compatibility() {
+		if ( ! class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
+			return;
+		}
+
+		// Declare HPOS (Custom Order Tables) compatibility.
+		FeaturesUtil::declare_compatibility(
+			'custom_order_tables',
+			SHIPBG_PLUGIN_FILE,
+			true
+		);
+
+		// Declare Cart & Checkout Blocks compatibility.
+		FeaturesUtil::declare_compatibility(
+			'cart_checkout_blocks',
+			SHIPBG_PLUGIN_FILE,
+			true
+		);
+	}
+
+	/**
+	 * Add the chosen payment method to each shipping package.
+	 *
+	 * WooCommerce caches shipping rates keyed by a hash of the package contents.
+	 * By including the payment method in the package, the hash changes when the
+	 * customer switches payment methods (e.g. to/from COD). This forces a fresh
+	 * rate calculation so the backend can exclude carriers that forbid COD.
+	 *
+	 * @param  array<int, array<string, mixed>> $packages  Shipping packages.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function add_payment_method_to_packages( array $packages ): array {
+		$payment_method = '';
+
+		if ( function_exists( 'WC' ) ) {
+			$wc = WC();
+			if ( isset( $wc->session ) ) {
+				$payment_method = (string) $wc->session->get( 'chosen_payment_method', '' );
+			}
+		}
+
+		foreach ( $packages as &$package ) {
+			$package['shipbg_payment_method'] = $payment_method;
+			$package['shipbg_nocache']        = microtime( true );
+		}
+
+		return $packages;
+	}
+
+	/**
+	 * Register the ShipBG tracking email with WooCommerce.
+	 *
+	 * @param array<string, \WC_Email> $email_classes Registered email classes.
+	 *
+	 * @return array<string, \WC_Email>
+	 */
+	public function register_tracking_email( array $email_classes ): array {
+		$email_classes['ShipBG_Tracking_Email'] = new TrackingEmail();
+
+		return $email_classes;
+	}
+
+	/**
+	 * Trigger tracking email on label generation.
+	 *
+	 * @param array<string, mixed> $shipment    Shipment data from ShipBG API.
+	 * @param \WC_Order            $order       The WooCommerce order.
+	 * @param string               $shipment_id The ShipBG shipment UUID.
+	 *
+	 * @return void
+	 */
+	public function trigger_tracking_email( $shipment, $order, $shipment_id = '' ) {
+
+		if ( ! function_exists( 'WC' ) || ! is_object( WC() ) || ! method_exists( WC(), 'mailer' ) ) {
+			return;
+		}
+
+		$mailer = WC()->mailer();
+		$emails = $mailer->get_emails();
+
+		if ( isset( $emails['ShipBG_Tracking_Email'] ) ) {
+			$emails['ShipBG_Tracking_Email']->trigger( $shipment, $order, $shipment_id );
+		}
+	}
+
+	/**
+	 * Get a configured API client instance.
+	 *
+	 * Returns null if no API token is configured (plugin not connected).
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return Client|null
+	 */
+	private function get_api_client() {
+		$auth    = new AuthService();
+		$token   = $auth->get_token();
+		$api_url = self::get_api_url();
+
+		if ( empty( $token ) || '' === $api_url ) {
+			return null;
+		}
+
+		return new Client( $api_url, $token );
+	}
+
+	/**
+	 * Get the configured ShipBG API URL.
+	 *
+	 * Resolution cascade:
+	 *   1. `SHIPBG_API_URL` constant (set in wp-config.php for per-environment overrides).
+	 *   2. Default `https://shipbg.com/api/v1`.
+	 *   3. `shipbg_api_url` filter applies last as a developer escape hatch.
+	 *
+	 * @return string API base URL without trailing slash.
+	 */
+	public static function get_api_url(): string {
+		$url = 'https://shipbg.com/api/v1';
+
+		if ( defined( 'SHIPBG_API_URL' ) && is_string( SHIPBG_API_URL ) && '' !== SHIPBG_API_URL ) {
+			$url = (string) SHIPBG_API_URL;
+		}
+
+		/**
+		 * Filters the resolved ShipBG API base URL.
+		 *
+		 * Applies after the constant/default resolution so developers can
+		 * override either source. Use this in tests or environment-specific
+		 * mu-plugins.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param  string  $url  Resolved API base URL.
+		 */
+		$url = (string) apply_filters( 'shipbg_api_url', $url );
+
+		return '' === $url ? '' : rtrim( $url, '/' );
+	}
+
+	/**
+	 * Describe where the active API URL came from.
+	 *
+	 * Used by the admin Connection screen so developers can confirm at a
+	 * glance whether the endpoint is constant-, filter-, or default-sourced.
+	 *
+	 * @return string One of `constant`, `filter`, or `default`.
+	 */
+	public static function get_api_url_source(): string {
+		if ( defined( 'SHIPBG_API_URL' ) && is_string( SHIPBG_API_URL ) && '' !== SHIPBG_API_URL ) {
+			return 'constant';
+		}
+
+		$default  = 'https://shipbg.com/api/v1';
+		$filtered = (string) apply_filters( 'shipbg_api_url', $default );
+
+		if ( rtrim( $filtered, '/' ) !== rtrim( $default, '/' ) ) {
+			return 'filter';
+		}
+
+		return 'default';
+	}
+
+	/**
+	 * Wipe account-tied state on disconnect.
+	 *
+	 * Auth tokens are cleared by AuthService::disconnect() itself. This handler
+	 * removes everything else that belongs to the specific ShipBG merchant
+	 * account just disconnected — wizard progress, enabled carrier list,
+	 * webhook secret, and Econt account settings. Plugin-level preferences
+	 * not tied to a specific account (sender address, package defaults, map
+	 * provider, API URL) are intentionally preserved so the merchant can
+	 * reconnect without redoing global configuration.
+	 *
+	 * @since 1.0.0
+	 */
+	public function on_disconnected(): void {
+		$account_tied_options = array(
+			'shipbg_setup_wizard_completed',
+			'shipbg_wizard_step',
+			'shipbg_wizard_selected_carriers',
+			'shipbg_shipping_zone_setup_done',
+			'shipbg_carrier_list',
+			'shipbg_econt_settings',
+			'shipbg_webhook_secret',
+		);
+
+		foreach ( $account_tied_options as $option ) {
+			delete_option( $option );
+		}
+
+		// Health probe is account-scoped (it uses the merchant's token).
+		delete_transient( 'shipbg_api_health' );
+	}
+
+	/**
+	 * Hourly cron handler: probe the backend /health endpoint.
+	 *
+	 * Stores the result in the `shipbg_api_health` transient with a TTL slightly
+	 * longer than the cron interval so a single missed run does not flip the
+	 * banner. The notice renderer treats a missing transient as "unknown" and
+	 * stays quiet — we only surface a confirmed failure.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return void
+	 */
+	public function run_health_check(): void {
+		// Skip if not connected — the banner is only meaningful for merchants
+		// who expect the backend to be reachable.
+		$auth = new AuthService();
+		if ( ! $auth->is_connected() ) {
+			delete_transient( 'shipbg_api_health' );
+			return;
+		}
+
+		try {
+			$api_url = self::get_api_url();
+		} catch ( \RuntimeException $e ) {
+			delete_transient( 'shipbg_api_health' );
+			return;
+		}
+
+		$response = wp_remote_get(
+			$api_url . '/health',
+			array(
+				'timeout' => 10,
+				'headers' => array( 'Accept' => 'application/json' ),
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			$payload = array(
+				'status'     => 'down',
+				'message'    => $response->get_error_message(),
+				'checked_at' => time(),
+			);
+		} else {
+			$code    = (int) wp_remote_retrieve_response_code( $response );
+			$payload = array(
+				'status'     => $code >= 200 && $code < 300 ? 'ok' : 'down',
+				'http_code'  => $code,
+				'checked_at' => time(),
+			);
+		}
+
+		// 90 minutes — slightly longer than the hourly schedule, so a single
+		// missed cron run does not blank the cached status.
+		set_transient( 'shipbg_api_health', $payload, 90 * MINUTE_IN_SECONDS );
+	}
+
+	/**
+	 * Show admin notice when the sender address is incomplete.
+	 *
+	 * Empty/incomplete sender silently produces empty rate responses and
+	 * broken shipment creation, which is exactly the "silent fallback" pattern
+	 * the plugin's conventions forbid. Surface it loudly instead.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return void
+	 */
+	public function maybe_show_sender_notice(): void {
+		if ( ! is_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
+		$auth = new AuthService();
+		if ( ! $auth->is_connected() ) {
+			return;
+		}
+
+		$sender   = new \ShipBG\WooCommerce\Admin\SenderSettings();
+		$address  = $sender->get_sender_address();
+		$required = array( 'name', 'phone', 'city', 'postal_code', 'street', 'country_code' );
+
+		$missing = array();
+		foreach ( $required as $field ) {
+			if ( empty( $address[ $field ] ) ) {
+				$missing[] = $field;
+			}
+		}
+
+		if ( empty( $missing ) ) {
+			return;
+		}
+
+		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=sender' );
+		?>
+		<div class="notice notice-warning">
+			<p>
+				<strong><?php esc_html_e( 'ShipBG:', 'shipbg-for-woocommerce' ); ?></strong>
+				<?php
+				printf(
+					/* translators: %s: comma-separated list of missing sender fields */
+					esc_html__( 'Sender address is incomplete (missing: %s). Rate calculation and shipment creation will fail until this is fixed.', 'shipbg-for-woocommerce' ),
+					esc_html( implode( ', ', $missing ) )
+				);
+				?>
+				<a href="<?php echo esc_url( $settings_url ); ?>">
+					<?php esc_html_e( 'Configure sender address', 'shipbg-for-woocommerce' ); ?>
+				</a>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Show admin notice when the hourly health probe reports the API is down.
+	 *
+	 * Reads the `shipbg_api_health` transient written by `run_health_check()`.
+	 * Stays quiet when the transient is missing or reports `ok` so we never
+	 * cry wolf on plugins that haven't completed their first cron cycle yet.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return void
+	 */
+	public function maybe_show_health_notice(): void {
+		if ( ! is_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
+		$health = get_transient( 'shipbg_api_health' );
+		if ( ! is_array( $health ) || 'down' !== ( $health['status'] ?? '' ) ) {
+			return;
+		}
+
+		$checked_at = isset( $health['checked_at'] ) ? (int) $health['checked_at'] : 0;
+		$detail     = isset( $health['http_code'] )
+			? sprintf( 'HTTP %d', (int) $health['http_code'] )
+			: ( isset( $health['message'] ) ? (string) $health['message'] : '' );
+		?>
+		<div class="notice notice-error">
+			<p>
+				<strong><?php esc_html_e( 'ShipBG:', 'shipbg-for-woocommerce' ); ?></strong>
+				<?php esc_html_e( 'The ShipBG API is unreachable. Shipment creation and tracking refresh will fail until it recovers.', 'shipbg-for-woocommerce' ); ?>
+				<?php if ( '' !== $detail ) : ?>
+					<code><?php echo esc_html( $detail ); ?></code>
+				<?php endif; ?>
+				<?php if ( $checked_at > 0 ) : ?>
+					<em>(<?php echo esc_html( sprintf( /* translators: %s: human-readable time elapsed since the last health probe (e.g. "5 minutes"). */ __( 'last checked %s ago', 'shipbg-for-woocommerce' ), human_time_diff( $checked_at ) ) ); ?>)</em>
+				<?php endif; ?>
+			</p>
+		</div>
+		<?php
+	}
+}

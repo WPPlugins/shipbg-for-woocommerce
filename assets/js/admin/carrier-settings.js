@@ -1,0 +1,848 @@
+( function( $ ) {
+	'use strict';
+
+	var config = window.shipbgCarrierSettings || {};
+	var i18n = config.i18n || {};
+	var restBase = ( window.shipbg_rest && window.shipbg_rest.base_url ) ? window.shipbg_rest.base_url : '/wp-json/shipbg/v1/';
+	var restNonce = ( window.shipbg_rest && window.shipbg_rest.rest_nonce ) ? window.shipbg_rest.rest_nonce : '';
+
+	function escapeHtml( s ) {
+		return String( s == null ? '' : s )
+			.replace( /&/g, '&amp;' )
+			.replace( /</g, '&lt;' )
+			.replace( />/g, '&gt;' )
+			.replace( /"/g, '&quot;' )
+			.replace( /'/g, '&#39;' );
+	}
+
+	function renderErrorInto( $target, response, fallback ) {
+		var errors = response && response.errors;
+		var hasFields = errors && typeof errors === 'object' && Object.keys( errors ).length > 0;
+		var headline = ( response && response.message ) || fallback || 'An error occurred.';
+		if ( ! hasFields ) {
+			$target.addClass( 'error' ).text( headline ).show();
+			return;
+		}
+		var items = [];
+		Object.keys( errors ).forEach( function ( field ) {
+			var msgs = errors[ field ];
+			if ( typeof msgs === 'string' ) { msgs = [ msgs ]; }
+			if ( ! Array.isArray( msgs ) ) { return; }
+			msgs.forEach( function ( m ) { items.push( '<li>' + escapeHtml( m ) + '</li>' ); } );
+		} );
+		$target.addClass( 'error' ).html( '<strong>' + escapeHtml( headline ) + '</strong><ul class="shipbg-error-list">' + items.join( '' ) + '</ul>' ).show();
+	}
+
+	function selectEnhance( $element, options ) {
+		if ( $.isFunction( $element.selectWoo ) ) {
+			$element.selectWoo( options );
+			return true;
+		}
+
+		if ( $.isFunction( $element.select2 ) ) {
+			$element.select2( options );
+			return true;
+		}
+
+		return false;
+	}
+
+	function collectCredentials( $form ) {
+		var credentials = {};
+
+		$form.find( '.shipbg-credential-field' ).each( function() {
+			var key = $( this ).data( 'field' );
+			var value = $( this ).val();
+
+			if ( key && value ) {
+				credentials[ key ] = value;
+			}
+		} );
+
+		return credentials;
+	}
+
+	function collectSettings( $form ) {
+		var settings = {};
+
+		$form.find( '.shipbg-setting-field' ).each( function() {
+			var key = $( this ).data( 'setting' );
+
+			if ( ! key ) {
+				return;
+			}
+
+			if ( $( this ).is( ':checkbox' ) ) {
+				settings[ key ] = $( this ).is( ':checked' ) ? '1' : '0';
+				return;
+			}
+
+			settings[ key ] = $( this ).val();
+		} );
+
+		return settings;
+	}
+
+	function bindCarrierActions() {
+		$( '.shipbg-configure-carrier' ).on( 'click', function() {
+			var carrier = $( this ).data( 'carrier' );
+			$( '.shipbg-carrier-config[data-carrier="' + carrier + '"]' ).toggle();
+		} );
+
+		$( document ).on( 'click', '.shipbg-env-tab', function() {
+			var $tab = $( this );
+			var env = $tab.data( 'env' );
+			var $wrapper = $tab.closest( '.shipbg-carrier-config-tabs' );
+
+			$wrapper.find( '.shipbg-env-tab' ).removeClass( 'active' );
+			$tab.addClass( 'active' );
+
+			$wrapper.find( '.shipbg-env-panel' ).removeClass( 'active' );
+			$wrapper.find( '.shipbg-env-panel[data-env="' + env + '"]' ).addClass( 'active' );
+		} );
+
+		$( document ).on( 'click', '.shipbg-save-carrier', function() {
+			var $button = $( this );
+			if ( $button.prop( 'disabled' ) || $button.data( 'shipbg-saving' ) ) {
+				return;
+			}
+			var $form = $button.closest( '.shipbg-carrier-config-form' );
+			var $result = $form.find( '.shipbg-test-result' );
+
+			$button.data( 'shipbg-saving', true ).prop( 'disabled', true ).text( i18n.saving || 'Saving...' );
+			$result.removeClass( 'success error' ).hide();
+
+			window.ShipBGRestClient.post( 'carriers', {
+				carrier: $form.data( 'carrier' ),
+				credentials: collectCredentials( $form ),
+				carrier_settings: collectSettings( $form ),
+				is_test: parseInt( $form.data( 'is-test' ), 10 ) ? 1 : 0,
+				account_id: $form.data( 'account-id' ) || '',
+			} ).then( function( response ) {
+				if ( response.success ) {
+					$result.addClass( 'success' ).text( response.data.message ).show();
+					window.location.reload();
+					return;
+				}
+
+				renderErrorInto( $result, response.data || {}, i18n.genericError || 'An error occurred.' );
+			} ).catch( function( response ) {
+				renderErrorInto( $result, response || {}, i18n.connectionFailed || 'Connection failed. Please try again.' );
+			} ).then( function() {
+				$button.removeData( 'shipbg-saving' ).prop( 'disabled', false ).text( i18n.saveConnect || 'Save & Connect' );
+			} );
+		} );
+
+		$( document ).on( 'click', '.shipbg-test-carrier', function() {
+			var $button = $( this );
+			if ( $button.prop( 'disabled' ) || $button.data( 'shipbg-testing' ) ) {
+				return;
+			}
+			var $form = $button.closest( '.shipbg-carrier-config-form' );
+			var $result = $form.find( '.shipbg-test-result' );
+
+			$button.data( 'shipbg-testing', true ).prop( 'disabled', true ).text( i18n.testing || 'Testing...' );
+			$result.removeClass( 'success error' ).hide();
+
+			window.ShipBGRestClient.post( 'carriers/test', {
+				carrier: $form.data( 'carrier' ),
+				credentials: collectCredentials( $form ),
+				account_id: $form.data( 'account-id' ) || '',
+				is_test: parseInt( $form.data( 'is-test' ), 10 ) ? 1 : 0,
+			} ).then( function( response ) {
+				if ( response.success ) {
+					$result.addClass( 'success' ).text( response.data.message ).show();
+					return;
+				}
+
+				renderErrorInto( $result, response.data || {}, i18n.connectionTestFailed || 'Connection test failed.' );
+			} ).catch( function( response ) {
+				renderErrorInto( $result, response || {}, i18n.connectionFailed || 'Connection failed. Please try again.' );
+			} ).then( function() {
+				$button.removeData( 'shipbg-testing' ).prop( 'disabled', false ).text( i18n.testConnection || 'Test Connection' );
+			} );
+		} );
+
+		$( document ).on( 'click', '.shipbg-delete-carrier', function() {
+			var $button = $( this );
+			if ( $button.prop( 'disabled' ) || $button.data( 'shipbg-deleting' ) ) {
+				return;
+			}
+			var $form = $button.closest( '.shipbg-carrier-config-form' );
+			var accountId = $form.data( 'account-id' ) || '';
+
+			if ( ! accountId ) {
+				return;
+			}
+
+			if ( ! window.confirm( i18n.confirmDisconnectEnv || '' ) ) {
+				return;
+			}
+
+			$button.data( 'shipbg-deleting', true ).prop( 'disabled', true );
+
+			window.ShipBGRestClient.del( 'carriers/' + accountId, {} ).then( function( response ) {
+				if ( response.success ) {
+					window.location.reload();
+					return;
+				}
+
+				window.alert( response.data.message || i18n.failedDisconnectCarrier || 'Failed to disconnect carrier.' );
+			} ).catch( function( response ) {
+				window.alert( response.message || i18n.connectionFailed || 'Connection failed. Please try again.' );
+			} ).then( function() {
+				$button.removeData( 'shipbg-deleting' ).prop( 'disabled', false );
+			} );
+		} );
+
+		$( document ).on( 'change', '.shipbg-carrier-toggle', function() {
+			var $checkbox = $( this );
+			var $form = $checkbox.closest( '.shipbg-carrier-config-form' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var isActive = $checkbox.is( ':checked' ) ? 1 : 0;
+
+			if ( ! accountId ) {
+				return;
+			}
+
+			window.ShipBGRestClient.patch( 'carriers/' + accountId, {
+				is_active: isActive,
+				carrier: $form.data( 'carrier' ),
+			} ).then( function() {
+				if ( isActive ) {
+					var slug = $form.data( 'carrier' );
+					$( '.shipbg-carrier-config-form[data-carrier="' + slug + '"]' ).not( $form ).each( function() {
+						$( this ).find( '.shipbg-carrier-toggle' ).prop( 'checked', false );
+					} );
+				}
+			} ).catch( function() {
+				$checkbox.prop( 'checked', ! isActive );
+				window.alert( i18n.failedUpdateCarrierStatus || 'Failed to update carrier status.' );
+			} );
+		} );
+	}
+
+	function initDeliveryMethods() {
+		$( '.shipbg-delivery-methods-selector' ).each( function() {
+			var $panel = $( this );
+			var $checkboxes = $panel.find( '.shipbg-delivery-method-checkbox' );
+			var $hidden = $panel.find( 'input.shipbg-setting-field[data-setting="allowed_delivery_methods"]' );
+
+			if ( ! $checkboxes.length || ! $hidden.length ) {
+				return;
+			}
+
+			var syncHidden = function() {
+				var selected = [];
+
+				$checkboxes.filter( ':checked' ).each( function() {
+					selected.push( $( this ).val() );
+				} );
+
+				$hidden.val( selected.join( ',' ) );
+			};
+
+			$checkboxes.on( 'change', syncHidden );
+		} );
+	}
+
+	function initPostOneProducts() {
+		$( '.shipbg-postone-product-selector' ).each( function() {
+			var $panel = $( this );
+			var $list = $panel.find( '.shipbg-postone-products-list' );
+			var $hidden = $panel.find( 'input.shipbg-credential-field[data-field="enabled_products"]' );
+			var $error = $panel.find( '.shipbg-postone-products-error' );
+			var $form = $panel.closest( '.shipbg-carrier-config-form' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var savedProducts = String( $hidden.val() || '' );
+
+			if ( ! $list.length || ! $hidden.length || ! accountId ) {
+				return;
+			}
+
+			var syncHidden = function() {
+				var selected = [];
+
+				$list.find( '.shipbg-postone-product-checkbox:checked' ).each( function() {
+					selected.push( String( $( this ).val() ) );
+				} );
+
+				if ( selected.length === 0 ) {
+					var $first = $list.find( '.shipbg-postone-product-checkbox' ).first();
+					if ( $first.length ) {
+						$first.prop( 'checked', true );
+						selected.push( String( $first.val() ) );
+					}
+				}
+
+				$hidden.val( selected.join( ',' ) );
+			};
+
+			window.ShipBGRestClient.get( 'carriers/' + encodeURIComponent( accountId ) + '/discovery' ).then( function( response ) {
+				var payload = response || {};
+				if ( payload.data && typeof payload.data === 'object' ) {
+					payload = payload.data;
+				}
+				if ( payload.data && typeof payload.data === 'object' ) {
+					payload = payload.data;
+				}
+				var rows = Array.isArray( payload.products ) ? payload.products : [];
+
+				$list.empty();
+
+				if ( ! rows.length ) {
+					$list.html( '<em>' + ( i18n.noServicesFound || 'No services found.' ) + '</em>' );
+					return;
+				}
+
+				var enabledIds = savedProducts ? savedProducts.split( ',' ).map( function( id ) {
+					return String( id ).trim().toUpperCase();
+				} ) : [];
+				var defaultAll = enabledIds.length === 0;
+
+				$.each( rows, function( index, product ) {
+					var code = String( product.code || '' );
+					if ( ! code ) {
+						return;
+					}
+					var label = product.name ? code + ' - ' + product.name : code;
+					var checked = defaultAll || $.inArray( code, enabledIds ) !== -1;
+					var $label = $( '<label>' ).css( { display: 'inline-block', margin: '0 16px 4px 0' } );
+					var $checkbox = $( '<input>' ).attr( {
+						type: 'checkbox',
+						class: 'shipbg-postone-product-checkbox',
+						value: code,
+					} ).prop( 'checked', checked );
+
+					$label.append( $checkbox ).append( ' ' + label );
+					$list.append( $label );
+				} );
+
+				$list.off( 'change.shipbgPostOneProducts' ).on( 'change.shipbgPostOneProducts', '.shipbg-postone-product-checkbox', syncHidden );
+				syncHidden();
+			} ).catch( function() {
+				$list.empty();
+				$error.text( i18n.failedLoadPostOneProducts || 'Failed to load PostOne services.' ).show();
+			} );
+		} );
+	}
+	function initPostOneHsSelect() {
+		$( '.shipbg-postone-hs-tariff-code' ).each( function() {
+			var $select = $( this );
+
+			if ( ! selectEnhance( $select, {
+				placeholder: i18n.searchHsCode || '— Search HS code —',
+				allowClear: true,
+				minimumInputLength: 2,
+				ajax: {
+					url: restBase + 'carriers/lookup/hs-codes',
+					type: 'GET',
+					dataType: 'json',
+					delay: 300,
+					data: function( params ) {
+						return {
+							_wpnonce: restNonce,
+							query: params.term || '',
+							limit: 20,
+						};
+					},
+					processResults: function( response ) {
+						if ( ! response.success ) {
+							return { results: [] };
+						}
+
+						const items = Array.isArray( response.data && response.data.items )
+							? response.data.items
+							: [];
+						return { results: items };
+					},
+					cache: true,
+				},
+			} ) ) {
+				return;
+			}
+		} );
+	}
+
+	function initPostOneInsurance() {
+		$( '.shipbg-postone-insurance' ).each( function() {
+			loadDynamicSelect( $( this ), 'insurances', '— No insurance —' );
+		} );
+	}
+
+	function initDynamicCredentialSelects() {
+		$( '.shipbg-dynamic-select' ).each( function() {
+			var $select = $( this );
+			var source = $select.data( 'shipbg-dynamic-source' );
+			if ( ! source ) {
+				return;
+			}
+			loadDynamicSelect( $select, String( source ), '— Select —' );
+		} );
+	}
+
+	function loadDynamicSelect( $select, source, emptyLabel ) {
+		var $form = $select.closest( '.shipbg-carrier-config-form' );
+		var accountId = $form.data( 'account-id' ) || '';
+		if ( ! accountId ) {
+			return;
+		}
+		var storedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
+
+		window.ShipBGRestClient.get( 'carriers/' + encodeURIComponent( accountId ) + '/discovery' ).then( function( response ) {
+			var payload = response || {};
+			if ( payload.data && typeof payload.data === 'object' ) {
+				payload = payload.data;
+			}
+			if ( payload.data && typeof payload.data === 'object' ) {
+				payload = payload.data;
+			}
+			var rows = Array.isArray( payload[ source ] ) ? payload[ source ] : [];
+
+			$select.empty();
+			$select.append( $( '<option>' ).val( '' ).text( emptyLabel ) );
+
+			$.each( rows, function( index, item ) {
+				var value;
+				var label;
+				if ( source === 'senders' ) {
+					value = String( item.id );
+					label = ( item.name || item.identifier || item.id ) + ' (' + ( item.identifier || item.id ) + ')';
+				} else if ( source === 'insurances' ) {
+					value = String( item.value );
+					label = item.name || item.value;
+				} else if ( source === 'products' ) {
+					value = String( item.code );
+					label = item.name || item.code;
+				} else {
+					value = String( item.id || item.value || item.code || '' );
+					label = item.name || item.label || value;
+				}
+				$select.append( $( '<option>' ).val( value ).text( label ) );
+			} );
+
+			if ( storedValue ) {
+				$select.val( storedValue );
+			}
+		} );
+	}
+
+	function initSpeedyContracts() {
+		$( '.shipbg-speedy-sender-contract' ).each( function() {
+			var $select = $( this );
+			var $form = $select.closest( '.shipbg-carrier-config-form' );
+			var $clientId = $form.find( 'input[data-field="client_id"]' );
+			var $senderType = $form.find( 'input[data-field="sender_type"]' );
+			var $error = $form.find( '.shipbg-speedy-contracts-error' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var storedClientId = String( $clientId.val() || '' );
+
+			$select.on( 'change', function() {
+				var value = String( $( this ).val() || '' );
+
+				if ( value === 'private_person' || value === '' ) {
+					$clientId.val( '' );
+					$senderType.val( 'private_person' );
+					return;
+				}
+
+				$clientId.val( value.replace( /^contract_/, '' ) );
+				$senderType.val( 'contract' );
+			} );
+
+			window.ShipBGRestClient.get( 'carriers/lookup/speedy-contracts', { account_id: accountId } ).then( function( response ) {
+				$select.empty();
+
+				if ( response.success && response.data.contracts && response.data.contracts.length ) {
+					$.each( response.data.contracts, function( index, contract ) {
+						var label = contract.clientName + ' (' + contract.clientId + ')';
+						$select.append( $( '<option>' ).val( 'contract_' + contract.clientId ).text( label ) );
+					} );
+				}
+
+				$select.append( $( '<option>' ).val( 'private_person' ).text( i18n.sendAsPrivatePerson || 'Send as private person' ) );
+
+				if ( storedClientId ) {
+					$select.val( 'contract_' + storedClientId );
+				} else {
+					$select.val( 'private_person' );
+				}
+
+				if ( ! $select.val() ) {
+					$select.prop( 'selectedIndex', 0 );
+				}
+
+				$select.trigger( 'change' );
+			} ).catch( function() {
+				$error.text( i18n.failedLoadSpeedyContracts || 'Failed to load Speedy contracts.' ).show();
+			} );
+		} );
+	}
+
+	function initSpeedyServices() {
+		$( 'div[id$="speedy-services-list"]' ).each( function() {
+			var $list = $( this );
+			var $form = $list.closest( '.shipbg-carrier-config-form' );
+			var $hidden = $form.find( 'input[id$="speedy-enabled-services"]' );
+			var $error = $form.find( '.shipbg-speedy-services-error' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var savedServices = String( $hidden.val() || '' );
+
+			var syncHidden = function() {
+				var selected = [];
+
+				$list.find( '.shipbg-speedy-service-checkbox:checked' ).each( function() {
+					selected.push( String( $( this ).val() ) );
+				} );
+
+				if ( selected.length === 0 ) {
+					var $first = $list.find( '.shipbg-speedy-service-checkbox' ).first();
+					$first.prop( 'checked', true );
+					selected.push( String( $first.val() ) );
+				}
+
+				$hidden.val( selected.join( ',' ) );
+			};
+
+			window.ShipBGRestClient.get( 'carriers/lookup/speedy-services', { account_id: accountId } ).then( function( response ) {
+				$list.empty();
+
+				if ( ! response.success || ! response.data.services || ! response.data.services.length ) {
+					$list.html( '<em>' + ( i18n.noServicesFound || 'No services found.' ) + '</em>' );
+					return;
+				}
+
+				var enabledIds = savedServices ? savedServices.split( ',' ) : [];
+				enabledIds = enabledIds.map( function( id ) {
+					return String( id ).trim();
+				} );
+				var defaultAll = enabledIds.length === 0;
+
+				$.each( response.data.services, function( index, service ) {
+					var id = String( service.service_id );
+					var label = service.name_en || service.name || id;
+					var checked = defaultAll || $.inArray( id, enabledIds ) !== -1;
+					var $label = $( '<label>' ).css( { display: 'inline-block', margin: '0 16px 4px 0' } );
+					var $checkbox = $( '<input>' ).attr( {
+						type: 'checkbox',
+						class: 'shipbg-speedy-service-checkbox',
+						value: id,
+					} ).prop( 'checked', checked );
+
+					$label.append( $checkbox ).append( ' ' + label + ' (' + id + ')' );
+					$list.append( $label );
+				} );
+
+				$list.off( 'change.shipbgSpeedyServices' ).on( 'change.shipbgSpeedyServices', '.shipbg-speedy-service-checkbox', syncHidden );
+				syncHidden();
+			} ).catch( function() {
+				$list.empty();
+				$error.text( i18n.failedLoadSpeedyServices || 'Failed to load services.' ).show();
+			} );
+		} );
+	}
+
+	function officeLabel( office ) {
+		return office.name + ( office.address ? ' — ' + office.address : '' ) + ' (' + office.id + ')';
+	}
+
+	function unifiedToOffice( item ) {
+		var fullAddress = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
+		return {
+			id: String( item.carrier_point_id || item.id || '' ),
+			name: String( item.name || '' ),
+			address: fullAddress.trim().replace( /^,\s*/, '' ),
+		};
+	}
+
+	function unifiedItems( response ) {
+		if ( ! response || ! response.success || ! response.data ) {
+			return [];
+		}
+		return Array.isArray( response.data.items ) ? response.data.items : [];
+	}
+
+	function initSpeedyDefaults() {
+		$( '.shipbg-speedy-default-office' ).each( function() {
+			var $officeSelect = $( this );
+			var $form = $officeSelect.closest( '.shipbg-carrier-config-form' );
+			var $error = $form.find( '.shipbg-speedy-default-office-error' );
+			var $sendFrom = $form.find( '.shipbg-speedy-send-from' );
+			var officeRowId = String( $officeSelect.attr( 'id' ) || '' ).replace( 'speedy-default-office', 'speedy-office-row' );
+			var $officeRow = $( '#' + officeRowId );
+			var $obpSelect = $form.find( 'select[id$="speedy-obp-option"]' );
+			var obpSubId = String( $obpSelect.attr( 'id' ) || '' ).replace( 'speedy-obp-option', 'speedy-obp-sub-fields' );
+			var $obpSub = $( '#' + obpSubId );
+			var accountId = $form.data( 'account-id' ) || '';
+			var storedDefault = String( $officeSelect.data( 'selected-office' ) || '' );
+
+			var toggleObpSub = function() {
+				$obpSub.toggle( String( $obpSelect.val() || '' ) !== '' );
+			};
+
+			var toggleOfficeRow = function() {
+				if ( String( $sendFrom.val() || '' ) === 'office' ) {
+					$officeRow.show();
+					return;
+				}
+
+				$officeRow.hide();
+				$officeSelect.val( null ).trigger( 'change' );
+			};
+
+			$obpSelect.on( 'change', toggleObpSub );
+			$sendFrom.on( 'change', toggleOfficeRow );
+			toggleObpSub();
+			toggleOfficeRow();
+
+			if ( ! selectEnhance( $officeSelect, {
+				placeholder: i18n.searchSpeedyOffice || 'Search for a Speedy office...',
+				allowClear: true,
+				minimumInputLength: 2,
+				ajax: {
+					url: restBase + 'pickup-points',
+					type: 'GET',
+					dataType: 'json',
+					delay: 300,
+					data: function( params ) {
+						return {
+							_wpnonce: restNonce,
+							carrier: 'speedy',
+							account_id: accountId,
+							type: 'office',
+							query: params.term || '',
+						};
+					},
+					processResults: function( response ) {
+						return {
+							results: $.map( unifiedItems( response ), function( item ) {
+								var office = unifiedToOffice( item );
+								return { id: office.id, text: officeLabel( office ) };
+							} ),
+						};
+					},
+					cache: true,
+				},
+			} ) ) {
+				return;
+			}
+
+			if ( ! storedDefault ) {
+				return;
+			}
+
+			window.ShipBGRestClient.get( 'pickup-points', {
+				carrier: 'speedy',
+				account_id: accountId,
+				type: 'office',
+				carrier_point_id: storedDefault,
+			} ).then( function( response ) {
+				var items = unifiedItems( response );
+				if ( ! items.length ) {
+					return;
+				}
+
+				var office = unifiedToOffice( items[ 0 ] );
+				var option = new window.Option( officeLabel( office ), office.id, true, true );
+				$officeSelect.append( option ).trigger( 'change' );
+			} ).catch( function() {
+				$error.text( i18n.failedLoadOffice || 'Failed to load office.' ).show();
+			} );
+		} );
+	}
+
+	function initEcontOffices() {
+		$( '.shipbg-econt-sender-office' ).each( function() {
+			var $select = $( this );
+			var $form = $select.closest( '.shipbg-carrier-config-form' );
+			var $officeCode = $form.find( 'input[id$="econt-sender-office-code"]' );
+			var $sendFrom = $form.find( 'select.shipbg-econt-send-from' );
+			var rowId = String( $select.attr( 'id' ) || '' ).replace( 'econt-sender-office', 'econt-office-row' );
+			var $officeRow = $( '#' + rowId );
+			var $error = $form.find( '.shipbg-econt-offices-error' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var storedOfficeCode = String( $officeCode.val() || '' );
+
+			var toggleOfficeRow = function() {
+				if ( String( $sendFrom.val() || '' ) === 'office' ) {
+					$officeRow.show();
+					return;
+				}
+
+				$officeRow.hide();
+				$select.val( null ).trigger( 'change' );
+				$officeCode.val( '' );
+			};
+
+			$sendFrom.on( 'change', toggleOfficeRow );
+			toggleOfficeRow();
+
+			if ( ! selectEnhance( $select, {
+				placeholder: i18n.noSenderOffice || '— No sender office (use address) —',
+				allowClear: true,
+				minimumInputLength: 2,
+				ajax: {
+					url: restBase + 'pickup-points',
+					type: 'GET',
+					dataType: 'json',
+					delay: 300,
+					data: function( params ) {
+						return {
+							_wpnonce: restNonce,
+							carrier: 'econt',
+							account_id: accountId,
+							type: 'office',
+							query: params.term || '',
+						};
+					},
+					processResults: function( response ) {
+						var results = $.map( unifiedItems( response ), function( item ) {
+							var office = unifiedToOffice( item );
+							return { id: office.id, text: officeLabel( office ) };
+						} );
+
+						results.unshift( { id: '', text: i18n.noSenderOffice || '— No sender office (use address) —' } );
+
+						return { results: results };
+					},
+					cache: true,
+				},
+			} ) ) {
+				$error.text( i18n.select2Unavailable || 'Select2 is unavailable. Please reload the page.' ).show();
+				return;
+			}
+
+			if ( storedOfficeCode ) {
+				window.ShipBGRestClient.get( 'pickup-points', {
+					carrier: 'econt',
+					account_id: accountId,
+					type: 'office',
+					carrier_point_id: storedOfficeCode,
+				} ).then( function( response ) {
+					var items = unifiedItems( response );
+					if ( ! items.length ) {
+						return;
+					}
+
+					var office = unifiedToOffice( items[ 0 ] );
+					var option = new window.Option( officeLabel( office ), office.id, true, true );
+					$select.append( option ).trigger( 'change' );
+					$officeCode.val( office.id );
+				} ).catch( function() {
+					$error.text( i18n.failedLoadEcontOffices || 'Failed to load Econt offices.' ).show();
+				} );
+			}
+
+			$select.on( 'change', function() {
+				$officeCode.val( $( this ).val() || '' );
+			} );
+		} );
+	}
+
+	function initEcontAgreements() {
+		$( '.shipbg-econt-cod-agreement' ).each( function() {
+			var $select = $( this );
+			var $form = $select.closest( '.shipbg-carrier-config-form' );
+			var $hidden = $form.find( 'input[id$="econt-cod-agreement-num"]' );
+			var $error = $form.find( '.shipbg-econt-agreements-error' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var saved = String( $hidden.val() || '' );
+
+			window.ShipBGRestClient.get( 'carriers/lookup/econt-agreements', { account_id: accountId } ).then( function( response ) {
+				$select.empty();
+				$select.append( $( '<option>' ).val( '' ).text( i18n.none || 'None' ) );
+
+				if ( response.success && response.data.agreements && response.data.agreements.length ) {
+					$.each( response.data.agreements, function( index, agreement ) {
+						var label = agreement.num + ( agreement.method ? ' (' + agreement.method + ')' : '' );
+						$select.append( $( '<option>' ).val( agreement.num ).text( label ) );
+					} );
+				}
+
+				if ( saved ) {
+					$select.val( saved );
+				}
+
+				if ( ! $select.val() ) {
+					$select.prop( 'selectedIndex', 0 );
+				}
+
+				$select.trigger( 'change' );
+			} ).catch( function() {
+				$select.empty();
+				$select.append( $( '<option>' ).val( '' ).text( i18n.none || 'None' ) );
+				$error.text( i18n.failedLoadEcontAgreements || 'Failed to load Econt agreements.' ).show();
+			} );
+
+			$select.on( 'change', function() {
+				$hidden.val( $( this ).val() || '' );
+			} );
+		} );
+	}
+
+	function initSamedayPickupPoints() {
+		$( '.shipbg-sameday-pickup-point' ).each( function() {
+			var $select = $( this );
+			var $form = $select.closest( '.shipbg-carrier-config-form' );
+			var $error = $form.find( '.shipbg-sameday-pickup-error' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var storedId = String( $select.data( 'stored-id' ) || '' );
+
+			window.ShipBGRestClient.get( 'pickup-points', {
+				carrier: 'sameday',
+				account_id: accountId,
+				type: 'locker',
+				per_page: 100,
+			} ).then( function( response ) {
+				$select.empty();
+				$select.append( $( '<option>' ).val( '' ).text( '— Select a pickup point —' ) );
+
+				$.each( unifiedItems( response ), function( index, item ) {
+					var alias = item.raw && item.raw.alias ? item.raw.alias : '';
+					var label = alias || item.name || 'Pickup Point';
+
+					if ( item.address ) {
+						label += ' — ' + item.address;
+					}
+
+					if ( item.city ) {
+						label += ' (' + item.city + ')';
+					}
+
+					var optionValue = String( item.carrier_point_id || item.id );
+					$select.append( $( '<option>' ).val( optionValue ).text( label ) );
+				} );
+
+				if ( storedId ) {
+					$select.val( storedId );
+				}
+
+				if ( ! $select.val() && $select.find( 'option' ).length > 1 ) {
+					$select.prop( 'selectedIndex', 0 );
+				}
+			} ).catch( function() {
+				$select.empty();
+				$select.append( $( '<option>' ).val( '' ).text( '— Failed to load —' ) );
+				$error.text( i18n.failedLoadSamedayPickupPoints || 'Failed to load Sameday pickup points.' ).show();
+			} );
+		} );
+	}
+
+	$( function() {
+		if ( ! $( '#shipbg-carrier-settings' ).length ) {
+			return;
+		}
+
+		bindCarrierActions();
+		initDeliveryMethods();
+		initPostOneProducts();
+		initPostOneHsSelect();
+		initPostOneInsurance();
+		initDynamicCredentialSelects();
+		initSpeedyContracts();		initSpeedyServices();
+		initSpeedyDefaults();
+		initEcontOffices();
+		initEcontAgreements();
+		initSamedayPickupPoints();
+	} );
+}( jQuery ) );

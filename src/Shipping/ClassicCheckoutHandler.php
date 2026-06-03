@@ -1,0 +1,841 @@
+<?php
+/**
+ * ClassicCheckoutHandler file.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+namespace ShipBG\WooCommerce\Shipping;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Classic Checkout Handler.
+ *
+ * Owns all ShipBG integration with the classic (non-blocks) WooCommerce checkout:
+ *
+ * - Enqueues frontend assets (Leaflet, Select2, classic-checkout.js, checkout.css).
+ * - Renders the pickup-point selector inside the WooCommerce review order fragment.
+ * - Syncs selection state from the posted form into the WC session on every
+ *   update_order_review AJAX call and on form submission, so the rate calculation
+ *   and downstream hooks always see a fresh session without any custom REST round-trip.
+ * - Validates the selection via the native woocommerce_after_checkout_validation
+ *   hook using WP_Error (never throwing exceptions).
+ * - Writes order/item meta from a single callback using update_meta_data (no duplicates).
+ * - Adjusts the displayed WC shipping-rate cost to match the user-selected option.
+ *
+ * The corresponding JS side (`assets/js/checkout/classic-checkout.js`) treats
+ * the hidden form inputs in this selector as the single source of truth and
+ * drives UI changes through WooCommerce's own update_checkout fragment cycle —
+ * it never writes to WC()->session directly.
+ *
+ * @since 1.0.0
+ */
+class ClassicCheckoutHandler {
+
+	/**
+	 * Selection sync service (handles update_order_review + checkout_process hooks).
+	 *
+	 * @var SelectionSyncService
+	 */
+	private $selection_sync_service;
+
+	/**
+	 * Order meta writer (handles checkout_create_order_shipping_item hook).
+	 *
+	 * @var OrderMetaWriter
+	 */
+	private $order_meta_writer;
+
+	/**
+	 * Constructor.
+	 */
+	public function __construct() {
+
+		$this->selection_sync_service = new SelectionSyncService();
+		$this->order_meta_writer      = new OrderMetaWriter();
+		$this->init_hooks();
+	}
+	/**
+	 * Register WooCommerce hooks.
+	 *
+	 * @return void
+	 */
+	public function init_hooks() {
+		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'wp_footer', array( $this, 'render_map_modal' ), 5 );
+
+		// The selector lives inside the WC review-order fragment, so it re-renders
+		// server-side on every update_checkout AJAX response without any JS innerHTML.
+		add_action( 'woocommerce_review_order_after_shipping', array( $this, 'render_pickup_point_selector' ) );
+
+		// Pull the hidden inputs from the posted form into the WC session so that
+		// calculate_shipping() and downstream filters see fresh values. This replaces
+		// the deprecated /wp-json/shipbg/v1/checkout/session REST round-trip.
+		add_action( 'woocommerce_checkout_update_order_review', array( $this, 'sync_session_from_review' ) );
+		add_action( 'woocommerce_checkout_process', array( $this, 'sync_session_from_post' ), 1 );
+
+		// Native WC validation pipeline — surfaces errors through wc_print_notices.
+		add_action( 'woocommerce_after_checkout_validation', array( $this, 'validate_checkout' ), 10, 2 );
+
+		// Priority 20 so it runs after ShipBGShippingMethod's cheapest-rate meta writer
+		// (if ever re-registered) and authoritatively overwrites with update_meta_data.
+		add_action( 'woocommerce_checkout_create_order_shipping_item', array( $this, 'save_order_shipping_item_meta' ), 20, 4 );
+		add_action( 'woocommerce_checkout_order_created', array( $this, 'save_customer_preferences' ) );
+
+		add_filter( 'woocommerce_shipping_packages', array( $this, 'adjust_rate_for_selected_option' ) );
+	}
+
+	/**
+	 * Enqueue assets on the classic checkout page only.
+	 *
+	 * Leaflet is intentionally loaded on every checkout (not gated by "pickup rate
+	 * is available") because the customer can switch into a pickup method after the
+	 * page is interactive — loading Leaflet lazily would require a second roundtrip.
+	 *
+	 * @return void
+	 */
+	public function enqueue_assets() {
+		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+			return;
+		}
+
+		$plugin_dir = plugin_dir_path( SHIPBG_PLUGIN_FILE );
+		$plugin_url = plugin_dir_url( SHIPBG_PLUGIN_FILE );
+		$css_file   = $plugin_dir . 'assets/css/frontend/checkout.css';
+		$js_file    = $plugin_dir . 'assets/js/checkout/classic-checkout.js';
+		$css_ver    = file_exists( $css_file ) ? (string) filemtime( $css_file ) : SHIPBG_VERSION;
+		$js_ver     = file_exists( $js_file ) ? (string) filemtime( $js_file ) : SHIPBG_VERSION;
+
+		wp_enqueue_style( 'leaflet', $plugin_url . 'assets/vendor/leaflet/leaflet.css', array(), '1.9.4' );
+		wp_enqueue_script( 'leaflet', $plugin_url . 'assets/vendor/leaflet/leaflet.js', array(), '1.9.4', true );
+
+		wp_enqueue_script(
+			'leaflet-oms',
+			$plugin_url . 'assets/vendor/oms/oms.js',
+			array( 'leaflet' ),
+			'0.2.7',
+			true
+		);
+
+		wp_enqueue_style( 'shipbg-checkout', $plugin_url . 'assets/css/frontend/checkout.css', array(), $css_ver );
+
+		wp_enqueue_script(
+			'shipbg-classic-checkout',
+			$plugin_url . 'assets/js/checkout/classic-checkout.js',
+			array( 'jquery', 'wc-checkout', 'leaflet', 'leaflet-oms' ),
+			$js_ver,
+			true
+		);
+
+		wp_localize_script(
+			'shipbg-classic-checkout',
+			'shipbg_checkout_params',
+			array(
+				'pickup_points_url' => get_rest_url( null, 'shipbg/v1/pickup-points' ),
+				'geocode_url'       => get_rest_url( null, 'shipbg/v1/geocode' ),
+				'autocomplete_url'  => get_rest_url( null, 'shipbg/v1/geocode/autocomplete' ),
+				'rest_nonce'        => wp_create_nonce( 'wp_rest' ),
+				'preferences'       => $this->get_customer_preferences(),
+				'currency'          => array(
+					'symbol'   => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+					'position' => get_option( 'woocommerce_currency_pos', 'left' ),
+					'decimals' => (int) get_option( 'woocommerce_price_num_decimals', 2 ),
+					'decimal'  => get_option( 'woocommerce_price_decimal_sep', '.' ),
+					'thousand' => get_option( 'woocommerce_price_thousand_sep', ',' ),
+				),
+				'carrier_icons'     => $this->get_carrier_icons(),
+				'labels'            => $this->get_js_labels(),
+			)
+		);
+	}
+
+	/**
+	 * Render the pickup-point selector inside the review order fragment.
+	 *
+	 * Called from `woocommerce_review_order_after_shipping`, which is *inside* the
+	 * fragment WC re-renders on every update_checkout. That means this template's
+	 * output automatically reflects server-state-of-truth after every update —
+	 * the JS side never needs to regenerate the markup, only re-bind event listeners.
+	 *
+	 * @return void
+	 */
+	public function render_pickup_point_selector() {
+		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
+			return;
+		}
+
+		$delivery_options = $this->get_delivery_options();
+		$delivery_type    = $this->get_effective_delivery_type( $delivery_options );
+
+		$chosen           = $this->get_selected_shipping_method();
+		$is_shipbg_chosen = '' !== $chosen && false !== strpos( $chosen, 'shipbg' );
+
+		$selected_option_id = (string) $this->get_session_value( 'shipbg_selected_option_id', '' );
+
+		// Discard a stale selection that no longer exists in the fresh delivery
+		// options. Before discarding, try to resolve by carrier+pickup_point_id —
+		// the JS writes a synthetic composite (empty service_code segment) when
+		// the carrier hadn't quoted yet, so the literal id won't match the real
+		// one the backend just produced; rewrite the session id to the real one
+		// rather than throwing the selection away.
+		if ( '' !== $selected_option_id && null === $this->find_option_by_id( $delivery_options, $selected_option_id ) ) {
+			$resolved = $this->resolve_option_by_pickup_point_id( $delivery_options, $selected_option_id );
+			if ( null !== $resolved && isset( $resolved['id'] ) ) {
+				$selected_option_id = (string) $resolved['id'];
+				$this->set_session_value( 'shipbg_selected_option_id', $selected_option_id );
+			} else {
+				$selected_option_id = '';
+				$this->set_session_value( 'shipbg_selected_option_id', '' );
+			}
+		}
+
+		// Discard a selection that belongs to the *other* delivery type (e.g. a
+		// pickup option carried over from a previous order while the new
+		// checkout has fallen back to address mode). Without this, the template
+		// would never highlight a card on the new mode and the session would
+		// keep an invalid selection until the customer manually re-picked.
+		if ( '' !== $selected_option_id ) {
+			$pool_key = 'pickup' === $delivery_type ? 'pickup_options' : 'home_options';
+			$in_pool  = false;
+			if ( isset( $delivery_options[ $pool_key ] ) && is_array( $delivery_options[ $pool_key ] ) ) {
+				foreach ( $delivery_options[ $pool_key ] as $option ) {
+					if ( is_array( $option ) && isset( $option['id'] ) && (string) $option['id'] === $selected_option_id ) {
+						$in_pool = true;
+						break;
+					}
+				}
+			}
+			if ( ! $in_pool ) {
+				$selected_option_id = '';
+				$this->set_session_value( 'shipbg_selected_option_id', '' );
+				$this->set_session_value( 'shipbg_pickup_point_id', '' );
+				$this->set_session_value( 'shipbg_carrier_point_id', '' );
+				$this->set_session_value( 'shipbg_pickup_point_name', '' );
+			}
+		}
+
+		$has_home   = ! empty( $delivery_options['home_options'] );
+		$has_pickup = ! empty( $delivery_options['pickup_options'] );
+
+		$recommendations = $this->build_recommendations( $delivery_options, $delivery_type, $selected_option_id );
+
+		wc_get_template(
+			'checkout/pickup-point-selector.php',
+			array(
+				'delivery_type'      => $delivery_type,
+				'delivery_options'   => $delivery_options,
+				'selected_option_id' => $selected_option_id,
+				'is_shipbg_chosen'   => $is_shipbg_chosen,
+				'has_home'           => $has_home,
+				'has_pickup'         => $has_pickup,
+				'recommendations'    => $recommendations,
+				'labels'             => $this->get_js_labels(),
+				'carrier_icons'      => $this->get_carrier_icons(),
+				'currency'           => array(
+					'symbol'   => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+					'position' => get_option( 'woocommerce_currency_pos', 'left' ),
+					'decimals' => (int) get_option( 'woocommerce_price_num_decimals', 2 ),
+					'decimal'  => get_option( 'woocommerce_price_decimal_sep', '.' ),
+					'thousand' => get_option( 'woocommerce_price_thousand_sep', ',' ),
+				),
+				'session'            => array(
+					'shipbg_pickup_point_id'   => (string) $this->get_session_value( 'shipbg_pickup_point_id', '' ),
+					'shipbg_carrier_point_id'  => (string) $this->get_session_value( 'shipbg_carrier_point_id', '' ),
+					'shipbg_pickup_point_name' => (string) $this->get_session_value( 'shipbg_pickup_point_name', '' ),
+					'shipbg_recipient_lat'     => (string) $this->get_session_value( 'shipbg_recipient_lat', '' ),
+					'shipbg_recipient_lng'     => (string) $this->get_session_value( 'shipbg_recipient_lng', '' ),
+				),
+			),
+			'shipbg-for-woocommerce/',
+			plugin_dir_path( SHIPBG_PLUGIN_FILE ) . 'templates/'
+		);
+	}
+
+	/**
+	 * Render the map modal once in the page footer.
+	 *
+	 * Kept outside the review-order fragment so Leaflet state (tiles, markers)
+	 * is not destroyed on every update_checkout.
+	 *
+	 * @return void
+	 */
+	public function render_map_modal() {
+		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+			return;
+		}
+
+		wc_get_template(
+			'checkout/map-modal.php',
+			array( 'labels' => $this->get_js_labels() ),
+			'shipbg-for-woocommerce/',
+			plugin_dir_path( SHIPBG_PLUGIN_FILE ) . 'templates/'
+		);
+	}
+
+	/**
+	 * Sync session from the update_order_review AJAX post_data string.
+	 *
+	 * Thin delegation wrapper kept as the registered hook callback; logic
+	 * lives in SelectionSyncService so future optimized-mode rendering can
+	 * share the same single-source-of-truth.
+	 *
+	 * @param  string $post_data  Serialized form data.
+	 * @return void
+	 */
+	public function sync_session_from_review( $post_data ) {
+		$this->selection_sync_service->sync_from_review( $post_data );
+	}
+
+	/**
+	 * Sync session from $_POST on form submission.
+	 *
+	 * Thin delegation wrapper kept as the registered hook callback; the
+	 * nonce check + sanitization live inside SelectionSyncService.
+	 *
+	 * @return void
+	 */
+	public function sync_session_from_post() {
+		$this->selection_sync_service->sync_from_post();
+	}
+
+	/**
+	 * Validate the checkout selection.
+	 *
+	 * @param  array<string, mixed> $_data   Posted WooCommerce fields (unused — our fields are read from session/post directly).
+	 * @param  \WP_Error            $errors  Checkout error accumulator.
+	 * @return void
+	 */
+	public function validate_checkout( $_data, $errors ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
+		if ( ! $errors instanceof \WP_Error ) {
+			return;
+		}
+
+		$chosen = $this->get_selected_shipping_method();
+		if ( '' === $chosen || false === strpos( $chosen, 'shipbg' ) ) {
+			return;
+		}
+
+		$selected_option_id = (string) $this->get_session_value( 'shipbg_selected_option_id', '' );
+		if ( '' === $selected_option_id ) {
+			$errors->add( 'shipbg_option_required', __( 'Please select a shipping option.', 'shipbg-for-woocommerce' ) );
+			return;
+		}
+
+		if ( 'shipbg_pickup_point' !== $chosen ) {
+			return;
+		}
+
+		$pickup_id   = (string) $this->get_session_value( 'shipbg_pickup_point_id', '' );
+		$pickup_name = (string) $this->get_session_value( 'shipbg_pickup_point_name', '' );
+
+		if ( '' === $pickup_id || false === strpos( $pickup_id, ':' ) ) {
+			$errors->add( 'shipbg_pickup_point_required', __( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ) );
+			return;
+		}
+
+		if ( '' === $pickup_name ) {
+			$errors->add( 'shipbg_pickup_point_name', __( 'Pickup point details are incomplete. Please choose a pickup point again.', 'shipbg-for-woocommerce' ) );
+		}
+	}
+
+	/**
+	 * Copy canonical shipping meta from the WC shipping item onto the order.
+	 *
+	 * WC core copies WC_Shipping_Rate::meta_data onto the shipping item; this
+	 * hook then mirrors the ShipBG-prefixed keys onto the order so checkout
+	 * webhooks and the admin metabox can read them straight off the order.
+	 *
+	 * @param  \WC_Order_Item_Shipping $item          Shipping item.
+	 * @param  string                  $_package_key  Package key (unused).
+	 * @param  array<string, mixed>    $_package      Package data (unused).
+	 * @param  \WC_Order               $order         Order object.
+	 * @return void
+	 */
+	public function save_order_shipping_item_meta( $item, $_package_key, $_package, $order ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
+		$this->order_meta_writer->persist( $item, $order );
+	}
+
+	/**
+	 * Update package rates to reflect the user-selected delivery option cost.
+	 *
+	 * @param  array<int, array<string, mixed>> $packages  Shipping packages.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function adjust_rate_for_selected_option( array $packages ): array {
+		if ( ! WC()->session ) {
+			return $packages;
+		}
+
+		$selected_id      = (string) WC()->session->get( 'shipbg_selected_option_id', '' );
+		$delivery_options = WC()->session->get( 'shipbg_delivery_options', null );
+
+		if ( '' === $selected_id || ! is_array( $delivery_options ) ) {
+			return $packages;
+		}
+
+		$selected = $this->find_option_by_id( $delivery_options, $selected_id );
+		if ( null === $selected || ! isset( $selected['price'] ) || ! is_array( $selected['price'] ) || ! isset( $selected['price']['amount'] ) ) {
+			return $packages;
+		}
+
+		$is_pickup_option = isset( $selected['delivery_type'] ) && $this->is_pickup_delivery_option_type( (string) $selected['delivery_type'] );
+		$target_rate_id   = $is_pickup_option ? 'shipbg_pickup_point' : 'shipbg_to_address';
+		$new_cost         = (string) ( (int) $selected['price']['amount'] / 100 );
+		foreach ( $packages as &$package ) {
+			if ( empty( $package['rates'] ) ) {
+				continue;
+			}
+
+			foreach ( $package['rates'] as $rate_id => $rate ) {
+				$base = preg_replace( '/:\d+$/', '', (string) $rate_id );
+				if ( $base === $target_rate_id && is_object( $rate ) && method_exists( $rate, 'set_cost' ) ) {
+					$rate->set_cost( $new_cost );
+				}
+			}
+		}
+
+		return $packages;
+	}
+
+	/**
+	 * Persist the current selection to user meta for next-visit pre-fill.
+	 *
+	 * @param  \WC_Order $order  Created order.
+	 * @return void
+	 */
+	public function save_customer_preferences( \WC_Order $order ): void {
+		$user_id = $order->get_customer_id();
+		if ( 0 === $user_id ) {
+			return;
+		}
+
+		$delivery_type   = (string) $this->get_session_value( 'shipbg_delivery_type', 'address' );
+		$selected_option = $this->find_selected_delivery_option();
+
+		update_user_meta( $user_id, '_shipbg_last_delivery_type', $delivery_type );
+
+		if ( is_array( $selected_option ) ) {
+			update_user_meta( $user_id, '_shipbg_last_carrier', (string) ( $selected_option['carrier'] ?? '' ) );
+		}
+
+		if ( 'pickup' === $delivery_type ) {
+			$pickup_point_id = (string) $this->get_session_value( 'shipbg_pickup_point_id', '' );
+			$pickup_name     = is_array( $selected_option ) ? (string) ( $selected_option['location_name'] ?? '' ) : '';
+
+			if ( '' !== $pickup_point_id ) {
+				update_user_meta( $user_id, '_shipbg_last_pickup_point_id', $pickup_point_id );
+				update_user_meta( $user_id, '_shipbg_last_pickup_point_name', $pickup_name );
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// Internal helpers
+	// ---------------------------------------------------------------------
+
+	/**
+	 * Resolve the currently "effective" delivery type.
+	 *
+	 * The WooCommerce chosen shipping method is authoritative. `shipbg_pickup_point`
+	 * forces 'pickup', `shipbg_to_address` forces 'address'. Without a shipbg
+	 * method chosen (first visit, or a non-shipbg method), we fall back to the
+	 * session value, then to the customer preference, then default to 'address'.
+	 * Finally, flip if the chosen type has no options but the other does.
+	 *
+	 * Anchoring to the chosen WC method prevents the broken state where session
+	 * keys from a previous order (`shipbg_delivery_type=pickup`) survive into the
+	 * next checkout while WC has reset to the default rate (`shipbg_to_address`).
+	 *
+	 * @param  array<string, mixed> $delivery_options  Current delivery options.
+	 * @return string  'address' | 'pickup'
+	 */
+	private function get_effective_delivery_type( array $delivery_options ): string {
+		$chosen = $this->get_selected_shipping_method();
+
+		if ( 'shipbg_pickup_point' === $chosen ) {
+			$type = 'pickup';
+		} elseif ( 'shipbg_to_address' === $chosen ) {
+			$type = 'address';
+		} else {
+			$type = (string) $this->get_session_value( 'shipbg_delivery_type', '' );
+
+			if ( '' === $type ) {
+				$prefs = $this->get_customer_preferences();
+				if ( is_array( $prefs ) && ! empty( $prefs['delivery_type'] ) ) {
+					$type = (string) $prefs['delivery_type'];
+				}
+			}
+
+			if ( 'pickup' !== $type && 'address' !== $type ) {
+				$type = 'address';
+			}
+		}
+
+		$has_home   = ! empty( $delivery_options['home_options'] );
+		$has_pickup = ! empty( $delivery_options['pickup_options'] );
+
+		if ( 'pickup' === $type && ! $has_pickup && $has_home ) {
+			$type = 'address';
+		}
+		if ( 'address' === $type && ! $has_home && $has_pickup ) {
+			$type = 'pickup';
+		}
+
+		return $type;
+	}
+
+	/**
+	 * Fetch and clean the current delivery options from the session.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function get_delivery_options(): array {
+		$options = $this->get_session_value( 'shipbg_delivery_options', null );
+		if ( ! is_array( $options ) ) {
+			return array();
+		}
+
+		// Discard stale data from a previous plugin version that may not match the new schema.
+		if ( ( $options['_schema_version'] ?? '' ) !== SHIPBG_VERSION ) {
+			$this->set_session_value( 'shipbg_delivery_options', null );
+			return array();
+		}
+
+		unset( $options['_schema_version'] );
+		return $options;
+	}
+
+	/**
+	 * Locate a delivery option by ID across home_options and pickup_options.
+	 *
+	 * @param  array<string, mixed> $delivery_options  Grouped options.
+	 * @param  string               $id                Option ID.
+	 * @return array<string, mixed>|null
+	 */
+	private function find_option_by_id( array $delivery_options, string $id ): ?array {
+		if ( '' === $id ) {
+			return null;
+		}
+
+		$groups = array( 'home_options', 'pickup_options', 'recommended' );
+		foreach ( $groups as $group ) {
+			if ( empty( $delivery_options[ $group ] ) || ! is_array( $delivery_options[ $group ] ) ) {
+				continue;
+			}
+			foreach ( $delivery_options[ $group ] as $option ) {
+				if ( is_array( $option ) && isset( $option['id'] ) && (string) $option['id'] === $id ) {
+					return $option;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Resolve a composite option id by (carrier, pickup_point_id) lookup.
+	 *
+	 * Counterpart to the JS synthetic composite (`<carrier>::<type>:<pointId>`)
+	 * written by `SelectionController.selectPickupAtPoint` when the carrier
+	 * hasn't yet appeared in `pickup_options`. The next `/checkout/options`
+	 * round-trip produces a real option for that pickup_point_id with the
+	 * proper service_code; we match it here so the selection survives the
+	 * "discard stale" gate.
+	 *
+	 * @param  array<string, mixed> $delivery_options  Current delivery options.
+	 * @param  string               $selected_id       Composite id from session.
+	 * @return array<string, mixed>|null
+	 */
+	private function resolve_option_by_pickup_point_id( array $delivery_options, string $selected_id ): ?array {
+		$parts = explode( ':', $selected_id );
+		if ( count( $parts ) < 4 ) {
+			return null;
+		}
+
+		$carrier  = (string) $parts[0];
+		$point_id = (string) end( $parts );
+		if ( '' === $carrier || '' === $point_id ) {
+			return null;
+		}
+
+		foreach ( array( 'pickup_options', 'home_options' ) as $group ) {
+			if ( empty( $delivery_options[ $group ] ) || ! is_array( $delivery_options[ $group ] ) ) {
+				continue;
+			}
+			foreach ( $delivery_options[ $group ] as $option ) {
+				if ( ! is_array( $option ) ) {
+					continue;
+				}
+				if ( (string) ( $option['carrier'] ?? '' ) !== $carrier ) {
+					continue;
+				}
+				if ( (string) ( $option['pickup_point_id'] ?? '' ) !== $point_id ) {
+					continue;
+				}
+				return $option;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Build recommendation cards — one option per configured carrier.
+	 *
+	 * Customers must always see every carrier the merchant has enabled, so
+	 * the previous "only show options with a backend-assigned tag" gate
+	 * (which hid every carrier that wasn't tagged cheapest/fastest) is
+	 * gone. Instead the pool is walked in order (backend pre-ranks by
+	 * price) and the first option for each carrier wins its slot. Tagged
+	 * options keep their badge for visual emphasis; untagged options
+	 * render as a plain card.
+	 *
+	 * @param  array<string, mixed> $delivery_options   Full delivery options payload.
+	 * @param  string               $delivery_type      'pickup' | 'address'.
+	 * @param  string               $selected_option_id Currently-selected option ID (may be empty).
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function build_recommendations( array $delivery_options, string $delivery_type, string $selected_option_id ): array {
+		$pool = ( 'pickup' === $delivery_type )
+			? ( isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array() )
+			: ( isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array() );
+
+		if ( empty( $pool ) ) {
+			return array();
+		}
+
+		$picks           = array();
+		$picked_ids      = array();
+		$picked_carriers = array();
+
+		foreach ( $pool as $option ) {
+			if ( ! is_array( $option ) || empty( $option['id'] ) || isset( $picked_ids[ (string) $option['id'] ] ) ) {
+				continue;
+			}
+
+			$carrier = isset( $option['carrier'] ) ? (string) $option['carrier'] : '';
+			if ( '' === $carrier || isset( $picked_carriers[ $carrier ] ) ) {
+				continue;
+			}
+
+			if ( ! empty( $option['tag'] ) ) {
+				$option['_shipbg_tag'] = (string) $option['tag'];
+			}
+
+			$picks[]                              = $option;
+			$picked_ids[ (string) $option['id'] ] = true;
+			$picked_carriers[ $carrier ]          = true;
+		}
+
+		// Pin the user's custom selection at the top when it isn't already
+		// represented (e.g. they picked a Speedy office that isn't the
+		// cheapest Speedy option we surfaced).
+		if ( '' !== $selected_option_id && ! isset( $picked_ids[ $selected_option_id ] ) ) {
+			foreach ( $pool as $option ) {
+				if ( is_array( $option ) && isset( $option['id'] ) && (string) $option['id'] === $selected_option_id ) {
+					$option['_shipbg_tag'] = 'selected';
+					array_unshift( $picks, $option );
+					break;
+				}
+			}
+		}
+
+		return $picks;
+	}
+
+	/**
+	 * Find the currently selected ShipBG delivery option from the session.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private function find_selected_delivery_option(): ?array {
+		$selected_id      = (string) $this->get_session_value( 'shipbg_selected_option_id', '' );
+		$delivery_options = $this->get_session_value( 'shipbg_delivery_options', null );
+
+		if ( '' === $selected_id || ! is_array( $delivery_options ) ) {
+			return null;
+		}
+
+		$option = $this->find_option_by_id( $delivery_options, $selected_id );
+		if ( null !== $option ) {
+			return $option;
+		}
+
+		return $this->resolve_option_by_pickup_point_id( $delivery_options, $selected_id );
+	}
+
+	/**
+	 * Whether the given delivery option type maps to a pickup-style delivery.
+	 *
+	 * @param string $delivery_type Delivery option type ("office", "locker", "postbox", ...).
+	 * @return bool
+	 */
+	private function is_pickup_delivery_option_type( string $delivery_type ): bool {
+
+			return in_array( $delivery_type, array( 'office', 'locker', 'postbox' ), true );
+	}
+	/**
+	 * Get the currently chosen shipping method ID for the first package.
+	 *
+	 * @return string
+	 */
+	private function get_selected_shipping_method(): string {
+
+		// During form submission WooCommerce updates the `chosen_shipping_methods`
+		// session value *after* validation, so prefer the just-posted value when
+		// it's available.
+		$posted = '';
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Verified by has_valid_checkout_nonce() in the same condition.
+		if ( $this->has_valid_checkout_nonce() && isset( $_POST['shipping_method'][0] ) ) {
+			$posted = sanitize_text_field( wp_unslash( (string) $_POST['shipping_method'][0] ) );
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+		if ( '' !== $posted ) {
+			return (string) preg_replace( '/:\d+$/', '', $posted );
+		}
+		$chosen_methods = $this->get_session_value( 'chosen_shipping_methods', array() );
+		if ( ! is_array( $chosen_methods ) || ! isset( $chosen_methods[0] ) ) {
+			return '';
+		}
+		// Rates include a ":n" instance suffix (e.g. shipbg_pickup_point:5). Strip it.
+		return (string) preg_replace( '/:\d+$/', '', (string) $chosen_methods[0] );
+	}
+
+	/**
+	 * Determine whether the current checkout POST is nonce-verified.
+	 *
+	 * @return bool
+	 */
+	private function has_valid_checkout_nonce(): bool {
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This method performs the nonce verification.
+		if ( ! isset( $_POST['woocommerce-process-checkout-nonce'] ) ) {
+			return false;
+		}
+
+     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This method performs the nonce verification.
+		$nonce = sanitize_text_field( wp_unslash( (string) $_POST['woocommerce-process-checkout-nonce'] ) );
+
+		return false !== wp_verify_nonce( $nonce, 'woocommerce-process_checkout' );
+	}
+	/**
+	 * Get the customer's last-used delivery preferences (logged-in users only).
+	 *
+	 * @return array<string, string>|null
+	 */
+	private function get_customer_preferences(): ?array {
+		$user_id = get_current_user_id();
+		if ( 0 === $user_id ) {
+			return null;
+		}
+
+		$delivery_type     = get_user_meta( $user_id, '_shipbg_last_delivery_type', true );
+		$carrier           = get_user_meta( $user_id, '_shipbg_last_carrier', true );
+		$pickup_point_id   = get_user_meta( $user_id, '_shipbg_last_pickup_point_id', true );
+		$pickup_point_name = get_user_meta( $user_id, '_shipbg_last_pickup_point_name', true );
+
+		if ( empty( $delivery_type ) && empty( $carrier ) ) {
+			return null;
+		}
+
+		return array(
+			'delivery_type'     => is_string( $delivery_type ) ? $delivery_type : '',
+			'carrier'           => is_string( $carrier ) ? $carrier : '',
+			'pickup_point_id'   => is_string( $pickup_point_id ) ? $pickup_point_id : '',
+			'pickup_point_name' => is_string( $pickup_point_name ) ? $pickup_point_name : '',
+		);
+	}
+
+	/**
+	 * Build the carrier-slug → icon URL map used by the frontend.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_carrier_icons(): array {
+		$plugin_url = plugin_dir_url( SHIPBG_PLUGIN_FILE );
+		$plugin_dir = plugin_dir_path( SHIPBG_PLUGIN_FILE );
+		$icons      = array();
+
+		$carriers = array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone' );
+		foreach ( $carriers as $slug ) {
+			$path = 'assets/images/carriers/' . $slug . '.png';
+			if ( file_exists( $plugin_dir . $path ) ) {
+				$icons[ $slug ] = $plugin_url . $path;
+			}
+		}
+
+		/**
+		 * Filter the carrier icon map exposed to the classic checkout JS.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param array<string, string> $icons  Map of carrier slug → icon URL.
+		 */
+		return (array) apply_filters( 'shipbg_checkout_carrier_icons', $icons );
+	}
+
+	/**
+	 * Labels localized to the frontend JS + templates.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_js_labels(): array {
+		return array(
+			'to_address'         => __( 'To Address', 'shipbg-for-woocommerce' ),
+			'to_pickup_point'    => __( 'To Pickup Point', 'shipbg-for-woocommerce' ),
+			'select_point'       => __( 'Select a pickup point', 'shipbg-for-woocommerce' ),
+			'search_point'       => __( 'Search for a pickup point', 'shipbg-for-woocommerce' ),
+			'search_placeholder' => __( 'Search by office name...', 'shipbg-for-woocommerce' ),
+			'search_or_address'  => __( 'Search office or enter address...', 'shipbg-for-woocommerce' ),
+			'browse_map'         => __( 'Browse on map', 'shipbg-for-woocommerce' ),
+			'loading'            => __( 'Loading...', 'shipbg-for-woocommerce' ),
+			'searching'          => __( 'Searching...', 'shipbg-for-woocommerce' ),
+			'no_results'         => __( 'No results found', 'shipbg-for-woocommerce' ),
+			'error'              => __( 'Error fetching pickup points', 'shipbg-for-woocommerce' ),
+			'select'             => __( 'Select', 'shipbg-for-woocommerce' ),
+			'selected'           => __( 'Selected', 'shipbg-for-woocommerce' ),
+			'close'              => __( 'Close', 'shipbg-for-woocommerce' ),
+			'list'               => __( 'List', 'shipbg-for-woocommerce' ),
+			'map'                => __( 'Map', 'shipbg-for-woocommerce' ),
+			'search'             => __( 'Search', 'shipbg-for-woocommerce' ),
+			'you_are_here'       => __( 'You are here', 'shipbg-for-woocommerce' ),
+			'no_options'         => __( 'Enter your address to see shipping options.', 'shipbg-for-woocommerce' ),
+			'addresses'          => __( 'Addresses', 'shipbg-for-woocommerce' ),
+			'offices'            => __( 'Offices', 'shipbg-for-woocommerce' ),
+			'tag_closest'        => __( 'Closest', 'shipbg-for-woocommerce' ),
+			'tag_cheapest'       => __( 'Cheapest', 'shipbg-for-woocommerce' ),
+			'tag_fastest'        => __( 'Fastest', 'shipbg-for-woocommerce' ),
+			'tag_recommended'    => __( 'Recommended', 'shipbg-for-woocommerce' ),
+			'tag_selected'       => __( 'Your pick', 'shipbg-for-woocommerce' ),
+			'fallback_hint'      => __( "We couldn't pin your address on the map. Type your city or office in the search box above to find a point near you.", 'shipbg-for-woocommerce' ),
+		);
+	}
+
+	/**
+	 * Get a value from the WooCommerce session safely.
+	 *
+	 * @param  string $key       Session key.
+	 * @param  mixed  $fallback  Fallback value.
+	 * @return mixed
+	 */
+	private function get_session_value( string $key, $fallback = null ) {
+		return WC()->session ? WC()->session->get( $key, $fallback ) : $fallback;
+	}
+
+	/**
+	 * Set a value in the WooCommerce session safely.
+	 *
+	 * @param  string $key    Session key.
+	 * @param  mixed  $value  Value to set.
+	 * @return void
+	 */
+	private function set_session_value( string $key, $value ): void {
+		if ( WC()->session ) {
+			WC()->session->set( $key, $value );
+		}
+	}
+}

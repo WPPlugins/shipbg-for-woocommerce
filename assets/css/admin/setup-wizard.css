@@ -1,0 +1,733 @@
+/* ShipBG Setup Wizard */
+
+.shipbg-wizard {
+	max-width: 980px;
+	width: auto;
+	margin: 24px auto;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 8px;
+	box-shadow: 0 1px 3px rgba( 0, 0, 0, 0.05 );
+	box-sizing: border-box;
+}
+
+.shipbg-wizard-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 16px 24px;
+	border-bottom: 1px solid #c3c4c7;
+	background: #f6f7f7;
+	border-radius: 8px 8px 0 0;
+}
+
+.shipbg-wizard-logo-link {
+	display: inline-flex;
+	flex-shrink: 0;
+}
+
+.shipbg-wizard-logo {
+	height: 28px;
+	width: auto;
+	vertical-align: middle;
+}
+
+.shipbg-wizard-steps {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: 1 1 auto;
+	gap: 6px;
+	padding: 2px;
+	min-width: 0;
+}
+
+.shipbg-step-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	font-size: 13px;
+	color: #646970;
+	font-weight: 500;
+	white-space: nowrap;
+	border-radius: 4px;
+}
+.shipbg-step-item.is-active {
+	color: #1d2327;
+	font-weight: 600;
+	background: #fff;
+	box-shadow: inset 0 0 0 1px #c3c4c7;
+}
+
+.shipbg-step-num {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: #dcdcde;
+	color: #3c434a;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.shipbg-step-item.is-active .shipbg-step-num {
+	background: #2271b1;
+	color: #fff;
+}
+
+.shipbg-wizard-exit {
+	flex-shrink: 0;
+	font-size: 13px;
+	color: #2271b1;
+	text-decoration: none;
+	padding: 6px 10px;
+	border-radius: 4px;
+	white-space: nowrap;
+}
+
+.shipbg-wizard-exit:hover {
+	text-decoration: underline;
+	background: #fff;
+}
+
+.shipbg-wizard-main {
+	padding: 32px 24px;
+	min-height: 360px;
+}
+
+.shipbg-step-card {
+	max-width: 640px;
+	margin: 0 auto;
+}
+
+.shipbg-step-card h2 {
+	margin: 0 0 8px;
+	font-size: 22px;
+	color: #1d2327;
+}
+
+.shipbg-step-desc {
+	margin: 0 0 24px;
+	font-size: 15px;
+	color: #3c434a;
+	line-height: 1.5;
+}
+
+.shipbg-connect-box {
+	text-align: center;
+	padding: 32px;
+	background: #f6f7f7;
+	border: 1px dashed #c3c4c7;
+	border-radius: 6px;
+}
+
+.shipbg-connect-status {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	margin-bottom: 16px;
+	font-size: 15px;
+	font-weight: 500;
+}
+
+.shipbg-status-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: #d63638;
+}
+
+.shipbg-status-dot.is-connected {
+	background: #00a32a;
+}
+
+.shipbg-form-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 16px 20px;
+}
+
+.shipbg-form-field label {
+	display: block;
+	margin-bottom: 4px;
+	font-size: 13px;
+	font-weight: 500;
+	color: #1d2327;
+}
+
+.shipbg-form-field label .required {
+	color: #d63638;
+	text-decoration: none;
+}
+
+.shipbg-form-field input[type="text"],
+.shipbg-form-field input[type="tel"],
+.shipbg-form-field input[type="email"] {
+	width: 100%;
+}
+
+/* Carrier selection */
+.shipbg-carrier-grid {
+	display: grid;
+	grid-template-columns: repeat( 3, 1fr );
+	gap: 16px;
+}
+
+.shipbg-carrier-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px;
+	border: 2px solid #dcdcde;
+	border-radius: 6px;
+	cursor: pointer;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+	position: relative;
+}
+
+.shipbg-carrier-card:hover,
+.shipbg-carrier-card.is-selected {
+	border-color: #2271b1;
+	box-shadow: 0 0 0 1px #2271b1;
+}
+
+.shipbg-carrier-card input[type="checkbox"] {
+	margin: 0;
+	flex-shrink: 0;
+}
+
+.shipbg-carrier-logo {
+	width: 40px;
+	height: 40px;
+	object-fit: contain;
+	flex-shrink: 0;
+}
+
+.shipbg-carrier-name {
+	font-size: 14px;
+	font-weight: 500;
+	color: #1d2327;
+}
+
+.shipbg-carrier-error {
+	color: #d63638;
+	font-size: 13px;
+	margin-top: 12px;
+}
+
+/* Carrier configuration */
+.shipbg-carrier-config {
+	padding: 20px;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	margin-bottom: 16px;
+	background: #f6f7f7;
+	overflow: hidden;
+}
+
+.shipbg-carrier-config-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	font-size: 16px;
+	margin-bottom: 8px;
+}
+
+.shipbg-carrier-config-header strong {
+	flex-shrink: 0;
+}
+
+.shipbg-carrier-status {
+	font-size: 12px;
+	font-weight: 500;
+	color: #007017;
+	background: #d7eddc;
+	border: 1px solid #c0e3c8;
+	padding: 2px 10px;
+	border-radius: 12px;
+	line-height: 1.6;
+}
+
+.shipbg-carrier-help {
+	font-size: 13px;
+	color: #3c434a;
+	margin: 0 0 12px;
+}
+
+.shipbg-carrier-fields {
+	display: grid;
+	grid-template-columns: repeat( 2, minmax( 0, 1fr ) );
+	gap: 12px 16px;
+}
+
+.shipbg-carrier-field {
+	min-width: 0;
+}
+
+.shipbg-carrier-field label {
+	display: block;
+	font-size: 12px;
+	font-weight: 500;
+	margin-bottom: 3px;
+}
+
+.shipbg-carrier-field input[type="text"],
+.shipbg-carrier-field input[type="password"],
+.shipbg-carrier-field input[type="number"],
+.shipbg-carrier-field input.regular-text,
+.shipbg-carrier-field .shipbg-credential-input,
+.shipbg-carrier-field .regular-text {
+	width: 100% !important;
+	max-width: 100% !important;
+	box-sizing: border-box !important;
+	min-width: 0;
+}
+
+.shipbg-carrier-actions {
+	margin-top: 16px;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.shipbg-carrier-msg {
+	font-size: 13px;
+	margin-left: 4px;
+}
+
+.shipbg-carrier-msg.is-success {
+	color: #00a32a;
+	font-weight: 500;
+}
+
+.shipbg-carrier-msg.is-error {
+	color: #d63638;
+	font-weight: 500;
+}
+
+.shipbg-carrier-sandbox {
+	margin-top: 12px;
+}
+
+.shipbg-sandbox-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	color: #3c434a;
+	cursor: pointer;
+}
+
+.shipbg-sandbox-label input[type="checkbox"] {
+	margin: 0;
+}
+
+/* Preflight */
+.shipbg-preflight-list {
+	margin-bottom: 16px;
+}
+
+.shipbg-preflight-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 16px;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	margin-bottom: 10px;
+	background: #fff;
+}
+
+.shipbg-preflight-item.is-ok {
+	background: #edfaef;
+	border-color: #00a32a;
+}
+
+.shipbg-preflight-icon {
+	font-size: 16px;
+}
+
+.shipbg-preflight-label {
+	flex: 1;
+	font-size: 14px;
+}
+
+/* Success */
+.shipbg-step-success {
+	text-align: center;
+}
+
+.shipbg-success-icon {
+	width: 64px;
+	height: 64px;
+	margin: 0 auto 16px;
+	background: #edfaef;
+	border-radius: 50%;
+	position: relative;
+}
+
+.shipbg-success-icon::after {
+	content: '';
+	position: absolute;
+	left: 22px;
+	top: 12px;
+	width: 16px;
+	height: 30px;
+	border: solid #00a32a;
+	border-width: 0 5px 5px 0;
+	transform: rotate( 45deg );
+}
+
+.shipbg-success-actions {
+	display: flex;
+	justify-content: center;
+	gap: 12px;
+	margin-top: 24px;
+}
+
+/* Footer */
+.shipbg-wizard-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 16px 24px;
+	border-top: 1px solid #c3c4c7;
+	background: #f6f7f7;
+	border-radius: 0 0 8px 8px;
+}
+
+.shipbg-callback-link {
+	font-size: 13px;
+	color: #2271b1;
+	text-decoration: none;
+}
+
+.shipbg-callback-link:hover {
+	text-decoration: underline;
+}
+
+.shipbg-wizard-nav {
+	display: flex;
+	gap: 10px;
+}
+
+.shipbg-wizard-finish-wrap {
+	text-align: center;
+	margin-top: 24px;
+}
+
+/* Responsive */
+@media ( max-width: 782px ) {
+	.shipbg-wizard {
+		margin: 12px;
+	}
+
+	.shipbg-wizard-header {
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 12px 16px;
+	}
+
+	.shipbg-wizard-logo {
+		height: 24px;
+	}
+
+	.shipbg-wizard-steps {
+		order: 3;
+		width: 100%;
+		justify-content: center;
+		flex-wrap: wrap;
+		gap: 6px;
+		overflow-x: visible;
+	}
+
+	.shipbg-step-item {
+		padding: 4px 8px;
+	}
+
+	.shipbg-step-label {
+		display: none;
+	}
+
+	.shipbg-wizard-main {
+		padding: 24px 16px;
+	}
+
+	.shipbg-form-grid,
+	.shipbg-carrier-grid,
+	.shipbg-carrier-fields {
+		grid-template-columns: 1fr;
+	}
+
+	.shipbg-carrier-card {
+		padding: 12px;
+	}
+
+	.shipbg-success-actions {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.shipbg-wizard-footer {
+		padding: 12px 16px;
+	}
+}
+
+/* Rate verification section (Step 5) */
+.shipbg-rate-verification {
+	margin-top: 24px;
+	padding-top: 20px;
+	border-top: 1px solid #e2e4e7;
+}
+.shipbg-rate-verification-heading {
+	margin: 0 0 4px 0;
+	font-size: 15px;
+}
+.shipbg-rate-verification-desc {
+	color: #555d66;
+	font-size: 13px;
+	margin: 0 0 14px 0;
+}
+.shipbg-rate-verification-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.shipbg-rate-verification-status,
+.shipbg-rate-verification-error {
+	font-size: 13px;
+	color: #555d66;
+	margin: 0;
+}
+.shipbg-rate-verification-error {
+	color: #b32d2e;
+}
+.shipbg-rate-row {
+	border: 1px solid #e2e4e7;
+	border-left-width: 4px;
+	border-radius: 4px;
+	padding: 10px 12px;
+	background: #fff;
+}
+.shipbg-rate-row.is-ok {
+	border-left-color: #46b450;
+}
+.shipbg-rate-row.is-err {
+	border-left-color: #b32d2e;
+	background: #fdf3f3;
+}
+.shipbg-rate-row-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+}
+.shipbg-rate-icon {
+	font-size: 16px;
+	line-height: 1;
+}
+.shipbg-rate-row.is-ok .shipbg-rate-icon { color: #46b450; }
+.shipbg-rate-row.is-err .shipbg-rate-icon { color: #b32d2e; }
+.shipbg-rate-row-group {
+	margin-top: 6px;
+	font-size: 13px;
+	color: #4a4f54;
+}
+.shipbg-rate-row-label {
+	color: #707880;
+	margin-right: 4px;
+}
+.shipbg-rate-pill {
+	display: inline-block;
+	padding: 2px 8px;
+	margin: 2px 4px 2px 0;
+	background: #f3f4f5;
+	border-radius: 999px;
+	font-size: 12px;
+}
+.shipbg-rate-row-error {
+	margin-top: 6px;
+	color: #b32d2e;
+	font-size: 13px;
+}
+.shipbg-rate-verification-debug {
+	margin-top: 16px;
+}
+.shipbg-rate-verification-debug summary {
+	cursor: pointer;
+	font-size: 12px;
+	color: #707880;
+	user-select: none;
+}
+.shipbg-rate-verification-debug-body {
+	margin-top: 8px;
+	max-height: 320px;
+	overflow: auto;
+	background: #1d2327;
+	color: #f0f0f1;
+	padding: 12px;
+	border-radius: 4px;
+	font-size: 11px;
+	font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+	white-space: pre;
+}
+
+.shipbg-rate-scenario {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 12px 0;
+	border-top: 1px dashed #d4d6d8;
+}
+.shipbg-rate-scenario:first-child {
+	border-top: 0;
+	padding-top: 0;
+}
+.shipbg-rate-scenario-title {
+	margin: 0 0 4px 0;
+	font-size: 13px;
+	color: #1d2327;
+	text-transform: uppercase;
+	letter-spacing: 0.4px;
+}
+
+/* Loading spinner — used in rate-verification and preflight check headers */
+.shipbg-spinner {
+	display: inline-block;
+	width: 14px;
+	height: 14px;
+	border: 2px solid rgba( 0, 115, 170, 0.25 );
+	border-top-color: #2271b1;
+	border-radius: 50%;
+	animation: shipbg-spin 0.8s linear infinite;
+	vertical-align: middle;
+	margin-right: 6px;
+}
+
+.shipbg-spinner.shipbg-spinner-lg {
+	width: 28px;
+	height: 28px;
+	border-width: 3px;
+	margin-right: 0;
+}
+
+@keyframes shipbg-spin {
+	to { transform: rotate( 360deg ); }
+}
+
+/* Rate verification loading + states */
+.shipbg-rate-verification-loading {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding: 32px 16px;
+	gap: 12px;
+}
+
+.shipbg-rate-verification-loading .shipbg-rate-verification-status {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 500;
+	color: #2271b1;
+}
+
+#shipbg-rate-verification.is-loading {
+	background: #f6fbfd;
+	border-radius: 6px;
+	border: 1px solid #c0d8e7;
+}
+
+#shipbg-rate-verification.is-complete.has-failure {
+	border: 1px solid #f4c2c2;
+	background: #fcf4f4;
+}
+
+.shipbg-preflight-loading {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px;
+	color: #2271b1;
+	font-weight: 500;
+}
+
+.shipbg-preflight-error,
+.shipbg-rate-verification-error {
+	padding: 12px;
+	color: #b32d2e;
+	background: #fcf4f4;
+	border: 1px solid #f4c2c2;
+	border-radius: 4px;
+	margin: 0;
+}
+
+/* Next button loading state */
+#shipbg-wizard-next.is-loading {
+	opacity: 0.7;
+	cursor: progress;
+}
+
+/* Support contact box — shown on rate/preflight failure */
+.shipbg-support-box {
+	margin: 16px 0 0;
+	padding: 16px 18px;
+	border: 1px solid #f0c36d;
+	background: #fff8e5;
+	border-radius: 6px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.shipbg-support-title {
+	font-size: 15px;
+	color: #8a6d3b;
+}
+
+.shipbg-support-message {
+	margin: 0;
+	color: #5c4a1a;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.shipbg-support-cta {
+	align-self: flex-start;
+}
+
+/* Dynamic-source select fields (e.g. PostOne sender_id) */
+.shipbg-carrier-field select.shipbg-credential-input {
+	width: 100% !important;
+	max-width: 100% !important;
+	box-sizing: border-box !important;
+	min-width: 0;
+	padding: 4px 8px;
+	min-height: 30px;
+}
+
+.shipbg-carrier-field select.shipbg-credential-input[disabled] {
+	background-color: #f0f0f1;
+	color: #646970;
+	cursor: not-allowed;
+}
+
+.shipbg-field-description {
+	margin: 4px 0 0;
+	font-size: 12px;
+	color: #646970;
+	font-style: italic;
+}
+
+/* Hide "Run again" button + debug details until first verification completes */
+#shipbg-rate-verification:not( .is-complete ) #shipbg-rate-verification-rerun,
+#shipbg-rate-verification:not( .is-complete ) .shipbg-rate-verification-debug {
+	display: none !important;
+}

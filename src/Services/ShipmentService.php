@@ -1,0 +1,946 @@
+<?php
+/**
+ * ShipmentService file.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+namespace ShipBG\WooCommerce\Services;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+
+defined( 'ABSPATH' ) || exit;
+
+use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\Admin\SenderSettings;
+
+/**
+ * Shipment management service.
+ *
+ * Provides CRUD operations for shipments via the ShipBG API,
+ * plus WooCommerce order integration for automated shipment creation.
+ *
+ * Hooks:
+ * - Filter `shipbg_shipment_data`: Modify shipment data before API call.
+ * - Filter `shipbg_shipment_from_order`: Modify order-to-shipment mapping.
+ * - Action `shipbg_shipment_created`: Fires after successful shipment creation.
+ * - Action `shipbg_shipment_cancelled`: Fires after successful cancellation.
+ *
+ * @since 1.0.0
+ */
+class ShipmentService {
+
+	/**
+	 * Order meta key for the ShipBG shipment ID.
+	 *
+	 * @var string
+	 */
+	const META_SHIPMENT_ID = '_shipbg_shipment_id';
+
+	/**
+	 * Order meta key for the carrier used.
+	 *
+	 * @var string
+	 */
+	const META_CARRIER = '_shipbg_carrier';
+
+	/**
+	 * API client instance.
+	 *
+	 * @var Client
+	 */
+	private $client;
+
+	/**
+	 * Sender settings instance.
+	 *
+	 * @var SenderSettings
+	 */
+	private $sender_settings;
+
+	/**
+	 * Carrier service instance.
+	 *
+	 * @var CarrierService|null
+	 */
+	private $carrier_service;
+
+	/**
+	 * Constructor.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param Client              $client          API client instance.
+	 * @param SenderSettings      $sender_settings Sender settings instance.
+	 * @param CarrierService|null $carrier_service Carrier service instance.
+	 */
+	public function __construct( Client $client, SenderSettings $sender_settings, ?CarrierService $carrier_service = null ) {
+		$this->client          = $client;
+		$this->sender_settings = $sender_settings;
+		$this->carrier_service = $carrier_service;
+	}
+
+	/**
+	 * Create a shipment via the ShipBG API.
+	 *
+	 * Sends shipment data to POST /shipments and returns the created shipment.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array<string, mixed>      $carrier         Carrier identifier.
+	 * @param array<string, mixed>      $sender          Sender address data.
+	 * @param array<string, mixed>      $recipient       Recipient address data.
+	 * @param array<string, mixed>      $parcel          Parcel dimensions and weight.
+	 * @param array<string, mixed>      $options         Shipment options (COD, declared value, etc.).
+	 * @param string                    $service_type    Service type (e.g. door-to-door, door-to-office).
+	 * @param string                    $order_ref       WooCommerce order reference number.
+	 * @param array<string, mixed>      $carrier_options Carrier-specific options keyed by carrier slug.
+	 * @param string                    $service_code    Carrier-specific service code.
+	 * @param string                    $courier_account_id Carrier account UUID.
+	 * @param string                    $display_currency   Currency to display rates in.
+	 * @param float|null                $rate_amount        Pre-computed rate amount, or null to let the backend price the shipment.
+	 * @param string                    $rate_currency      Currency of the pre-computed rate amount.
+	 * @param array<string, mixed>|null $rate_snapshot      Rate snapshot payload.
+	 *
+	 * @return array<string, mixed> Created shipment data from the API.
+	 *
+	 * @throws ApiException If the API request fails.
+	 */
+	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $courier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null ) {
+		// Backend collapsed the legacy `service_type`/`service_code` pair into a
+		// single `service_code` field. Prefer the carrier-specific code when set,
+		// fall back to the high-level service type (door-to-door / door-to-office).
+		$resolved_service_code = '' !== $service_code ? $service_code : $service_type;
+
+		$data = array(
+			'carrier'      => $carrier,
+			'from_address' => $sender,
+			'to_address'   => $recipient,
+			'parcel'       => $parcel,
+			'options'      => $options,
+			'service_code' => $resolved_service_code,
+			'order_ref'    => $order_ref,
+		);
+
+		if ( ! empty( $carrier_options ) ) {
+			$data['carrier_options'] = $carrier_options;
+		}
+
+		if ( '' !== $courier_account_id ) {
+			$data['courier_account_id'] = $courier_account_id;
+		}
+
+		if ( '' !== $display_currency ) {
+			$data['currency'] = $display_currency;
+		}
+
+		if ( null !== $rate_amount && is_numeric( $rate_amount ) ) {
+			$data['rate_amount'] = (int) $rate_amount;
+		}
+
+		if ( '' !== $rate_currency ) {
+			$data['rate_currency'] = (string) $rate_currency;
+		}
+
+		if ( null !== $rate_snapshot && is_array( $rate_snapshot ) ) {
+			$data['rate_snapshot'] = $rate_snapshot;
+		}
+
+		/**
+		 * Filters shipment data before sending to the ShipBG API.
+		 *
+		 * Allows modification of all shipment parameters before the API call.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param array<string, mixed> $data Shipment data to send.
+		 *
+		 * @return array<string, mixed> Modified shipment data.
+		 */
+		$data = apply_filters( 'shipbg_shipment_data', $data );
+
+		// `idempotent` opts this call into the Client's transport-layer
+		// Idempotency-Key minting. The middleware on POST /shipments rejects
+		// requests without the header.
+		$response = $this->client->post( '/shipments', $data, array( 'idempotent' => true ) );
+		$shipment = isset( $response['data'] ) ? $response['data'] : $response;
+
+		// Post-creation hooks are side effects — a listener crash must never
+		// hide the fact that the shipment was already created on the API.
+		try {
+			/**
+			 * Fires after a shipment is created successfully via the API.
+			 *
+			 * @since 1.0.0
+			 *
+			 * @param array<string, mixed> $shipment The created shipment data.
+			 * @param array<string, mixed> $data     The data sent to the API.
+			 */
+			do_action( 'shipbg_shipment_created', $shipment, $data );
+		} catch ( \Throwable $e ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( sprintf( 'ShipBG: shipbg_shipment_created hook error: %s', $e->getMessage() ) );
+		}
+
+		return $shipment;
+	}
+
+	/**
+	 * Get a shipment by ID from the ShipBG API.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $shipment_id ShipBG shipment UUID.
+	 *
+	 * @return array<string, mixed> Shipment data from the API.
+	 *
+	 * @throws ApiException If the API request fails.
+	 */
+	public function get( $shipment_id ) {
+		$response = $this->client->get( '/shipments/' . $shipment_id );
+
+		return isset( $response['data'] ) ? $response['data'] : $response;
+	}
+
+	/**
+	 * List shipments from the ShipBG API with optional filters.
+	 *
+	 * Returns paginated shipment data including links and meta.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array<string, mixed> $filters Query filters (carrier, status, order_ref, page, per_page, etc.).
+	 *
+	 * @return array<string, mixed> Paginated response with data, links, and meta keys.
+	 *
+	 * @throws ApiException If the API request fails.
+	 */
+	public function list_shipments( array $filters = array() ) {
+		return $this->client->get_paginated( '/shipments', $filters );
+	}
+
+	/**
+	 * Get shipments by WooCommerce order reference.
+	 *
+	 * Convenience wrapper around list_shipments() that filters by order_ref.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $order_ref WooCommerce order reference number.
+	 *
+	 * @return array<int, array<string, mixed>> Array of matching shipment data.
+	 *
+	 * @throws ApiException If the API request fails.
+	 */
+	public function get_by_order_ref( $order_ref ) {
+		$result = $this->list_shipments(
+			array(
+				'order_ref' => $order_ref,
+			)
+		);
+
+		return isset( $result['data'] ) ? $result['data'] : array();
+	}
+
+	/**
+	 * Cancel a shipment via the ShipBG API.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $shipment_id ShipBG shipment UUID.
+	 *
+	 * @return array<string, mixed> Cancellation response data.
+	 *
+	 * @throws ApiException If the API request fails.
+	 */
+	public function cancel( $shipment_id ) {
+		$response = $this->client->post( '/shipments/' . $shipment_id . ':cancel' );
+		$result   = isset( $response['data'] ) ? $response['data'] : $response;
+
+		/**
+		 * Fires after a shipment is cancelled successfully via the API.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param string               $shipment_id The cancelled shipment UUID.
+		 * @param array<string, mixed> $result      The cancellation response data.
+		 */
+		do_action( 'shipbg_shipment_cancelled', $shipment_id, $result );
+
+		return $result;
+	}
+
+	/**
+	 * Create a shipment from a WooCommerce order.
+	 *
+	 * Higher-level method that extracts all necessary data from a WC_Order,
+	 * builds the shipment payload, and sends it to the ShipBG API.
+	 * Stores the resulting shipment ID and carrier in order meta.
+	 *
+	 * Does NOT auto-create shipments on order placement — this must be
+	 * called explicitly (e.g. from admin meta box or REST endpoint).
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order            $order     WooCommerce order instance.
+	 * @param array<string, mixed> $overrides Optional overrides from explicit user input.
+	 *
+	 * @return array<string, mixed> Created shipment data from the API.
+	 *
+	 * @throws \InvalidArgumentException If required order data is missing.
+	 */
+	public function create_from_order( \WC_Order $order, array $overrides = array() ) {
+		$carrier = '';
+
+		if ( isset( $overrides['courier'] ) && '' !== (string) $overrides['courier'] ) {
+			$carrier = sanitize_text_field( (string) $overrides['courier'] );
+		}
+
+		if ( '' === $carrier ) {
+			$carrier = $this->extract_carrier( $order );
+		}
+
+		$service_type = '';
+
+		if ( isset( $overrides['service_type'] ) && '' !== (string) $overrides['service_type'] ) {
+			$service_type = sanitize_text_field( (string) $overrides['service_type'] );
+		}
+
+		if ( '' === $service_type ) {
+			$service_type = $this->extract_service_type( $order );
+		}
+
+		$service_code = '';
+
+		if ( isset( $overrides['service_code'] ) && '' !== (string) $overrides['service_code'] ) {
+			$service_code = sanitize_text_field( (string) $overrides['service_code'] );
+		}
+
+		if ( '' === $service_code ) {
+			$service_code = $this->extract_service_code( $order );
+		}
+
+		$sender    = $this->sender_settings->get_sender_address();
+		$recipient = $this->build_recipient( $order );
+		$parcel    = $this->build_parcel( $order );
+
+		if ( isset( $overrides['weight'] ) && is_numeric( $overrides['weight'] ) ) {
+			$override_weight = (float) $overrides['weight'];
+
+			if ( $override_weight > 0 ) {
+				$parcel['weight'] = round( $override_weight, 2 );
+			}
+		}
+
+		if ( isset( $overrides['description'] ) && '' !== (string) $overrides['description'] ) {
+			$parcel['description'] = sanitize_textarea_field( (string) $overrides['description'] );
+		}
+
+		foreach ( array( 'length', 'width', 'height' ) as $dim ) {
+			if ( isset( $overrides[ $dim ] ) && is_numeric( $overrides[ $dim ] ) && (float) $overrides[ $dim ] > 0 ) {
+				$parcel[ $dim ] = round( (float) $overrides[ $dim ], 1 );
+			}
+		}
+
+		if ( isset( $overrides['count'] ) && is_numeric( $overrides['count'] ) && (int) $overrides['count'] >= 1 ) {
+			$parcel['count'] = (int) $overrides['count'];
+		}
+
+		$parcel = ( new UnitConverter() )->convert_parcel( $parcel );
+
+		$options = $this->build_options( $order );
+
+		if ( isset( $overrides['cod_amount'] ) && is_numeric( $overrides['cod_amount'] ) ) {
+			$cod_amount = (float) $overrides['cod_amount'];
+
+			if ( $cod_amount > 0 ) {
+				$options['cod_amount'] = (int) round( $cod_amount * 100 );
+			} else {
+				$options['cod_amount'] = null;
+			}
+
+			$options['cod_currency'] = (string) $order->get_currency();
+		}
+
+		if ( ! empty( $overrides['fragile'] ) ) {
+			$options['fragile'] = true;
+		}
+
+		if ( isset( $overrides['note'] ) && '' !== (string) $overrides['note'] ) {
+			$options['note'] = sanitize_textarea_field( (string) $overrides['note'] );
+		}
+
+		if ( 'speedy' === $carrier && isset( $overrides['speedy_package_type'] ) ) {
+			$options['package_type'] = $overrides['speedy_package_type'];
+		}
+
+		$order_ref       = $order->get_order_number();
+		$carrier_options = $this->build_carrier_options( $order, $carrier, $overrides );
+
+		if ( isset( $overrides['note'] ) && '' !== (string) $overrides['note'] ) {
+			$carrier_options[ $carrier ]         = isset( $carrier_options[ $carrier ] ) && is_array( $carrier_options[ $carrier ] ) ? $carrier_options[ $carrier ] : array();
+			$carrier_options[ $carrier ]['note'] = sanitize_textarea_field( (string) $overrides['note'] );
+		}
+
+		// Resolve the pickup-point ID the customer chose at checkout.
+		// The metabox stores the universal pickup point UUID as _shipbg_pickup_point_id
+		// and passes it via overrides['pickup_point_id']; legacy meta keys are a fallback.
+		$pickup_point_id = isset( $overrides['pickup_point_id'] ) ? (string) $overrides['pickup_point_id'] : '';
+
+		if ( '' === $pickup_point_id ) {
+			$pickup_point_id = (string) $order->get_meta( '_shipbg_pickup_point_id' );
+		}
+
+		if ( '' === $pickup_point_id ) {
+			$pickup_point_id = (string) $order->get_meta( '_shipbg_office_id' );
+		}
+
+		if ( '' === $pickup_point_id ) {
+			$pickup_point_id = (string) $order->get_meta( '_shipbg_locker_id' );
+		}
+
+		// Send the canonical pickup point id; the backend resolves each carrier's wire
+		// field (office_code / recipient_office_id / locker_id / destination_location_id)
+		// and the Econt office id→code lookup. Keeping that mapping server-side is the
+		// thin-adapter contract — do not reintroduce a per-carrier switch here.
+		if ( '' !== $pickup_point_id ) {
+			if ( ! isset( $carrier_options[ $carrier ] ) || ! is_array( $carrier_options[ $carrier ] ) ) {
+				$carrier_options[ $carrier ] = array();
+			}
+			$carrier_options[ $carrier ]['pickup_point_id'] = $pickup_point_id;
+		}
+
+		$courier_account_id = '';
+		if ( isset( $overrides['courier_account_id'] ) && '' !== (string) $overrides['courier_account_id'] ) {
+			$courier_account_id = sanitize_text_field( (string) $overrides['courier_account_id'] );
+		}
+
+		if ( '' === $courier_account_id ) {
+			$courier_account_id = (string) $order->get_meta( '_shipbg_carrier_account_id' );
+		}
+
+		$order_currency = (string) $order->get_currency();
+
+		$shipment_data = array(
+			'carrier'          => $carrier,
+			'sender'           => $sender,
+			'recipient'        => $recipient,
+			'parcel'           => $parcel,
+			'options'          => $options,
+			'service_type'     => $service_type,
+			'service_code'     => $service_code,
+			'order_ref'        => (string) $order_ref,
+			'carrier_options'  => $carrier_options,
+			'display_currency' => '' !== $order_currency ? $order_currency : 'EUR',
+		);
+
+		if ( '' !== $courier_account_id ) {
+			$shipment_data['courier_account_id'] = $courier_account_id;
+		}
+
+		// Forward the rate quoted to the customer at checkout. These are
+		// produced by ShipBGShippingMethod::process_delivery_options from
+		// the selected DeliveryOption.price / .currency and mirrored onto
+		// the order by ClassicCheckoutHandler::save_order_shipping_item_meta,
+		// so the backend can bill the same amount even when the carrier's
+		// create-shipment response omits pricing (PostOne).
+		$rate_amount_meta = (string) $order->get_meta( '_shipbg_rate_amount' );
+		if ( '' !== $rate_amount_meta && is_numeric( $rate_amount_meta ) ) {
+			$shipment_data['rate_amount'] = (int) $rate_amount_meta;
+		}
+		$rate_currency_meta = (string) $order->get_meta( '_shipbg_rate_currency' );
+		if ( '' !== $rate_currency_meta ) {
+			$shipment_data['rate_currency'] = $rate_currency_meta;
+		}
+
+		$rate_snapshot_meta = (string) $order->get_meta( '_shipbg_rate_snapshot' );
+		if ( '' !== $rate_snapshot_meta ) {
+			$decoded_snapshot = json_decode( $rate_snapshot_meta, true );
+			if ( is_array( $decoded_snapshot ) ) {
+				$shipment_data['rate_snapshot'] = $decoded_snapshot;
+			}
+		}
+
+		/**
+		 * Filters the shipment data built from a WooCommerce order.
+		 * Filters the shipment data built from a WooCommerce order.
+		 *
+		 * Allows modification of the order-to-shipment mapping before the API call.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param array<string, mixed> $shipment_data The built shipment data.
+		 * @param \WC_Order            $order         The source WooCommerce order.
+		 *
+		 * @return array<string, mixed> Modified shipment data.
+		 */
+		$shipment_data = apply_filters( 'shipbg_shipment_from_order', $shipment_data, $order );
+
+		if ( ! is_array( $shipment_data ) ) {
+			throw new \InvalidArgumentException( esc_html__( 'Shipment payload must be an array.', 'shipbg-for-woocommerce' ) );
+		}
+
+		$required_keys = array( 'carrier', 'sender', 'recipient', 'parcel', 'options', 'service_type', 'order_ref' );
+
+		foreach ( $required_keys as $required_key ) {
+			if ( ! isset( $shipment_data[ $required_key ] ) ) {
+				throw new \InvalidArgumentException(
+					sprintf(
+						/* translators: %s: missing shipment payload field key. */
+						esc_html__( 'Missing shipment field: %s.', 'shipbg-for-woocommerce' ),
+						esc_html( $required_key )
+					)
+				);
+			}
+		}
+
+		$shipment = $this->create(
+			$shipment_data['carrier'],
+			$shipment_data['sender'],
+			$shipment_data['recipient'],
+			$shipment_data['parcel'],
+			$shipment_data['options'],
+			$shipment_data['service_type'],
+			$shipment_data['order_ref'],
+			isset( $shipment_data['carrier_options'] ) && is_array( $shipment_data['carrier_options'] ) ? $shipment_data['carrier_options'] : array(),
+			isset( $shipment_data['service_code'] ) ? (string) $shipment_data['service_code'] : '',
+			isset( $shipment_data['courier_account_id'] ) ? (string) $shipment_data['courier_account_id'] : '',
+			isset( $shipment_data['display_currency'] ) ? (string) $shipment_data['display_currency'] : '',
+			isset( $shipment_data['rate_amount'] ) ? $shipment_data['rate_amount'] : null,
+			isset( $shipment_data['rate_currency'] ) ? (string) $shipment_data['rate_currency'] : '',
+			isset( $shipment_data['rate_snapshot'] ) ? $shipment_data['rate_snapshot'] : null
+		);
+
+		// Store shipment ID and carrier in order meta.
+		// Meta persistence is a side effect — if it fails, the shipment still
+		// exists on the API and must be reported as created to the UI.
+		if ( ! empty( $shipment['id'] ) ) {
+			try {
+				$order->update_meta_data( self::META_SHIPMENT_ID, $shipment['id'] );
+				$order->update_meta_data( self::META_CARRIER, $shipment_data['carrier'] );
+
+				if ( ! empty( $shipment['tracking_code'] ) ) {
+					$order->update_meta_data( '_shipbg_tracking_code', (string) $shipment['tracking_code'] );
+				}
+
+				if ( ! empty( $shipment['label_url'] ) ) {
+					$order->update_meta_data( '_shipbg_label_url', (string) $shipment['label_url'] );
+				}
+
+				if ( ! empty( $shipment['carrier_shipment_id'] ) ) {
+					$order->update_meta_data( '_shipbg_carrier_shipment_id', (string) $shipment['carrier_shipment_id'] );
+				}
+
+				if ( ! empty( $shipment['rate_amount'] ) ) {
+					$order->update_meta_data( '_shipbg_rate_amount', (string) $shipment['rate_amount'] );
+				}
+
+				if ( ! empty( $shipment['rate_currency'] ) ) {
+					$order->update_meta_data( '_shipbg_rate_currency', (string) $shipment['rate_currency'] );
+				}
+
+				$order->save();
+			} catch ( \Throwable $e ) {
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				error_log( sprintf( 'ShipBG: Failed to save shipment meta for order #%s: %s', $order->get_order_number(), $e->getMessage() ) );
+			}
+		}
+
+		return $shipment;
+	}
+
+	/**
+	 * Extract carrier slug from order shipping method meta.
+	 *
+	 * Reads the carrier from the first shipping method's meta data.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 *
+	 * @return string Carrier slug (e.g. 'econt', 'speedy').
+	 *
+	 * @throws \InvalidArgumentException If no carrier is found in order data.
+	 */
+	private function extract_carrier( \WC_Order $order ) {
+		// Check order-level meta first.
+		$carrier = $order->get_meta( '_shipbg_carrier' );
+
+		if ( ! empty( $carrier ) ) {
+			return (string) $carrier;
+		}
+
+		// Fall back to shipping method meta.
+		$shipping_methods = $order->get_shipping_methods();
+
+		foreach ( $shipping_methods as $method ) {
+			$method_carrier = $method->get_meta( 'carrier' );
+
+			if ( ! empty( $method_carrier ) ) {
+				return (string) $method_carrier;
+			}
+		}
+
+		throw new \InvalidArgumentException(
+			sprintf(
+				/* translators: %s: WooCommerce order number. */
+				esc_html__( 'No carrier found for order #%s.', 'shipbg-for-woocommerce' ),
+				esc_html( (string) $order->get_order_number() )
+			)
+		);
+	}
+
+	/**
+	 * Extract service type from order shipping method meta.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 *
+	 * @return string Service type (e.g. 'door-to-door', 'door-to-office').
+	 *
+	 * @throws \InvalidArgumentException If no service type is found in order data.
+	 */
+	private function extract_service_type( \WC_Order $order ) {
+		// Check order-level meta first.
+		$service_type = $order->get_meta( '_shipbg_service_type' );
+
+		if ( ! empty( $service_type ) ) {
+			return (string) $service_type;
+		}
+
+		// Fall back to shipping method meta.
+		$shipping_methods = $order->get_shipping_methods();
+
+		foreach ( $shipping_methods as $method ) {
+			$method_service_type = $method->get_meta( 'service_type' );
+
+			if ( ! empty( $method_service_type ) ) {
+				return (string) $method_service_type;
+			}
+		}
+
+		throw new \InvalidArgumentException(
+			sprintf(
+				/* translators: %s: WooCommerce order number. */
+				esc_html__( 'No service type found for order #%s.', 'shipbg-for-woocommerce' ),
+				esc_html( (string) $order->get_order_number() )
+			)
+		);
+	}
+
+	/**
+	 * Extract carrier-specific service code from order meta.
+	 *
+	 * Returns the carrier product code captured during rate calculation
+	 * (e.g. PostOne: 'LTR', Speedy: '505'). Returns empty string if not found.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 *
+	 * @return string Service code or empty string.
+	 */
+	private function extract_service_code( \WC_Order $order ): string {
+		$service_code = $order->get_meta( '_shipbg_service_code' );
+
+		if ( ! empty( $service_code ) ) {
+			return (string) $service_code;
+		}
+
+		// Fall back to shipping method meta.
+		foreach ( $order->get_shipping_methods() as $method ) {
+			$method_service_code = $method->get_meta( '_shipbg_service_code' );
+
+			if ( ! empty( $method_service_code ) ) {
+				return (string) $method_service_code;
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Build recipient address from WooCommerce order shipping data.
+	 *
+	 * Uses HPOS-compatible WC_Order getter methods exclusively.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 *
+	 * @return array<string, string> Recipient address data.
+	 */
+	private function build_recipient( \WC_Order $order ) {
+		$shipping_name      = trim( $order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name() );
+		$shipping_company   = trim( (string) $order->get_shipping_company() );
+		$shipping_address_2 = trim( (string) $order->get_shipping_address_2() );
+		$recipient          = array(
+			'name'         => '' !== $shipping_name ? $shipping_name : trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
+			'phone'        => $order->get_billing_phone() ? $order->get_billing_phone() : $order->get_shipping_phone(),
+			'email'        => $order->get_billing_email(),
+			'company'      => '' !== $shipping_company ? $shipping_company : trim( (string) $order->get_billing_company() ),
+			'city'         => $order->get_shipping_city() ? $order->get_shipping_city() : $order->get_billing_city(),
+			'postal_code'  => $order->get_shipping_postcode() ? $order->get_shipping_postcode() : $order->get_billing_postcode(),
+			'street'       => $order->get_shipping_address_1() ? $order->get_shipping_address_1() : $order->get_billing_address_1(),
+			'address_line' => '' !== $shipping_address_2 ? $shipping_address_2 : trim( (string) $order->get_billing_address_2() ),
+			'state'        => $order->get_shipping_state() ? $order->get_shipping_state() : $order->get_billing_state(),
+			'country_code' => $order->get_shipping_country() ? $order->get_shipping_country() : $order->get_billing_country(),
+		);
+
+		return array_filter(
+			$recipient,
+			static function ( $value ) {
+				return '' !== $value && null !== $value;
+			}
+		);
+	}
+
+	/**
+	 * Build parcel data from order items.
+	 *
+	 * Calculates total weight from product meta and builds
+	 * a parcel description from item names.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 *
+	 * @return array<string, mixed> Parcel data with weight and description.
+	 */
+	private function build_parcel( \WC_Order $order ) {
+		$default_weight = (float) get_option( 'shipbg_default_weight', '1' );
+		$default_length = (float) get_option( 'shipbg_default_length', '20' );
+		$default_width  = (float) get_option( 'shipbg_default_width', '15' );
+		$default_height = (float) get_option( 'shipbg_default_height', '10' );
+
+		$total_weight = 0.0;
+		$descriptions = array();
+		$max_length   = 0.0;
+		$max_width    = 0.0;
+		$max_height   = 0.0;
+
+		foreach ( $order->get_items() as $item ) {
+			$product = $item->get_product();
+
+			if ( ! $product ) {
+				continue;
+			}
+
+			$quantity    = (int) $item->get_quantity();
+			$item_weight = (float) $product->get_weight();
+
+			$total_weight += ( $item_weight > 0 ? $item_weight : $default_weight ) * $quantity;
+
+			if ( method_exists( $product, 'get_length' ) ) {
+				$length = (float) $product->get_length();
+				$width  = (float) $product->get_width();
+				$height = (float) $product->get_height();
+
+				$max_length = max( $max_length, $length > 0 ? $length : $default_length );
+				$max_width  = max( $max_width, $width > 0 ? $width : $default_width );
+				$max_height = max( $max_height, $height > 0 ? $height : $default_height );
+			}
+
+			$descriptions[] = $product->get_name() . ' x' . $quantity;
+		}
+
+		if ( $total_weight <= 0 ) {
+			$total_weight = $default_weight;
+		}
+
+		return array(
+			'weight'      => round( $total_weight, 2 ),
+			'length'      => round( max( $max_length, $default_length ), 1 ),
+			'width'       => round( max( $max_width, $default_width ), 1 ),
+			'height'      => round( max( $max_height, $default_height ), 1 ),
+			'count'       => 1,
+			'description' => implode( ', ', $descriptions ),
+		);
+	}
+
+	/**
+	 * Build shipment options from WooCommerce order data.
+	 *
+	 * Includes COD amount for applicable payment methods and
+	 * declared value from the order total.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 *
+	 * @return array<string, mixed> Shipment options.
+	 */
+	private function build_options( \WC_Order $order ) {
+		$options = array(
+			'declared_value' => (int) round( (float) $order->get_total() * 100 ),
+		);
+
+		// COD is handled by CODHandler via the shipbg_shipment_from_order filter.
+		// Do NOT add COD options here to avoid duplication.
+
+		return $options;
+	}
+
+	/**
+	 * Build carrier-specific options from settings defaults, order meta, and request overrides.
+	 *
+	 * Merge priority (highest wins):
+	 * 1. Per-order overrides from REST request (metabox selections)
+	 * 2. Carrier defaults injected via `shipbg_carrier_options` filter
+	 * 3. Order meta legacy fallback (_shipbg_carrier_options)
+	 *
+	 * Per-order Speedy overrides from $overrides are injected into
+	 * $options['speedy'] BEFORE the filter fires, so they count as
+	 * "existing" values and win over carrier defaults.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order            $order     WooCommerce order instance.
+	 * @param string               $carrier   Carrier slug.
+	 * @param array<string, mixed> $overrides Per-order overrides from the endpoint.
+	 *
+	 * @return array<string, array<string, mixed>> Carrier options keyed by carrier slug.
+	 */
+	private function build_carrier_options( \WC_Order $order, string $carrier, array $overrides = array() ) {
+		$options = array();
+
+		$meta_options = $order->get_meta( '_shipbg_carrier_options' );
+
+		if ( is_array( $meta_options ) && ! empty( $meta_options ) ) {
+			$options[ $carrier ] = array_merge( $options[ $carrier ] ?? array(), $meta_options );
+		}
+
+		// Auto-serialized carrier_options from the metabox JS (data-shipbg-scope="carrier:*").
+		// These are already structured as { carrier_slug: { key: value } } — merge directly.
+		if ( isset( $overrides['carrier_options'] ) && is_array( $overrides['carrier_options'] ) ) {
+			foreach ( $overrides['carrier_options'] as $slug => $opts ) {
+				if ( is_array( $opts ) && $slug === $carrier ) {
+					$options[ $carrier ] = array_merge( $options[ $carrier ] ?? array(), $opts );
+				}
+			}
+		}
+
+		if ( 'econt' === $carrier ) {
+			$econt_override      = array();
+			$force_econt_address = false;
+
+			if ( isset( $overrides['econt_send_from'] ) ) {
+				if ( 'address' === $overrides['econt_send_from'] ) {
+					$force_econt_address = true;
+				}
+			}
+			if ( isset( $overrides['econt_payment_side'] ) ) {
+				$econt_override['payment_side'] = $overrides['econt_payment_side'];
+			}
+			if ( isset( $overrides['econt_payment_method'] ) ) {
+				$econt_override['payment_method'] = $overrides['econt_payment_method'];
+			}
+			if ( isset( $overrides['econt_pay_after'] ) ) {
+				$econt_override['pay_after'] = $overrides['econt_pay_after'];
+			}
+			if ( isset( $overrides['econt_sender_office_code'] ) ) {
+				$econt_override['office_code'] = $overrides['econt_sender_office_code'];
+			}
+			if ( isset( $overrides['econt_cod_agreement_num'] ) ) {
+				$econt_override['cod_agreement_num'] = $overrides['econt_cod_agreement_num'];
+			}
+			if ( isset( $overrides['econt_sms_notification'] ) ) {
+				$econt_override['sms_notification'] = $overrides['econt_sms_notification'];
+			}
+			if ( isset( $overrides['econt_include_shipping_in_cod'] ) ) {
+				$econt_override['include_shipping_in_cod'] = $overrides['econt_include_shipping_in_cod'];
+			}
+
+			if ( ! empty( $econt_override ) ) {
+				$options['econt'] = array_merge( $options['econt'] ?? array(), $econt_override );
+			}
+
+			if ( $force_econt_address ) {
+				$options['econt'] = isset( $options['econt'] ) && is_array( $options['econt'] ) ? $options['econt'] : array();
+				unset( $options['econt']['office_code'] );
+			}
+		}
+
+		// Inject per-order Speedy overrides so they exist before the defaults filter.
+		if ( 'speedy' === $carrier ) {
+			$speedy_override  = array();
+			$speedy_send_from = $overrides['speedy_send_from'] ?? null;
+
+			if ( 'address' === $speedy_send_from ) {
+				$speedy_override['sender_office_id'] = 0;
+			}
+
+			if ( isset( $overrides['speedy_payer'] ) ) {
+				$speedy_override['payer'] = $overrides['speedy_payer'];
+			}
+			if ( 'address' !== $speedy_send_from && isset( $overrides['speedy_sender_office_id'] ) ) {
+				$speedy_override['sender_office_id'] = (int) $overrides['speedy_sender_office_id'];
+			}
+			if ( isset( $overrides['speedy_cod_processing_type'] ) ) {
+				$speedy_override['cod_processing_type'] = $overrides['speedy_cod_processing_type'];
+			}
+			if ( isset( $overrides['speedy_saturday_delivery'] ) ) {
+				$speedy_override['saturday_delivery'] = $overrides['speedy_saturday_delivery'];
+			}
+			if ( isset( $overrides['speedy_obp_option'] ) ) {
+				$speedy_override['open_before_payment'] = array( 'option' => $overrides['speedy_obp_option'] );
+			}
+			if ( ! empty( $speedy_override ) ) {
+				$options['speedy'] = isset( $options['speedy'] ) && is_array( $options['speedy'] ) ? $options['speedy'] : array();
+				$options['speedy'] = array_merge( $options['speedy'], $speedy_override );
+			}
+
+			// Transform flat obp_option (from metabox) to nested open_before_payment (backend API format).
+			if ( isset( $options['speedy']['obp_option'] ) && is_string( $options['speedy']['obp_option'] ) && '' !== $options['speedy']['obp_option'] ) {
+				if ( ! isset( $options['speedy']['open_before_payment'] ) ) {
+					$options['speedy']['open_before_payment'] = array( 'option' => $options['speedy']['obp_option'] );
+				}
+				unset( $options['speedy']['obp_option'] );
+			}
+		}
+
+		/**
+		 * Filters carrier-specific options for a shipment.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param array<string, array<string, mixed>> $options Carrier options.
+		 * @param \WC_Order                            $order   The WooCommerce order.
+		 * @param string                                $carrier Carrier slug.
+		 *
+		 * @return array<string, array<string, mixed>> Modified carrier options.
+		 */
+		$options = (array) apply_filters( 'shipbg_carrier_options', $options, $order, $carrier );
+
+		if ( 'speedy' === $carrier ) {
+			$options['speedy'] = isset( $options['speedy'] ) && is_array( $options['speedy'] ) ? $options['speedy'] : array();
+
+			if ( ! isset( $options['speedy']['ref1'] ) || '' === (string) $options['speedy']['ref1'] ) {
+				$options['speedy']['ref1'] = (string) $order->get_order_number();
+			}
+
+			if ( ! isset( $options['speedy']['recipient_email'] ) || '' === (string) $options['speedy']['recipient_email'] ) {
+				$billing_email = $order->get_billing_email();
+				if ( ! empty( $billing_email ) ) {
+					$options['speedy']['recipient_email'] = $billing_email;
+				}
+			}
+		}
+
+		if ( 'econt' === $carrier ) {
+			$options['econt'] = isset( $options['econt'] ) && is_array( $options['econt'] ) ? $options['econt'] : array();
+
+			if ( ! isset( $options['econt']['order_number'] ) || '' === (string) $options['econt']['order_number'] ) {
+				$options['econt']['order_number'] = (string) $order->get_order_number();
+			}
+		}
+
+		return $options;
+	}
+}

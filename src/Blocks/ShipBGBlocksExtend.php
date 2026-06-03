@@ -1,0 +1,441 @@
+<?php
+/**
+ * ShipBGBlocksExtend file.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+namespace ShipBG\WooCommerce\Blocks;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * ExtendSchema integration for ShipBG checkout data.
+ */
+class ShipBGBlocksExtend {
+
+	public const NAMESPACE = 'shipbg';
+
+	public const DELIVERY_TYPE_KEY = 'shipbg_delivery_type';
+
+	public const PICKUP_POINT_KEY = 'shipbg_selected_pickup_point';
+
+	/**
+	 * Register Store API schema/update/order hooks.
+	 */
+	public function register(): void {
+		if ( \function_exists( 'woocommerce_store_api_register_endpoint_data' ) ) {
+			$this->register_endpoint_data(
+				array(
+					'endpoint'        => $this->cart_endpoint_identifier(),
+					'namespace'       => self::NAMESPACE,
+					'schema_callback' => array( $this, 'get_cart_schema' ),
+					'data_callback'   => array( $this, 'get_cart_data' ),
+					'schema_type'     => 'ARRAY_A',
+				)
+			);
+		}
+
+		if ( \function_exists( 'woocommerce_store_api_register_update_callback' ) ) {
+			$this->register_update_callback(
+				array(
+					'namespace' => self::NAMESPACE,
+					'callback'  => array( $this, 'handle_checkout_update' ),
+				)
+			);
+		}
+
+		$this->add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( $this, 'update_order_from_request' ), 10, 2 );
+		$this->add_filter( 'woocommerce_cart_shipping_packages', array( $this, 'add_pickup_point_to_packages' ) );
+	}
+
+	/**
+	 * Provide cart extension schema.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	public function get_cart_schema(): array {
+		return array(
+			'delivery_type'         => array(
+				'description' => __( 'Selected delivery type.', 'shipbg-for-woocommerce' ),
+				'type'        => array( 'string', 'null' ),
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => true,
+			),
+			'selected_pickup_point' => array(
+				'description' => __( 'Selected pickup point.', 'shipbg-for-woocommerce' ),
+				'type'        => array( 'object', 'null' ),
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => true,
+			),
+		);
+	}
+
+	/**
+	 * Provide cart extension payload.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function get_cart_data(): array {
+		return array(
+			'delivery_type'         => $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' ),
+			'selected_pickup_point' => $this->get_session_value( self::PICKUP_POINT_KEY, null ),
+		);
+	}
+
+	/**
+	 * Handle checkout extension cart updates.
+	 *
+	 * @param  mixed $data  Posted extension data.
+	 */
+	public function handle_checkout_update( $data ): void {
+		if ( ! \is_array( $data ) ) {
+			return;
+		}
+
+		if ( isset( $data['payment_method'] ) && \is_string( $data['payment_method'] ) ) {
+			$this->set_session_value( 'chosen_payment_method', $this->sanitize_text( $data['payment_method'] ) );
+		}
+
+		$delivery_type_changed = false;
+
+		if ( isset( $data['delivery_type'] ) ) {
+			$delivery_type = (string) $data['delivery_type'];
+			$delivery_type = \in_array( $delivery_type, array( 'address', 'pickup_point' ), true ) ? $delivery_type : 'address';
+
+			$selected_pickup_point = isset( $data['selected_pickup_point'] ) ? $this->sanitize_pickup_point( $data['selected_pickup_point'] ) : null;
+
+			$this->set_session_value( self::DELIVERY_TYPE_KEY, $delivery_type );
+			$this->set_session_value( self::PICKUP_POINT_KEY, $selected_pickup_point );
+
+			$delivery_type_changed = true;
+		}
+
+		// Only bust the shipping cache explicitly for delivery-type changes
+		// (pickup point selection). Payment-method changes rely on the
+		// add_payment_method_to_packages filter which alters the package hash,
+		// so WooCommerce recalculates automatically without a full cache flush.
+		if ( $delivery_type_changed ) {
+			$chosen = $this->get_session_value( 'chosen_shipping_methods', array() );
+
+			$this->clear_shipping_cache();
+
+			if ( \is_array( $chosen ) && ! empty( $chosen ) ) {
+				$this->set_session_value( 'chosen_shipping_methods', $chosen );
+			}
+		}
+	}
+
+	/**
+	 * Clear WooCommerce shipping rate package cache.
+	 *
+	 * WooCommerce caches shipping rates in session under shipping_for_package_X.
+	 * When the pickup point changes the package hash doesn't change (pickup point
+	 * isn't part of the WC package), so we must invalidate manually.
+	 */
+	private function clear_shipping_cache(): void {
+		$wc = $this->get_wc();
+
+		if ( null === $wc ) {
+			return;
+		}
+
+		// Bust the global shipping transient version so WooCommerce
+		// recomputes package hashes and discards all cached rates.
+		if ( \class_exists( '\WC_Cache_Helper' ) ) {
+			\WC_Cache_Helper::get_transient_version( 'shipping', true );
+		}
+
+		// Clear in-memory shipping cache on the WC_Shipping singleton
+		// so WooCommerce recalculates rates instead of returning stale results.
+		if ( \method_exists( $wc, 'shipping' ) ) {
+			$shipping = $wc->shipping();
+
+			if ( \is_object( $shipping ) && \method_exists( $shipping, 'reset_shipping' ) ) {
+				$shipping->reset_shipping();
+			}
+		}
+
+		// Also clear session-level package cache.
+		$this->set_session_value( 'shipping_for_package_0', null );
+	}
+
+	/**
+	 * Persist ShipBG data from session to order meta.
+	 *
+	 * @param  mixed $order  Order object.
+	 * @param  mixed $request  Store API request.
+	 */
+	public function update_order_from_request( $order, $request ): void {
+		unset( $request );
+
+		if ( ! \is_object( $order ) || ! \method_exists( $order, 'update_meta_data' ) ) {
+			return;
+		}
+
+		$delivery_type   = $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' );
+		$pickup_point    = $this->get_session_value( self::PICKUP_POINT_KEY, null );
+		$pickup_point_id = '';
+		$pickup_carrier  = '';
+
+		if ( \is_array( $pickup_point ) ) {
+			$pickup_point_id = isset( $pickup_point['id'] ) ? (string) $pickup_point['id'] : '';
+			$pickup_carrier  = isset( $pickup_point['carrier'] ) ? (string) $pickup_point['carrier'] : '';
+		}
+
+		// Guard against a pickup point from a different carrier (stale session).
+		if ( '' !== $pickup_carrier && '' !== $pickup_point_id && \strpos( $pickup_point_id, $pickup_carrier ) !== 0 ) {
+			$pickup_point_id = '';
+		}
+
+		if ( '' !== $pickup_point_id ) {
+			$order->update_meta_data( '_shipbg_pickup_point_id', $pickup_point_id );
+
+			if ( \is_array( $pickup_point ) && ! empty( $pickup_point['name'] ) ) {
+				$pp_name = (string) $pickup_point['name'];
+				if ( ! empty( $pickup_point['address'] ) ) {
+					$pp_name .= ', ' . (string) $pickup_point['address'];
+				}
+				$order->update_meta_data( '_shipbg_pickup_point_name', $pp_name );
+			}
+		} else {
+			$order->update_meta_data( '_shipbg_pickup_point_id', '' );
+			$order->update_meta_data( '_shipbg_pickup_point_name', '' );
+		}
+
+		$this->store_rate_meta_on_order( $order );
+
+		// Override service_type based on the user's actual delivery selection.
+		// store_rate_meta_on_order() writes _shipbg_service_type from the WC
+		// chosen-rate session metadata (cheapest rate for the method). When the
+		// user switches between address and pickup, the WC chosen method may
+		// not reflect their choice, causing a stale service_type.
+		$service_type = 'pickup_point' === $delivery_type ? 'door_to_office' : 'door_to_door';
+		$order->update_meta_data( '_shipbg_service_type', $service_type );
+	}
+
+	/**
+	 * Copy the chosen rate's carrier/service metadata from session to order meta.
+	 *
+	 * The `woocommerce_checkout_create_order_shipping_item` hook writes this to
+	 * the shipping *item*. This helper duplicates the values at order level so
+	 * readers that check `$order->get_meta('_shipbg_carrier')` find the data
+	 * without needing to iterate shipping items.
+	 *
+	 * @param  \WC_Order|object $order  WC_Order instance.
+	 */
+	private function store_rate_meta_on_order( object $order ): void {
+		/**
+		 * Ensure static analysis treats $order as WC_Order.
+		 *
+		 * @var \WC_Order $order
+		 */
+		$chosen      = $this->get_session_value( 'chosen_shipping_methods', array() );
+		$chosen      = \is_array( $chosen ) ? $chosen : array();
+		$chosen_rate = isset( $chosen[0] ) ? (string) $chosen[0] : '';
+
+		if ( '' === $chosen_rate ) {
+			return;
+		}
+
+		$rate_id = (string) \preg_replace( '/:\d+$/', '', $chosen_rate );
+
+		$all_meta = $this->get_session_value( 'shipbg_shipping_rate_meta', array() );
+		$all_meta = \is_array( $all_meta ) ? $all_meta : array();
+
+		foreach ( $all_meta as $package_meta ) {
+			if ( isset( $package_meta[ $rate_id ] ) && \is_array( $package_meta[ $rate_id ] ) ) {
+				$meta = $package_meta[ $rate_id ];
+				$order->update_meta_data( '_shipbg_carrier', (string) $meta['carrier'] );
+				$order->update_meta_data( '_shipbg_service_type', (string) $meta['service_type'] );
+				$order->update_meta_data( '_shipbg_service_code', (string) $meta['service_code'] );
+				$order->update_meta_data( '_shipbg_carrier_account_id', (string) $meta['carrier_account_id'] );
+				$order->update_meta_data( '_shipbg_carrier_account_id', (string) $meta['carrier_account_id'] );
+				if ( isset( $meta['_shipbg_rate_amount'] ) && '' !== $meta['_shipbg_rate_amount'] ) {
+					$order->update_meta_data( '_shipbg_rate_amount', (string) $meta['_shipbg_rate_amount'] );
+				}
+				if ( isset( $meta['_shipbg_rate_currency'] ) && '' !== $meta['_shipbg_rate_currency'] ) {
+					$order->update_meta_data( '_shipbg_rate_currency', (string) $meta['_shipbg_rate_currency'] );
+				}
+				if ( isset( $meta['_shipbg_rate_snapshot'] ) && '' !== $meta['_shipbg_rate_snapshot'] ) {
+					$order->update_meta_data( '_shipbg_rate_snapshot', (string) $meta['_shipbg_rate_snapshot'] );
+				}
+
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Sanitize selected pickup point payload.
+	 *
+	 * @param  mixed $pickup_point  Pickup point payload.
+	 * @return array<string, string>|null
+	 */
+	private function sanitize_pickup_point( $pickup_point ): ?array {
+		if ( ! \is_array( $pickup_point ) ) {
+			return null;
+		}
+
+		return array(
+			'id'               => isset( $pickup_point['id'] ) ? $this->sanitize_text( (string) $pickup_point['id'] ) : '',
+			'carrier_point_id' => isset( $pickup_point['carrier_point_id'] ) ? $this->sanitize_text( (string) $pickup_point['carrier_point_id'] ) : '',
+			'name'             => isset( $pickup_point['name'] ) ? $this->sanitize_text( (string) $pickup_point['name'] ) : '',
+			'carrier'          => isset( $pickup_point['carrier'] ) ? $this->sanitize_text( (string) $pickup_point['carrier'] ) : '',
+		);
+	}
+
+	/**
+	 * Resolve cart endpoint identifier.
+	 */
+	private function cart_endpoint_identifier(): string {
+		$cart_schema_class = '\\Automattic\\WooCommerce\\StoreApi\\Schemas\\V1\\CartSchema';
+
+		if ( \class_exists( $cart_schema_class ) && \defined( $cart_schema_class . '::IDENTIFIER' ) ) {
+			return (string) \constant( $cart_schema_class . '::IDENTIFIER' );
+		}
+
+		return 'cart';
+	}
+
+	/**
+	 * Proxy register endpoint data helper.
+	 *
+	 * @param  array<string, mixed> $args  Registration payload.
+	 */
+	private function register_endpoint_data( array $args ): void {
+		if ( \function_exists( 'woocommerce_store_api_register_endpoint_data' ) ) {
+			\woocommerce_store_api_register_endpoint_data( $args );
+		}
+	}
+
+	/**
+	 * Proxy register update callback helper.
+	 *
+	 * @param  array<string, mixed> $args  Registration payload.
+	 */
+	private function register_update_callback( array $args ): void {
+		if ( \function_exists( 'woocommerce_store_api_register_update_callback' ) ) {
+			\woocommerce_store_api_register_update_callback( $args );
+		}
+	}
+
+	/**
+	 * Proxy add_action helper.
+	 *
+	 * @param  string   $hook  Hook name.
+	 * @param  callable $callback  Hook callback.
+	 * @param  int      $priority  Hook priority.
+	 * @param  int      $accepted_args  Accepted argument count.
+	 */
+	private function add_action( string $hook, callable $callback, int $priority = 10, int $accepted_args = 1 ): void {
+		if ( \function_exists( 'add_action' ) ) {
+			\call_user_func( 'add_action', $hook, $callback, $priority, $accepted_args );
+		}
+	}
+
+	/**
+	 * Proxy add_filter helper.
+	 *
+	 * @param  string   $hook  Hook name.
+	 * @param  callable $callback  Hook callback.
+	 * @param  int      $priority  Hook priority.
+	 * @param  int      $accepted_args  Accepted argument count.
+	 */
+	private function add_filter( string $hook, callable $callback, int $priority = 10, int $accepted_args = 1 ): void {
+		if ( \function_exists( 'add_filter' ) ) {
+			\call_user_func( 'add_filter', $hook, $callback, $priority, $accepted_args );
+		}
+	}
+
+	/**
+	 * Include selected pickup point in shipping packages.
+	 *
+	 * This makes the WC package hash change when the pickup point changes,
+	 * so cached shipping rates are automatically invalidated.
+	 *
+	 * @param  array<int, array<string, mixed>> $packages  Shipping packages.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function add_pickup_point_to_packages( array $packages ): array {
+		$pickup_point = $this->get_session_value( self::PICKUP_POINT_KEY, null );
+		$pickup_id    = '';
+
+		if ( \is_array( $pickup_point ) && isset( $pickup_point['id'] ) ) {
+			$pickup_id = (string) $pickup_point['id'];
+		}
+
+		foreach ( $packages as &$package ) {
+			$package['shipbg_pickup_point'] = $pickup_id;
+		}
+
+		return $packages;
+	}
+
+	/**
+	 * Sanitize plain text value.
+	 *
+	 * @param  string $value  Raw value.
+	 */
+	private function sanitize_text( string $value ): string {
+		if ( \function_exists( 'sanitize_text_field' ) ) {
+			return (string) \call_user_func( 'sanitize_text_field', $value );
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Save data in WooCommerce session.
+	 *
+	 * @param  string $key  Session key.
+	 * @param  mixed  $value  Session value.
+	 */
+	private function set_session_value( string $key, $value ): void {
+		$wc = $this->get_wc();
+
+		if ( null === $wc || ! isset( $wc->session ) ) {
+			return;
+		}
+
+		$wc->session->set( $key, $value );
+	}
+
+	/**
+	 * Read value from WooCommerce session.
+	 *
+	 * @param  string $key  Session key.
+	 * @param  mixed  $default_value  Fallback value.
+	 * @return mixed
+	 */
+	private function get_session_value( string $key, $default_value ) {
+		$wc = $this->get_wc();
+
+		if ( null === $wc || ! isset( $wc->session ) ) {
+			return $default_value;
+		}
+
+		return $wc->session->get( $key, $default_value );
+	}
+
+	/**
+	 * Get WooCommerce singleton safely.
+	 *
+	 * @return object|null
+	 */
+	private function get_wc() {
+		if ( \function_exists( 'WC' ) ) {
+			$wc = \WC();
+
+			return \is_object( $wc ) ? $wc : null;
+		}
+
+		return null;
+	}
+}

@@ -1,0 +1,101 @@
+<?php
+/**
+ * ShipBG recommendation card — classic checkout.
+ *
+ * Renders a single clickable delivery option. The click handler in
+ * classic-checkout.js reads `data-id` and calls SelectionController.select(id),
+ * which updates hidden inputs and triggers update_checkout.
+ *
+ * Override by copying to `yourtheme/shipbg-for-woocommerce/checkout/recommendation-card.php`.
+ *
+ * @package ShipBG
+ *
+ * @var array<string,mixed> $option         Delivery option payload.
+ * @var bool                $is_selected    Whether this option is the current selection.
+ * @var array<string,string>$labels         Localized UI strings.
+ * @var array<string,string>$carrier_icons  Map of carrier slug → icon URL.
+ * @var array<string,mixed> $currency       Currency format settings.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+$shipbg_option_id = isset( $option['id'] ) ? (string) $option['id'] : '';
+$shipbg_carrier   = isset( $option['carrier'] ) ? (string) $option['carrier'] : '';
+$shipbg_icon_src  = isset( $carrier_icons[ $shipbg_carrier ] ) ? $carrier_icons[ $shipbg_carrier ] : '';
+
+$shipbg_carrier_labels = array(
+	'speedy'  => 'Speedy',
+	'econt'   => 'Econt',
+	'sameday' => 'Sameday',
+	'boxnow'  => 'BoxNow',
+	'postone' => 'PostOne',
+	'bgpost'  => 'BG Post',
+	'a1post'  => 'A1 Post',
+);
+
+$shipbg_carrier_label = isset( $shipbg_carrier_labels[ $shipbg_carrier ] )
+	? $shipbg_carrier_labels[ $shipbg_carrier ]
+	: ucfirst( $shipbg_carrier );
+
+$shipbg_location_name = ! empty( $option['location_name'] )
+	? (string) $option['location_name']
+	: $shipbg_carrier_label;
+
+$shipbg_price       = isset( $option['price'] ) && is_array( $option['price'] ) ? $option['price'] : array();
+$shipbg_price_cents = isset( $shipbg_price['amount'] ) ? (int) $shipbg_price['amount'] : 0;
+// Format the price using WC helpers so it picks up the site's currency format.
+$shipbg_price_formatted = wc_price( $shipbg_price_cents / 100 );
+
+$shipbg_card_classes = array( 'shipbg-recommendation' );
+if ( $is_selected ) {
+	$shipbg_card_classes[] = 'shipbg-recommendation--selected';
+}
+
+// Recommendation tag: read from the backend's `tag` field (set by
+// ClassicCheckoutHandler::build_recommendations into `_shipbg_tag`).
+// One of: 'closest' | 'cheapest' | 'fastest' | 'recommended' | 'selected'.
+$shipbg_tag_key   = '';
+$shipbg_tag_label = '';
+if ( ! empty( $option['_shipbg_tag'] ) ) {
+	$shipbg_tag_key   = (string) $option['_shipbg_tag'];
+	$shipbg_tag_label = isset( $labels[ 'tag_' . $shipbg_tag_key ] ) ? (string) $labels[ 'tag_' . $shipbg_tag_key ] : '';
+}
+$shipbg_tag_class = '' !== $shipbg_tag_key ? 'shipbg-recommendation__tag--' . $shipbg_tag_key : '';
+
+$shipbg_distance = isset( $option['distance_formatted'] ) ? (string) $option['distance_formatted'] : '';
+?>
+<div
+	class="<?php echo esc_attr( implode( ' ', $shipbg_card_classes ) ); ?>"
+	data-id="<?php echo esc_attr( $shipbg_option_id ); ?>"
+	data-testid="shipbg-recommendation"
+	data-tag="<?php echo esc_attr( $shipbg_tag_key ); ?>"
+	data-carrier="<?php echo esc_attr( $shipbg_carrier ); ?>"
+	role="button"
+	tabindex="0"
+	aria-pressed="<?php echo $is_selected ? 'true' : 'false'; ?>">
+	<div class="shipbg-recommendation__header">
+		<span class="shipbg-recommendation__name">
+			<?php if ( $is_selected ) : ?>
+				<span class="shipbg-recommendation__check" aria-hidden="true">&#10003;</span>
+			<?php endif; ?>
+			<?php echo esc_html( $shipbg_location_name ); ?>
+		</span>
+		<span class="shipbg-recommendation__price"><?php echo wp_kses_post( $shipbg_price_formatted ); ?></span>
+	</div>
+	<div class="shipbg-recommendation__details">
+		<?php if ( '' !== $shipbg_distance ) : ?>
+			<span class="shipbg-recommendation__distance">&#128205; <?php echo esc_html( $shipbg_distance ); ?></span>
+		<?php endif; ?>
+		<span class="shipbg-recommendation__carrier-line">
+			<?php if ( '' !== $shipbg_icon_src ) : ?>
+				<img src="<?php echo esc_url( $shipbg_icon_src ); ?>" alt="" width="16" height="16" class="shipbg-recommendation__carrier-icon" />
+			<?php endif; ?>
+			<?php echo esc_html( $shipbg_carrier ); ?>
+		</span>
+		<?php if ( '' !== $shipbg_tag_label ) : ?>
+			<span class="shipbg-recommendation__tag <?php echo esc_attr( $shipbg_tag_class ); ?>"><?php echo esc_html( $shipbg_tag_label ); ?></span>
+		<?php endif; ?>
+	</div>
+</div>

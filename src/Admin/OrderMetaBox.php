@@ -1,0 +1,1302 @@
+<?php
+/**
+ * OrderMetaBox file.
+ *
+ * @package ShipBG\WooCommerce
+ * @since   1.0.0
+ */
+
+namespace ShipBG\WooCommerce\Admin;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+
+defined( 'ABSPATH' ) || exit;
+
+use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\API\Exceptions\ConnectionException;
+use ShipBG\WooCommerce\API\Exceptions\RateLimitException;
+use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\RateService;
+use ShipBG\WooCommerce\Services\ShipmentService;
+use ShipBG\WooCommerce\Services\TrackingService;
+use ShipBG\WooCommerce\Services\ReturnService;
+
+/**
+ * Order Meta Box class.
+ *
+ * Renders a context-aware 'ShipBG Shipping' meta box on WooCommerce
+ * order edit pages with four possible states:
+ * - No shipment: create form with pre-filled order data.
+ * - Draft shipment: shipment details and generate label button.
+ * - Label generated: tracking code, label download, tracking display, cancel/return.
+ * - Cancelled: cancelled notice with option to create new shipment.
+ *
+ * Hooks:
+ * - Filter `shipbg_metabox_shipment_defaults`: Modify pre-filled form values.
+ * - Action `shipbg_before_metabox_render`: Fires before meta box HTML.
+ * - Action `shipbg_after_metabox_render`: Fires after meta box HTML.
+ *
+ * @since 1.0.0
+ */
+class OrderMetaBox {
+
+	/**
+	 * Meta box ID.
+	 *
+	 * @var string
+	 */
+	const META_BOX_ID = 'shipbg-shipping';
+
+	/**
+	 * Sender settings instance.
+	 *
+	 * @var SenderSettings
+	 */
+	private $sender_settings;
+
+	/**
+	 * Carrier service instance.
+	 *
+	 * @var CarrierService
+	 */
+	private $carrier_service;
+
+	/**
+	 * Constructor.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param SenderSettings $sender_settings Sender settings instance.
+	 * @param CarrierService $carrier_service Carrier service instance.
+	 */
+	public function __construct( SenderSettings $sender_settings, CarrierService $carrier_service ) {
+		$this->sender_settings = $sender_settings;
+		$this->carrier_service = $carrier_service;
+	}
+
+	/**
+	 * Initialize WordPress hooks.
+	 *
+	 * Registers the meta box and script enqueue hooks.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return void
+	 */
+	public function init_hooks() {
+		add_action( 'add_meta_boxes', array( $this, 'register_meta_box' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
+		add_filter( 'woocommerce_hidden_order_itemmeta', array( $this, 'hide_shipping_item_meta' ) );
+
+		add_filter( 'manage_woocommerce_page_wc-orders_columns', array( $this, 'add_shipment_column' ), 20 );
+		add_action( 'manage_woocommerce_page_wc-orders_custom_column', array( $this, 'render_shipment_column' ), 10, 2 );
+		add_filter( 'manage_edit-shop_order_columns', array( $this, 'add_shipment_column' ), 20 );
+		add_action( 'manage_shop_order_posts_custom_column', array( $this, 'render_shipment_column_legacy' ), 10, 2 );
+
+		add_action( 'woocommerce_order_list_table_restrict_manage_orders', array( $this, 'render_shipment_filters' ), 10, 2 );
+		add_filter( 'woocommerce_order_list_table_prepare_items_query_args', array( $this, 'apply_shipment_filters' ) );
+	}
+
+	/**
+	 * Hide non-prefixed ShipBG meta keys from the order admin UI.
+	 *
+	 * WooCommerce auto-saves rate meta_data on shipping items with non-prefixed
+	 * keys (carrier, service_type, etc.). The same data is stored with _shipbg_
+	 * prefix on both the item and the order. Hide the duplicates to reduce clutter.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param  array<int, string> $hidden  Already-hidden meta keys.
+	 * @return array<int, string>
+	 */
+	public function hide_shipping_item_meta( array $hidden ): array {
+		return array_values(
+			array_unique(
+				array_merge(
+					$hidden,
+					array(
+						'_shipbg_carrier',
+						'_shipbg_carrier_account_id',
+						'_shipbg_carrier_shipment_id',
+						'_shipbg_credit_coupon',
+						'_shipbg_delivery_type',
+						'_shipbg_label_url',
+						'_shipbg_metabox_settings',
+						'_shipbg_pickup_point_id',
+						'_shipbg_pickup_point_name',
+						'_shipbg_rate_amount',
+						'_shipbg_rate_currency',
+						'_shipbg_service_code',
+						'_shipbg_service_type',
+						'_shipbg_status',
+						'_shipbg_tracking_code',
+						'carrier',
+						'carrier_account_id',
+						'carrier_shipment_id',
+						'currency',
+						'estimated_days',
+						'pickup_point_id',
+						'pickup_point_name',
+						'rate_amount',
+						'rate_currency',
+						'service_code',
+						'service_type',
+						'tracking_code',
+						'label_url',
+					)
+				)
+			)
+		);
+	}
+
+	/**
+	 * Add the Shipment column to the orders list table.
+	 *
+	 * Inserts after the order_status column so it appears right next to it.
+	 *
+	 * @param array<string, string> $columns Existing columns.
+	 * @return array<string, string>
+	 */
+	public function add_shipment_column( array $columns ): array {
+		$new_columns = array();
+
+		foreach ( $columns as $key => $label ) {
+			$new_columns[ $key ] = $label;
+
+			if ( 'order_status' === $key ) {
+				$new_columns['shipbg_shipment'] = __( 'Shipment', 'shipbg-for-woocommerce' );
+			}
+		}
+
+		return $new_columns;
+	}
+
+	/**
+	 * Render the Shipment column content (HPOS).
+	 *
+	 * @param string    $column_name Column identifier.
+	 * @param \WC_Order $order       The WooCommerce order.
+	 */
+	public function render_shipment_column( string $column_name, $order ): void {
+		if ( 'shipbg_shipment' !== $column_name ) {
+			return;
+		}
+
+		if ( ! $order instanceof \WC_Order ) {
+			echo '—';
+			return;
+		}
+
+		$this->output_shipment_column( $order );
+	}
+
+	/**
+	 * Render the Shipment column content (legacy CPT).
+	 *
+	 * @param string $column_name Column identifier.
+	 * @param int    $post_id     The post/order ID.
+	 */
+	public function render_shipment_column_legacy( string $column_name, $post_id ): void {
+		if ( 'shipbg_shipment' !== $column_name ) {
+			return;
+		}
+
+		$order = wc_get_order( $post_id );
+
+		if ( ! $order instanceof \WC_Order ) {
+			echo '—';
+			return;
+		}
+
+		$this->output_shipment_column( $order );
+	}
+
+	/**
+	 * Output the shipment status badge and tracking code for the orders list column.
+	 *
+	 * @param \WC_Order $order The WooCommerce order.
+	 */
+	private function output_shipment_column( \WC_Order $order ): void {
+		$shipment_id   = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
+		$tracking_code = $order->get_meta( '_shipbg_tracking_code' );
+		$status        = $this->get_shipment_status( $order );
+		$carrier       = $order->get_meta( ShipmentService::META_CARRIER );
+
+		if ( empty( $shipment_id ) ) {
+			echo '<span style="color:#999;">—</span>';
+			return;
+		}
+
+		$status_colors = array(
+			'draft'                => 'yellow',
+			'label_generated'      => 'blue',
+			'picked_up'            => 'blue',
+			'in_transit'           => 'blue',
+			'out_for_delivery'     => 'blue',
+			'delivered'            => 'green',
+			'available_for_pickup' => 'blue',
+			'cancelled'            => 'red',
+			'failed'               => 'red',
+			'failed_delivery'      => 'red',
+			'returned'             => 'red',
+		);
+
+		$display_status = ! empty( $status ) ? $status : 'draft';
+		$color          = isset( $status_colors[ $display_status ] ) ? $status_colors[ $display_status ] : 'yellow';
+		$status_label   = ucwords( str_replace( '_', ' ', $display_status ) );
+
+		$color_map = array(
+			'yellow' => 'background:#fef3cd;color:#856404;',
+			'green'  => 'background:#d1e7dd;color:#0f5132;',
+			'blue'   => 'background:#cfe2ff;color:#084298;',
+			'red'    => 'background:#f8d7da;color:#842029;',
+		);
+
+		$badge_style = isset( $color_map[ $color ] ) ? $color_map[ $color ] : $color_map['yellow'];
+
+		echo '<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">';
+
+		if ( ! empty( $carrier ) ) {
+			$this->render_carrier_logo( $carrier );
+		}
+
+		echo '<span style="display:inline-block;padding:2px 6px;border-radius:3px;font-size:11px;font-weight:600;' . esc_attr( $badge_style ) . '">';
+		echo esc_html( $status_label );
+		echo '</span>';
+
+		if ( ! empty( $tracking_code ) && ! empty( $shipment_id ) ) {
+			$label_url = wp_nonce_url(
+				rest_url( 'shipbg/v1/shipments/' . $shipment_id . '/label?download=1&inline=1' ),
+				'wp_rest'
+			);
+
+			printf(
+				'<a href="%s" target="_blank" rel="noopener noreferrer" title="%s" style="color:#2271b1;text-decoration:none;display:inline-flex;align-items:center;"><span class="dashicons dashicons-printer" style="font-size:16px;width:16px;height:16px;line-height:16px;"></span></a>',
+				esc_url( $label_url ),
+				esc_attr__( 'Print Label', 'shipbg-for-woocommerce' )
+			);
+		}
+
+		echo '</div>';
+	}
+
+	/**
+	 * Render a small carrier logo/badge for the orders list column.
+	 *
+	 * Uses carrier brand colors with abbreviated text for compact display.
+	 *
+	 * @param string $carrier Carrier slug.
+	 */
+	private function render_carrier_logo( string $carrier ): void {
+		$carrier_brands = array(
+			'speedy'  => array(
+				'label' => 'SPD',
+				'bg'    => '#d4232a',
+				'color' => '#fff',
+			),
+			'econt'   => array(
+				'label' => 'ECO',
+				'bg'    => '#0054a6',
+				'color' => '#fff',
+			),
+			'postone' => array(
+				'label' => 'P1',
+				'bg'    => '#ff6600',
+				'color' => '#fff',
+			),
+			'bgpost'  => array(
+				'label' => 'BGP',
+				'bg'    => '#006633',
+				'color' => '#fff',
+			),
+			'sameday' => array(
+				'label' => 'SMD',
+				'bg'    => '#1a1a2e',
+				'color' => '#fff',
+			),
+			'boxnow'  => array(
+				'label' => 'BOX',
+				'bg'    => '#00b4d8',
+				'color' => '#fff',
+			),
+			'a1post'  => array(
+				'label' => 'A1',
+				'bg'    => '#a1145c',
+				'color' => '#fff',
+			),
+		);
+
+		$brand = isset( $carrier_brands[ $carrier ] ) ? $carrier_brands[ $carrier ] : array(
+			'label' => strtoupper( substr( $carrier, 0, 3 ) ),
+			'bg'    => '#666',
+			'color' => '#fff',
+		);
+
+		printf(
+			'<span title="%s" style="display:inline-block;padding:1px 4px;border-radius:3px;font-size:9px;font-weight:700;letter-spacing:0.5px;background:%s;color:%s;line-height:14px;">%s</span>',
+			esc_attr( ucfirst( $carrier ) ),
+			esc_attr( $brand['bg'] ),
+			esc_attr( $brand['color'] ),
+			esc_html( $brand['label'] )
+		);
+	}
+
+	/**
+	 * Render carrier and shipment status filter dropdowns on the orders list table.
+	 *
+	 * @param string $order_type The order type (shop_order).
+	 * @param string $which      Top or bottom table nav.
+	 */
+	public function render_shipment_filters( string $order_type, string $which ): void {
+		if ( 'top' !== $which ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter display.
+		$current_carrier = isset( $_GET['shipbg_carrier'] ) ? sanitize_text_field( wp_unslash( $_GET['shipbg_carrier'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current_status = isset( $_GET['shipbg_status'] ) ? sanitize_text_field( wp_unslash( $_GET['shipbg_status'] ) ) : '';
+
+		$carriers = array(
+			'speedy'  => __( 'Speedy', 'shipbg-for-woocommerce' ),
+			'econt'   => __( 'Econt', 'shipbg-for-woocommerce' ),
+			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
+			'bgpost'  => __( 'BG Post', 'shipbg-for-woocommerce' ),
+			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
+			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
+			'a1post'  => __( 'A1 Post', 'shipbg-for-woocommerce' ),
+		);
+
+		$statuses = array(
+			'draft'           => __( 'Draft', 'shipbg-for-woocommerce' ),
+			'label_generated' => __( 'Label Generated', 'shipbg-for-woocommerce' ),
+			'in_transit'      => __( 'In Transit', 'shipbg-for-woocommerce' ),
+			'delivered'       => __( 'Delivered', 'shipbg-for-woocommerce' ),
+			'cancelled'       => __( 'Cancelled', 'shipbg-for-woocommerce' ),
+			'failed'          => __( 'Failed', 'shipbg-for-woocommerce' ),
+			'returned'        => __( 'Returned', 'shipbg-for-woocommerce' ),
+			'no_shipment'     => __( 'No Shipment', 'shipbg-for-woocommerce' ),
+		);
+
+		echo '<select name="shipbg_carrier">';
+		echo '<option value="">' . esc_html__( 'All carriers', 'shipbg-for-woocommerce' ) . '</option>';
+		foreach ( $carriers as $slug => $label ) {
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( $slug ),
+				selected( $current_carrier, $slug, false ),
+				esc_html( $label )
+			);
+		}
+		echo '</select>';
+
+		echo '<select name="shipbg_status">';
+		echo '<option value="">' . esc_html__( 'All shipment statuses', 'shipbg-for-woocommerce' ) . '</option>';
+		foreach ( $statuses as $slug => $label ) {
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( $slug ),
+				selected( $current_status, $slug, false ),
+				esc_html( $label )
+			);
+		}
+		echo '</select>';
+	}
+
+	/**
+	 * Apply carrier and shipment status filters to the orders query.
+	 *
+	 * @param array<string, mixed> $query_args WC order query args.
+	 * @return array<string, mixed>
+	 */
+	public function apply_shipment_filters( array $query_args ): array {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter.
+		$carrier = isset( $_GET['shipbg_carrier'] ) ? sanitize_text_field( wp_unslash( $_GET['shipbg_carrier'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$status = isset( $_GET['shipbg_status'] ) ? sanitize_text_field( wp_unslash( $_GET['shipbg_status'] ) ) : '';
+
+		if ( ! empty( $carrier ) ) {
+			$query_args['meta_query']   = isset( $query_args['meta_query'] ) ? $query_args['meta_query'] : array();
+			$query_args['meta_query'][] = array(
+				'key'   => '_shipbg_carrier',
+				'value' => $carrier,
+			);
+		}
+
+		if ( ! empty( $status ) ) {
+			$query_args['meta_query'] = isset( $query_args['meta_query'] ) ? $query_args['meta_query'] : array();
+
+			if ( 'no_shipment' === $status ) {
+				$query_args['meta_query'][] = array(
+					'key'     => '_shipbg_shipment_id',
+					'compare' => 'NOT EXISTS',
+				);
+			} elseif ( 'draft' === $status ) {
+				$query_args['meta_query'][] = array(
+					'key'     => '_shipbg_shipment_id',
+					'compare' => 'EXISTS',
+				);
+				$query_args['meta_query'][] = array(
+					'key'     => '_shipbg_tracking_code',
+					'compare' => 'NOT EXISTS',
+				);
+			} elseif ( 'label_generated' === $status ) {
+				$query_args['meta_query'][] = array(
+					'key'     => '_shipbg_tracking_code',
+					'compare' => 'EXISTS',
+				);
+				$no_terminal                = array(
+					'relation' => 'OR',
+					array(
+						'key'     => '_shipbg_tracking_status',
+						'compare' => 'NOT EXISTS',
+					),
+					array(
+						'key'     => '_shipbg_tracking_status',
+						'value'   => array( 'delivered', 'cancelled', 'returned', 'failed' ),
+						'compare' => 'NOT IN',
+					),
+				);
+				$query_args['meta_query'][] = $no_terminal;
+			} else {
+				$query_args['meta_query'][] = array(
+					'key'   => '_shipbg_tracking_status',
+					'value' => $status,
+				);
+			}
+		}
+
+		return $query_args;
+	}
+
+	/**
+	 * Register the meta box on order edit screens.
+	 *
+	 * Registers on both legacy (shop_order CPT) and HPOS
+	 * (woocommerce_page_wc-orders) screens for full compatibility.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return void
+	 */
+	public function register_meta_box() {
+		$screens = array( 'shop_order' );
+
+		if ( function_exists( 'wc_get_page_screen_id' ) ) {
+			$screens[] = wc_get_page_screen_id( 'shop-order' );
+		}
+
+		foreach ( $screens as $screen ) {
+			add_meta_box(
+				self::META_BOX_ID,
+				__( 'ShipBG Shipping', 'shipbg-for-woocommerce' ) . wc_help_tip( __( 'Create and manage shipments for this order.', 'shipbg-for-woocommerce' ) ),
+				array( $this, 'render' ),
+				$screen,
+				'normal',
+				'low'
+			);
+		}
+	}
+
+	/**
+	 * Render the meta box content.
+	 *
+	 * Determines shipment state from order meta and renders the
+	 * appropriate template (create form, draft details, or label info).
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WP_Post|\WC_Order $post_or_order Post object (legacy) or WC_Order (HPOS).
+	 *
+	 * @return void
+	 */
+	public function render( $post_or_order ) {
+		$order = $this->get_order( $post_or_order );
+
+		if ( ! $order ) {
+			echo '<p>' . esc_html__( 'Order not found.', 'shipbg-for-woocommerce' ) . '</p>';
+			return;
+		}
+
+		$has_shipbg_method = false;
+		foreach ( $order->get_shipping_methods() as $shipping_item ) {
+			if ( 0 === strpos( (string) $shipping_item->get_method_id(), 'shipbg' ) ) {
+				$has_shipbg_method = true;
+				break;
+			}
+		}
+
+		if ( ! $has_shipbg_method ) {
+			echo '<p style="padding:10px 12px;color:#646970;font-size:12px;">' .
+				esc_html__( 'Add a ShipBG shipping method to this order to manage shipments.', 'shipbg-for-woocommerce' ) .
+				'</p>';
+			return;
+		}
+
+		/**
+		 * Fires before the ShipBG meta box content is rendered.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param \WC_Order $order The WooCommerce order.
+		 */
+		do_action( 'shipbg_before_metabox_render', $order );
+
+		// Determine shipment state from order meta.
+		$shipment_id   = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
+		$tracking_code = $order->get_meta( '_shipbg_tracking_code' );
+		$label_url     = $order->get_meta( '_shipbg_label_url' );
+		$status        = $this->get_shipment_status( $order );
+
+		if ( empty( $label_url ) && ! empty( $shipment_id ) && ! empty( $tracking_code ) ) {
+			$label_url = rest_url( 'shipbg/v1/shipments/' . $shipment_id . '/label' )
+				. '?download=1&inline=1&_wpnonce=' . wp_create_nonce( 'wp_rest' );
+		}
+
+		if ( 'cancelled' === $status ) {
+			$state = 'cancelled';
+		} elseif ( ! empty( $tracking_code ) && ! empty( $label_url ) ) {
+			$state = 'label_generated';
+		} elseif ( ! empty( $shipment_id ) ) {
+			$state = 'draft';
+		} else {
+			$state = 'create';
+		}
+
+		$service_type = $order->get_meta( '_shipbg_service_type' );
+
+		$template_args = array(
+			'order'                => $order,
+			'state'                => $state,
+			'defaults'             => $this->get_shipment_defaults( $order ),
+			'carriers'             => $this->get_carriers(),
+			'carrier_account_info' => $this->get_carrier_account_info(),
+			'upgrade_notice'       => $this->get_upgrade_notice(),
+			'shipment'             => array(
+				'id'             => $shipment_id,
+				'tracking_code'  => $tracking_code,
+				'label_url'      => $label_url,
+				'carrier'        => $order->get_meta( ShipmentService::META_CARRIER ),
+				'service_type'   => ! empty( $service_type ) ? $service_type : '',
+				'status'         => $status,
+				'rate_amount'    => $order->get_meta( '_shipbg_rate_amount' ),
+				'rate_currency'  => $order->get_meta( '_shipbg_rate_currency' ),
+				'estimated_days' => $order->get_meta( '_shipbg_estimated_days' ),
+			),
+			'tracking'             => array(
+				'events' => $this->get_tracking_events( $order ),
+				'status' => $order->get_meta( TrackingService::META_TRACKING_STATUS ),
+			),
+			'return'               => array(
+				'id'            => (string) $order->get_meta( ReturnService::META_RETURN_ID ),
+				'tracking_code' => (string) $order->get_meta( ReturnService::META_RETURN_TRACKING_CODE ),
+				'label_url'     => (string) $order->get_meta( ReturnService::META_RETURN_LABEL_URL ),
+			),
+			'carrier_admin_url'    => $this->get_carrier_admin_url(
+				$order->get_meta( ShipmentService::META_CARRIER ),
+				(string) $order->get_meta( '_shipbg_carrier_shipment_id' )
+			),
+		);
+		wc_get_template(
+			'admin/order-metabox.php',
+			$template_args,
+			'',
+			SHIPBG_PLUGIN_DIR . 'templates/'
+		);
+
+		/**
+		 * Fires after the ShipBG meta box content is rendered.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param \WC_Order $order The WooCommerce order.
+		 * @param string    $state Current shipment state (create, draft, label_generated, cancelled).
+		 */
+		do_action( 'shipbg_after_metabox_render', $order, $state );
+	}
+
+	/**
+	 * Enqueue scripts and styles on order edit pages only.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $hook Current admin page hook suffix.
+	 *
+	 * @return void
+	 */
+	public function enqueue_scripts( $hook ) {
+		$screen = \function_exists( 'get_current_screen' ) ? \call_user_func( 'get_current_screen' ) : null;
+
+		if ( ! $screen ) {
+			return;
+		}
+
+		$order_screens = array( 'shop_order', 'woocommerce_page_wc-orders' );
+
+		if ( ! in_array( $screen->id, $order_screens, true ) ) {
+			return;
+		}
+
+		// Only load on edit pages, not the list view.
+		if ( 'shop_order' === $screen->id && 'post.php' !== $hook ) {
+			return;
+		}
+
+		\call_user_func(
+			'wp_enqueue_style',
+			'shipbg-order-metabox',
+			SHIPBG_PLUGIN_URL . 'assets/css/admin/order-metabox.css',
+			array(),
+			SHIPBG_VERSION
+		);
+
+		\call_user_func(
+			'wp_enqueue_script',
+			'shipbg-rest-client',
+			SHIPBG_PLUGIN_URL . 'assets/js/utils/rest-client.js',
+			array( 'jquery' ),
+			SHIPBG_VERSION,
+			true
+		);
+		\call_user_func(
+			'wp_localize_script',
+			'shipbg-rest-client',
+			'shipbg_rest',
+			array(
+				'base_url'   => \call_user_func( 'esc_url_raw', \call_user_func( 'rest_url', 'shipbg/v1/' ) ),
+				'rest_nonce' => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+			)
+		);
+
+		\call_user_func(
+			'wp_enqueue_script',
+			'shipbg-order-metabox',
+			SHIPBG_PLUGIN_URL . 'assets/js/admin/order-metabox.js',
+			array( 'jquery', 'wc-admin-meta-boxes', 'shipbg-rest-client' ),
+			SHIPBG_VERSION,
+			true
+		);
+
+		$account_ids        = $this->get_carrier_account_info()['account_ids'] ?? array();
+		$econt_account_id   = $account_ids['econt'] ?? '';
+		$speedy_account_id  = $account_ids['speedy'] ?? '';
+		$postone_account_id = $account_ids['postone'] ?? '';
+		$all_defaults       = $this->get_all_carrier_defaults();
+
+		\call_user_func(
+			'wp_localize_script',
+			'shipbg-order-metabox',
+			'shipbgMetabox',
+			array(
+				'restUrl'          => \call_user_func( 'esc_url_raw', \call_user_func( 'rest_url', 'shipbg/v1/' ) ),
+				'nonce'            => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+				'carrierNonce'     => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+				'hsCodeNonce'      => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+				'i18n'             => $this->get_i18n_strings(),
+				'econtDefaults'    => $all_defaults['econt'] ?? array(),
+				'speedyDefaults'   => $all_defaults['speedy'] ?? array(),
+				'postoneDefaults'  => $all_defaults['postone'] ?? array(),
+				'econtAccountId'   => $econt_account_id,
+				'speedyAccountId'  => $speedy_account_id,
+				'postoneAccountId' => $postone_account_id,
+			)
+		);
+	}
+
+	/**
+	 * Get a WC_Order from either a post object or order object.
+	 *
+	 * Handles both legacy (WP_Post) and HPOS (WC_Order) screen contexts.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WP_Post|\WC_Order $post_or_order Post or order object.
+	 *
+	 * @return \WC_Order|null WooCommerce order, or null if not found.
+	 */
+	private function get_order( $post_or_order ) {
+		if ( $post_or_order instanceof \WC_Order ) {
+			return $post_or_order;
+		}
+
+		if ( is_object( $post_or_order ) && isset( $post_or_order->ID ) ) {
+			$order = wc_get_order( $post_or_order->ID );
+			return $order instanceof \WC_Order ? $order : null;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Get pre-filled shipment defaults from order data.
+	 *
+	 * Builds form default values from the order's shipping address,
+	 * product weights, and payment method. Results are filterable
+	 * via the `shipbg_metabox_shipment_defaults` hook.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order.
+	 *
+	 * @return array<string, mixed> Default values for the shipment form.
+	 */
+	private function get_shipment_defaults( \WC_Order $order ) {
+		$sender = $this->sender_settings->get_sender_address();
+
+		// Build recipient from order shipping address.
+		$recipient = array(
+			'name'         => trim( $order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name() ),
+			'phone'        => $order->get_billing_phone() ? $order->get_billing_phone() : $order->get_shipping_phone(),
+			'email'        => $order->get_billing_email(),
+			'company'      => $order->get_shipping_company(),
+			'city'         => $order->get_shipping_city(),
+			'postal_code'  => $order->get_shipping_postcode(),
+			'street'       => $order->get_shipping_address_1(),
+			'street_2'     => $order->get_shipping_address_2(),
+			'country_code' => $order->get_shipping_country(),
+		);
+
+		$default_weight = (float) get_option( 'shipbg_default_weight', '1' );
+		$default_length = (float) get_option( 'shipbg_default_length', '20' );
+		$default_width  = (float) get_option( 'shipbg_default_width', '15' );
+		$default_height = (float) get_option( 'shipbg_default_height', '10' );
+
+		$total_weight = 0.0;
+		$max_length   = 0.0;
+		$max_width    = 0.0;
+		$max_height   = 0.0;
+
+		foreach ( $order->get_items() as $item ) {
+			$product = $item->get_product();
+
+			if ( ! $product ) {
+				continue;
+			}
+
+			$quantity    = (int) $item->get_quantity();
+			$item_weight = (float) $product->get_weight();
+
+			$total_weight += ( $item_weight > 0 ? $item_weight : $default_weight ) * $quantity;
+
+			if ( method_exists( $product, 'get_length' ) ) {
+				$length = (float) $product->get_length();
+				$width  = (float) $product->get_width();
+				$height = (float) $product->get_height();
+
+				$max_length = max( $max_length, $length > 0 ? $length : $default_length );
+				$max_width  = max( $max_width, $width > 0 ? $width : $default_width );
+				$max_height = max( $max_height, $height > 0 ? $height : $default_height );
+			}
+		}
+
+		if ( $total_weight <= 0 ) {
+			$total_weight = $default_weight;
+		}
+
+		// Detect COD payment method.
+		$cod_amount = 0.0;
+
+		if ( 'cod' === $order->get_payment_method() ) {
+			$cod_amount = (float) $order->get_subtotal();
+		}
+
+		// Get carrier and service type from order meta.
+		$service_type      = $order->get_meta( '_shipbg_service_type' );
+		$service_code      = $order->get_meta( '_shipbg_service_code' );
+		$carrier           = $order->get_meta( '_shipbg_carrier' );
+		$pickup_point_id   = $order->get_meta( '_shipbg_pickup_point_id' );
+		$pickup_point_name = $order->get_meta( '_shipbg_pickup_point_name' );
+
+		// Fall back to shipping method meta if not in order meta.
+		if ( empty( $service_type ) || empty( $carrier ) || empty( $pickup_point_id ) ) {
+			foreach ( $order->get_shipping_methods() as $method ) {
+				if ( empty( $carrier ) ) {
+					$method_carrier = $method->get_meta( 'carrier' );
+
+					if ( ! empty( $method_carrier ) ) {
+						$carrier = (string) $method_carrier;
+					}
+				}
+
+				if ( empty( $service_type ) ) {
+					$method_service_type = $method->get_meta( 'service_type' );
+
+					if ( ! empty( $method_service_type ) ) {
+						$service_type = (string) $method_service_type;
+					}
+				}
+
+				if ( empty( $service_code ) ) {
+					$method_service_code = $method->get_meta( '_shipbg_service_code' );
+
+					if ( ! empty( $method_service_code ) ) {
+						$service_code = (string) $method_service_code;
+					}
+				}
+
+				if ( empty( $pickup_point_id ) ) {
+					$method_pp_id = $method->get_meta( '_shipbg_pickup_point_id' );
+
+					if ( ! empty( $method_pp_id ) ) {
+						$pickup_point_id   = (string) $method_pp_id;
+						$pickup_point_name = (string) $method->get_meta( '_shipbg_pickup_point_name' );
+					}
+				}
+			}
+		}
+
+		$saved = $order->get_meta( '_shipbg_metabox_settings' );
+		$saved = is_array( $saved ) ? $saved : array();
+
+		if ( empty( $carrier ) && ! empty( $saved['courier'] ) ) {
+			$carrier = sanitize_title( (string) $saved['courier'] );
+		}
+
+		if ( empty( $service_type ) && ! empty( $saved['service_type'] ) ) {
+			$service_type = sanitize_text_field( (string) $saved['service_type'] );
+		}
+
+		$defaults = array(
+			'carrier'           => ! empty( $carrier ) ? $carrier : '',
+			'service_type'      => ! empty( $service_type ) ? $service_type : 'door_to_door',
+			'service_code'      => ! empty( $service_code ) ? $service_code : '',
+			'sender'            => $sender,
+			'recipient'         => array_filter( $recipient ),
+			'weight'            => isset( $saved['weight'] ) && is_numeric( $saved['weight'] ) && (float) $saved['weight'] > 0
+				? round( (float) $saved['weight'], 2 )
+				: round( $total_weight, 2 ),
+			'length'            => isset( $saved['length'] ) && is_numeric( $saved['length'] ) && (float) $saved['length'] > 0
+				? round( (float) $saved['length'], 1 )
+				: round( max( $max_length, $default_length ), 1 ),
+			'width'             => isset( $saved['width'] ) && is_numeric( $saved['width'] ) && (float) $saved['width'] > 0
+				? round( (float) $saved['width'], 1 )
+				: round( max( $max_width, $default_width ), 1 ),
+			'height'            => isset( $saved['height'] ) && is_numeric( $saved['height'] ) && (float) $saved['height'] > 0
+				? round( (float) $saved['height'], 1 )
+				: round( max( $max_height, $default_height ), 1 ),
+			'count'             => isset( $saved['count'] ) && is_numeric( $saved['count'] ) && (int) $saved['count'] > 0
+				? (int) $saved['count']
+				: 1,
+			'cod_amount'        => isset( $saved['cod_amount'] ) && is_numeric( $saved['cod_amount'] )
+				? (float) $saved['cod_amount']
+				: $cod_amount,
+			'cod_currency'      => $order->get_currency(),
+			'declared_value'    => isset( $saved['declared_value'] ) && is_numeric( $saved['declared_value'] ) && (float) $saved['declared_value'] > 0
+				? (float) $saved['declared_value']
+				: (float) $order->get_total(),
+			'fragile'           => ! empty( $saved['fragile'] ),
+			'note'              => isset( $saved['note'] ) ? (string) $saved['note'] : '',
+			'regulated_goods'   => ! empty( $saved['regulated_goods'] ),
+			'notify_receiver'   => ! empty( $saved['notify_receiver'] ),
+			'pickup_point_id'   => ! empty( $pickup_point_id ) ? $pickup_point_id : '',
+			'pickup_point_name' => ! empty( $pickup_point_name ) ? $pickup_point_name : '',
+		);
+
+		$all_defaults     = $this->get_all_carrier_defaults();
+		$speedy_defaults  = isset( $all_defaults['speedy'] ) && is_array( $all_defaults['speedy'] ) ? $all_defaults['speedy'] : array();
+		$econt_defaults   = isset( $all_defaults['econt'] ) && is_array( $all_defaults['econt'] ) ? $all_defaults['econt'] : array();
+		$postone_defaults = isset( $all_defaults['postone'] ) && is_array( $all_defaults['postone'] ) ? $all_defaults['postone'] : array();
+
+		$speedy_saved_keys = array( 'payer', 'cod_payer', 'declared_value_payer', 'cod_processing_type', 'obp_option', 'package_type', 'saturday_delivery', 'send_from', 'sender_office_id' );
+		foreach ( $speedy_saved_keys as $sk ) {
+			if ( isset( $saved[ $sk ] ) && ( '' !== $saved[ $sk ] || empty( $speedy_defaults[ $sk ] ) ) ) {
+				$speedy_defaults[ $sk ] = $saved[ $sk ];
+			}
+		}
+
+		$econt_saved_keys = array( 'payment_side', 'payment_method', 'sms_notification', 'pay_after', 'send_from', 'sender_office_code', 'cod_agreement_num', 'include_shipping_in_cod', 'delivery_to_floor', 'holiday_delivery_day' );
+		foreach ( $econt_saved_keys as $ek ) {
+			if ( isset( $saved[ $ek ] ) && ( '' !== $saved[ $ek ] || empty( $econt_defaults[ $ek ] ) || 'cod_agreement_num' === $ek ) ) {
+				$econt_defaults[ $ek ] = $saved[ $ek ];
+			}
+		}
+
+		$postone_saved_keys = array( 'receiver_vat_number', 'hs_code', 'origin_country', 'unit_value', 'currency', 'quantity', 'goods_type', 'terms_of_delivery', 'regulated_goods', 'notify_receiver', 'local_vat_number', 'external_shipping_cost' );
+		foreach ( $postone_saved_keys as $pk ) {
+			if ( isset( $saved[ $pk ] ) && ( '' !== $saved[ $pk ] || empty( $postone_defaults[ $pk ] ) ) ) {
+				$postone_defaults[ $pk ] = $saved[ $pk ];
+			}
+		}
+
+		$defaults['speedy_defaults']  = $speedy_defaults;
+		$defaults['econt_defaults']   = $econt_defaults;
+		$defaults['postone_defaults'] = $postone_defaults;
+
+		if ( ! isset( $saved['fragile'] ) && ! empty( $speedy_defaults['fragile_enabled'] ) ) {
+			$defaults['fragile'] = true;
+		}
+
+		/**
+		 * Filters the pre-filled shipment defaults in the order meta box.
+		 *
+		 * Allows modification of form default values before rendering.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param array<string, mixed> $defaults Default form values.
+		 * @param \WC_Order            $order    The WooCommerce order.
+		 *
+		 * @return array<string, mixed> Modified defaults.
+		 */
+		return apply_filters( 'shipbg_metabox_shipment_defaults', $defaults, $order );
+	}
+
+	/**
+	 * Build the external admin/tracking URL for a carrier shipment.
+	 *
+	 * Each carrier has its own portal URL pattern. New carriers can be
+	 * registered via the {@see 'shipbg_carrier_admin_urls'} filter.
+	 *
+	 * @since 1.7.0
+	 *
+	 * @param string $carrier             Carrier slug (e.g. 'speedy').
+	 * @param string $carrier_shipment_id Carrier-side shipment identifier (e.g. Speedy BOL).
+	 *
+	 * @return string Fully-qualified URL, or empty string when unavailable.
+	 */
+	private function get_carrier_admin_url( string $carrier, string $carrier_shipment_id ): string {
+		if ( '' === $carrier || '' === $carrier_shipment_id ) {
+			return '';
+		}
+
+		/**
+		 * Carrier admin URL patterns.
+		 *
+		 * Each key is a carrier slug, each value is a URL template where
+		 * `{id}` is replaced by the carrier-side shipment identifier.
+		 *
+		 * Example — adding Econt:
+		 *
+		 *     add_filter( 'shipbg_carrier_admin_urls', function ( array $urls ): array {
+		 *         $urls['econt'] = 'https://ee.econt.com/shipments/{id}';
+		 *         return $urls;
+		 *     } );
+		 *
+		 * @since 1.7.0
+		 *
+		 * @param array<string, string> $urls Carrier slug => URL template map.
+		 */
+		$urls = apply_filters(
+			'shipbg_carrier_admin_urls',
+			array(
+				'speedy' => 'https://myspeedy.speedy.bg/consignments/view?bol={id}',
+			)
+		);
+
+		if ( ! isset( $urls[ $carrier ] ) || '' === $urls[ $carrier ] ) {
+			return '';
+		}
+
+		return str_replace( '{id}', rawurlencode( $carrier_shipment_id ), $urls[ $carrier ] );
+	}
+
+	/**
+	 * Get available carriers for the dropdown.
+	 *
+	 * Returns all supported carriers with display names.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return array<string, string> Carrier slug to display name map.
+	 */
+	private function get_carriers() {
+		return CarrierService::get_supported_carriers();
+	}
+
+	/**
+	 * Get carrier account statuses.
+	 *
+	 * @return array{configured: list<string>, sandbox: list<string>, account_ids: array<string, string>}
+	 */
+	private function get_carrier_account_info(): array {
+		$empty = array(
+			'configured'  => array(),
+			'sandbox'     => array(),
+			'account_ids' => array(),
+		);
+
+		$token   = ( new \ShipBG\WooCommerce\Services\AuthService() )->get_token();
+		$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
+		if ( empty( $token ) || empty( $api_url ) ) {
+			return $empty;
+		}
+
+		try {
+			$client  = new \ShipBG\WooCommerce\API\Client( $api_url, $token );
+			$service = new CarrierService( $client );
+			$active  = $service->get_active_carriers();
+		} catch ( \Throwable $e ) {
+			return $empty;
+		}
+
+		$configured  = array();
+		$sandbox     = array();
+		$account_ids = array();
+		foreach ( $active as $account ) {
+			$slug = $account['carrier'] ?? '';
+			if ( '' === $slug ) {
+				continue;
+			}
+			$configured[] = $slug;
+			if ( ! empty( $account['is_test'] ) ) {
+				$sandbox[] = $slug;
+			}
+			if ( ! isset( $account_ids[ $slug ] ) && ! empty( $account['id'] ) ) {
+				$account_ids[ $slug ] = (string) $account['id'];
+			}
+		}
+
+		return array(
+			'configured'  => array_values( array_unique( $configured ) ),
+			'sandbox'     => array_values( array_unique( $sandbox ) ),
+			'account_ids' => $account_ids,
+		);
+	}
+
+	/**
+	 * Get all active carrier defaults from the ShipBG API.
+	 *
+	 * Uses the unified GET /carrier-accounts/defaults endpoint.
+	 *
+	 * @since 1.7.0
+	 *
+	 * @return array<string, array<string, mixed>> Map of carrier slug to defaults.
+	 */
+	private function get_all_carrier_defaults(): array {
+		static $cached = null;
+
+		if ( null !== $cached ) {
+			return $cached;
+		}
+
+		try {
+			$live   = $this->carrier_service->get_defaults( 'live' );
+			$test   = $this->carrier_service->get_defaults( 'test' );
+			$cached = array_merge( $live, $test );
+
+			return $cached;
+		} catch ( \Throwable $e ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( sprintf( 'ShipBG: Failed to load carrier defaults: %s', $e->getMessage() ) );
+		}
+
+		$cached = array();
+
+		return $cached;
+	}
+
+	/**
+	 * Get Speedy carrier defaults from the API account settings.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return array<string, string> Speedy defaults, or empty array if not configured.
+	 */
+	private function get_speedy_carrier_defaults(): array {
+		$defaults = $this->get_all_carrier_defaults();
+
+		return isset( $defaults['speedy'] ) && is_array( $defaults['speedy'] ) ? $defaults['speedy'] : array();
+	}
+
+	/**
+	 * Get Econt carrier defaults from the API account settings.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return array<string, string> Econt defaults, or empty array if not configured.
+	 */
+	private function get_econt_carrier_defaults(): array {
+		$defaults = $this->get_all_carrier_defaults();
+
+		return isset( $defaults['econt'] ) && is_array( $defaults['econt'] ) ? $defaults['econt'] : array();
+	}
+
+	/**
+	 * Get the effective shipment status from order meta.
+	 *
+	 * Checks both the explicit shipment status and the tracking
+	 * status, preferring whichever is set. Falls back to an empty
+	 * string if neither is available.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order.
+	 *
+	 * @return string Shipment status string, or empty string.
+	 */
+	private function get_shipment_status( \WC_Order $order ): string {
+		$status = $order->get_meta( '_shipbg_status' );
+
+		if ( ! empty( $status ) && is_string( $status ) ) {
+			return $status;
+		}
+
+		$tracking_status = $order->get_meta( TrackingService::META_TRACKING_STATUS );
+
+		if ( ! empty( $tracking_status ) && is_string( $tracking_status ) ) {
+			return $tracking_status;
+		}
+
+		$tracking_code = $order->get_meta( '_shipbg_tracking_code' );
+		if ( ! empty( $tracking_code ) ) {
+			return 'label_generated';
+		}
+
+		$shipment_id = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
+		if ( ! empty( $shipment_id ) ) {
+			return 'draft';
+		}
+
+		return '';
+	}
+
+	/**
+	 * Get cached tracking events from order meta.
+	 *
+	 * Returns stored tracking events without making API calls.
+	 * Events are stored by TrackingService::update_order_from_tracking().
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param \WC_Order $order WooCommerce order.
+	 *
+	 * @return array<int, array<string, mixed>> Stored tracking events.
+	 */
+	private function get_tracking_events( \WC_Order $order ): array {
+		$events = $order->get_meta( TrackingService::META_TRACKING_EVENTS );
+
+		return is_array( $events ) ? $events : array();
+	}
+
+	/**
+	 * Get internationalised strings for JavaScript.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @return array<string, string> Translation strings.
+	 */
+	private function get_i18n_strings(): array {
+		return array(
+			'creating'                => __( 'Creating shipment...', 'shipbg-for-woocommerce' ),
+			'created'                 => __( 'Shipment created successfully!', 'shipbg-for-woocommerce' ),
+			'error'                   => __( 'Error creating shipment.', 'shipbg-for-woocommerce' ),
+			'confirm'                 => __( 'Create shipment for this order?', 'shipbg-for-woocommerce' ),
+			'generating'              => __( 'Generating label...', 'shipbg-for-woocommerce' ),
+			'generated'               => __( 'Label generated successfully!', 'shipbg-for-woocommerce' ),
+			'required'                => __( 'Please fill in all required fields.', 'shipbg-for-woocommerce' ),
+			'refreshing'              => __( 'Refreshing tracking...', 'shipbg-for-woocommerce' ),
+			'refreshed'               => __( 'Tracking updated.', 'shipbg-for-woocommerce' ),
+			'cancelling'              => __( 'Cancelling shipment...', 'shipbg-for-woocommerce' ),
+			'cancelled'               => __( 'Shipment cancelled.', 'shipbg-for-woocommerce' ),
+			'confirmCancel'           => __( 'Are you sure you want to cancel this shipment? This action cannot be undone.', 'shipbg-for-woocommerce' ),
+			'creatingReturn'          => __( 'Creating return...', 'shipbg-for-woocommerce' ),
+			'returnCreated'           => __( 'Return shipment created successfully!', 'shipbg-for-woocommerce' ),
+			'returnReasonReq'         => __( 'Please provide a return reason.', 'shipbg-for-woocommerce' ),
+			'copied'                  => __( 'Copied!', 'shipbg-for-woocommerce' ),
+			'labelError'              => __( 'Error generating label.', 'shipbg-for-woocommerce' ),
+			'cancelError'             => __( 'Error cancelling shipment.', 'shipbg-for-woocommerce' ),
+			'returnError'             => __( 'Error creating return.', 'shipbg-for-woocommerce' ),
+			'trackingError'           => __( 'Error refreshing tracking.', 'shipbg-for-woocommerce' ),
+			'speedyOfficePlaceholder' => __( '— Use default sender office —', 'shipbg-for-woocommerce' ),
+			'hsCodePlaceholder'       => __( '— Search HS tariff code… —', 'shipbg-for-woocommerce' ),
+			'showAllEvents'           => __( 'Show all events', 'shipbg-for-woocommerce' ),
+			'hideEvents'              => __( 'Hide events', 'shipbg-for-woocommerce' ),
+			'codPriceChange'          => __( 'COD order — the courier will collect the updated amount.', 'shipbg-for-woocommerce' ),
+			'unpaidPriceChange'       => __( 'The order total will be updated.', 'shipbg-for-woocommerce' ),
+			/* translators: %s: shipping price delta value with currency. */
+			'refundTo'                => __( 'Refund %s to customer', 'shipbg-for-woocommerce' ),
+			/* translators: %s: shipping price delta value with currency. */
+			'issueCredit'             => __( 'Issue %s store credit', 'shipbg-for-woocommerce' ),
+			'applying'                => __( 'Applying...', 'shipbg-for-woocommerce' ),
+			'settingsChanged'         => __( 'Settings changed — recalculate before creating a shipment.', 'shipbg-for-woocommerce' ),
+			/* translators: %d: number of seconds to wait before retrying. */
+			'rateLimited'             => __( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
+			'rateLimitExpired'        => __( 'You can retry now.', 'shipbg-for-woocommerce' ),
+		);
+	}
+
+	/**
+	 * Get upgrade notice data for the metabox, if applicable.
+	 *
+	 * Uses a 15-minute transient to avoid hitting the /account API on every
+	 * order page load. Returns null if the merchant is on a paid plan or
+	 * hasn't reached the warning threshold yet.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @return array{level: string, text: string, manage_url: string}|null Notice data or null.
+	 */
+	private function get_upgrade_notice() {
+		$auth_service = new AuthService();
+		$api_url      = \ShipBG\WooCommerce\Core\Plugin::get_api_url();
+		$token        = $auth_service->get_token();
+
+		if ( ! $api_url || ! $token ) {
+			return null;
+		}
+
+		try {
+			$client       = new Client( $api_url, $token );
+			$account_data = $client->get( '/account' );
+		} catch ( \Exception $e ) {
+			return null;
+		}
+
+		if ( ! is_array( $account_data ) ) {
+			return null;
+		}
+
+		$domain_block       = isset( $account_data['domain'] ) && is_array( $account_data['domain'] ) ? $account_data['domain'] : array();
+		$subscription_block = isset( $account_data['subscription'] ) && is_array( $account_data['subscription'] ) ? $account_data['subscription'] : array();
+		$usage_block        = isset( $account_data['usage'] ) && is_array( $account_data['usage'] ) ? $account_data['usage'] : array();
+
+		$cached = array(
+			'plan'              => isset( $domain_block['tier'] ) ? strtolower( (string) $domain_block['tier'] ) : '',
+			'monthly_shipments' => isset( $usage_block['monthly_shipments'] ) ? (int) $usage_block['monthly_shipments'] : 0,
+			'shipment_limit'    => isset( $usage_block['shipment_limit'] ) ? (int) $usage_block['shipment_limit'] : 0,
+			'manage_url'        => isset( $subscription_block['manage_url'] ) ? (string) $subscription_block['manage_url'] : '',
+		);
+
+		$plan              = $cached['plan'] ?? '';
+		$monthly_shipments = $cached['monthly_shipments'] ?? 0;
+		$shipment_limit    = $cached['shipment_limit'] ?? 0;
+
+		if ( 'free' !== $plan || $shipment_limit <= 0 ) {
+			return null;
+		}
+
+		if ( $monthly_shipments >= $shipment_limit ) {
+			return array(
+				'level'      => 'info',
+				'text'       => sprintf(
+					/* translators: %d: monthly shipment limit number */
+					__( "You\u{2019}ve used all %d shipments included in your plan this month. Consider upgrading for unlimited shipments and all carriers.", 'shipbg-for-woocommerce' ),
+					$shipment_limit
+				),
+				'manage_url' => $cached['manage_url'] ?? '',
+			);
+		}
+
+		if ( $monthly_shipments >= ( $shipment_limit * 0.8 ) ) {
+			$remaining = $shipment_limit - $monthly_shipments;
+
+			return array(
+				'level'      => 'info',
+				'text'       => sprintf(
+					/* translators: %1$d: remaining shipments, %2$d: total limit */
+					__( '%1$d of %2$d shipments remaining this month on your current plan. Growth plan includes unlimited shipments.', 'shipbg-for-woocommerce' ),
+					$remaining,
+					$shipment_limit
+				),
+				'manage_url' => $cached['manage_url'] ?? '',
+			);
+		}
+
+		return null;
+	}
+}
