@@ -760,7 +760,7 @@ class ClassicCheckoutHandler {
 		$plugin_dir = plugin_dir_path( SHIPBG_PLUGIN_FILE );
 		$icons      = array();
 
-		$carriers = array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone' );
+		$carriers = \ShipBG\WooCommerce\Services\CarrierService::filter_available_carriers( array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone' ) );
 		foreach ( $carriers as $slug ) {
 			$path = 'assets/images/carriers/' . $slug . '.png';
 			if ( file_exists( $plugin_dir . $path ) ) {

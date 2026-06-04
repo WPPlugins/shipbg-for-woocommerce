@@ -54,11 +54,28 @@ class CarrierService {
 	);
 
 	/**
+	 * Carrier integrations that are visible but not yet available to merchants.
+	 *
+	 * @var array<string, string>
+	 */
+	const UNAVAILABLE_CARRIERS = array(
+		'bgpost' => 'coming_soon',
+		'a1post' => 'coming_soon',
+	);
+
+	/**
 	 * API client instance.
 	 *
 	 * @var Client
 	 */
 	private $client;
+
+	/**
+	 * Carrier manifest cache for the current request.
+	 *
+	 * @var array<string, array<string, mixed>>|null
+	 */
+	private $carrier_manifest = null;
 
 	/**
 	 * Constructor.
@@ -118,11 +135,17 @@ class CarrierService {
 	 * @return array<string, array<string, mixed>> Map of carrier slug to manifest entry.
 	 */
 	public function get_carrier_manifest(): array {
+		if ( null !== $this->carrier_manifest ) {
+			return $this->carrier_manifest;
+		}
+
 		try {
 			$response = $this->client->get( '/carriers' );
 			$data     = $response['data'] ?? $response;
 			if ( ! is_array( $data ) ) {
-				return array();
+				$this->carrier_manifest = array();
+
+				return $this->carrier_manifest;
 			}
 
 			$by_slug = array();
@@ -132,9 +155,13 @@ class CarrierService {
 				}
 			}
 
-			return $by_slug;
-		} catch ( ApiException $e ) {
-			return array();
+			$this->carrier_manifest = $by_slug;
+
+			return $this->carrier_manifest;
+		} catch ( ApiException ) {
+			$this->carrier_manifest = array();
+
+			return $this->carrier_manifest;
 		}
 	}
 
@@ -150,6 +177,10 @@ class CarrierService {
 	 * @param string $slug Carrier slug (case-insensitive).
 	 */
 	public function carrier_supports_sandbox( string $slug ): bool {
+		if ( self::is_carrier_unavailable( $slug ) ) {
+			return false;
+		}
+
 		$manifest = $this->get_carrier_manifest();
 		$entry    = $manifest[ strtolower( $slug ) ] ?? null;
 
@@ -183,6 +214,16 @@ class CarrierService {
 					/* translators: %s: carrier slug */
 					esc_html__( 'Unsupported carrier: %s', 'shipbg-for-woocommerce' ),
 					esc_html( $carrier )
+				)
+			);
+		}
+
+		if ( self::is_carrier_unavailable( $carrier ) ) {
+			throw new \InvalidArgumentException(
+				sprintf(
+					/* translators: %s: carrier name */
+					esc_html__( '%s is coming soon and cannot be configured yet.', 'shipbg-for-woocommerce' ),
+					esc_html( self::CARRIERS[ $carrier ] )
 				)
 			);
 		}
@@ -417,7 +458,9 @@ class CarrierService {
 			array_filter(
 				$accounts,
 				static function ( array $account ): bool {
-					return ! empty( $account['is_active'] ) && ! empty( $account['has_credentials'] );
+					$carrier = isset( $account['carrier'] ) ? (string) $account['carrier'] : '';
+
+					return ! self::is_carrier_unavailable( $carrier ) && ! empty( $account['is_active'] ) && ! empty( $account['has_credentials'] );
 				}
 			)
 		);
@@ -564,13 +607,15 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'sender_account' => array(
-					'label'               => __( 'Sender Account', 'shipbg-for-woocommerce' ),
-					'type'                => 'select',
-					'secret'              => false,
-					'dynamic_source'      => 'contracts',
-					'dynamic_empty_label' => __( 'Send as private person', 'shipbg-for-woocommerce' ),
-					'description'         => __( 'Save credentials first to load your Speedy contracts. Leave on "Send as private person" if you do not have a business contract with Speedy.', 'shipbg-for-woocommerce' ),
-					'settings_field'      => true,
+					'label'          => __( 'Sender Account', 'shipbg-for-woocommerce' ),
+					'type'           => 'select',
+					'secret'         => false,
+					'dynamic_source' => 'contracts',
+					'options'        => array(
+						'private_person' => __( 'Send as private person', 'shipbg-for-woocommerce' ),
+					),
+					'description'    => __( 'Pick a Speedy contract or send as a private person. Available after saving credentials.', 'shipbg-for-woocommerce' ),
+					'settings_field' => true,
 				),
 			),
 			'boxnow'  => array(
@@ -598,7 +643,7 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'delivery_price'          => array(
-					'label'  => __( 'Delivery Price (EUR)', 'shipbg-for-woocommerce' ),
+					'label'  => __( 'Delivery Price', 'shipbg-for-woocommerce' ),
 					'type'   => 'number',
 					'secret' => false,
 				),
@@ -624,14 +669,12 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'pickup_point_id' => array(
-					'label'                => __( 'Pickup Point ID (Warehouse)', 'shipbg-for-woocommerce' ),
-					'type'                 => 'number',
-					'secret'               => false,
-					'required'             => true,
-					'min'                  => '1',
-					'step'                 => '1',
-					'preserve_saved_value' => true,
-					'description'          => __( 'Your Sameday merchant warehouse pickup point ID. This is the sender warehouse ID, not a customer locker.', 'shipbg-for-woocommerce' ),
+					'label'          => __( 'Pickup Point (Warehouse)', 'shipbg-for-woocommerce' ),
+					'type'           => 'select',
+					'secret'         => false,
+					'dynamic_source' => 'pickup_points',
+					'settings_field' => true,
+					'description'    => __( 'Loaded live from Sameday. Save credentials first to populate.', 'shipbg-for-woocommerce' ),
 				),
 			),
 			'bgpost'  => array(
@@ -712,6 +755,70 @@ class CarrierService {
 	 */
 	public static function get_supported_carriers(): array {
 		return self::CARRIERS;
+	}
+
+	/**
+	 * Check whether a carrier is visible but temporarily unavailable.
+	 *
+	 * @param string $carrier Carrier slug.
+	 * @return bool True when the carrier should render as coming soon.
+	 */
+	public static function is_carrier_unavailable( string $carrier ): bool {
+		return isset( self::UNAVAILABLE_CARRIERS[ strtolower( $carrier ) ] );
+	}
+
+	/**
+	 * Get the unavailable carrier slugs.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function get_unavailable_carriers(): array {
+		return array_keys( self::UNAVAILABLE_CARRIERS );
+	}
+
+	/**
+	 * Get the merchant-facing unavailable label.
+	 *
+	 * @param string $carrier Carrier slug.
+	 * @return string Coming-soon label or an empty string.
+	 */
+	public static function get_unavailable_label( string $carrier ): string {
+		if ( ! self::is_carrier_unavailable( $carrier ) ) {
+			return '';
+		}
+
+		return __( 'Coming soon', 'shipbg-for-woocommerce' );
+	}
+
+	/**
+	 * Get the unavailable carrier error message.
+	 *
+	 * @param string $carrier Carrier slug.
+	 * @return string Merchant-facing message.
+	 */
+	public static function get_unavailable_message( string $carrier ): string {
+		$name = self::CARRIERS[ strtolower( $carrier ) ] ?? $carrier;
+
+		return sprintf(
+			/* translators: %s: carrier name */
+			__( '%s is coming soon and cannot be configured yet.', 'shipbg-for-woocommerce' ),
+			$name
+		);
+	}
+
+	/**
+	 * Remove temporarily unavailable carrier slugs from an input list.
+	 *
+	 * @param array<int, string> $carriers Carrier slugs.
+	 * @return array<int, string>
+	 */
+	public static function filter_available_carriers( array $carriers ): array {
+		return array_values(
+			array_filter(
+				$carriers,
+				static fn( $carrier ): bool => ! self::is_carrier_unavailable( (string) $carrier )
+			)
+		);
 	}
 
 	/**

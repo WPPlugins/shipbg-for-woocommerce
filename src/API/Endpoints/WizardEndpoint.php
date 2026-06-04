@@ -197,7 +197,7 @@ class WizardEndpoint extends RestController {
 			$selected = array();
 		}
 
-		$selected = array_map( 'sanitize_text_field', $selected );
+		$selected = CarrierService::filter_available_carriers( array_map( 'sanitize_text_field', $selected ) );
 		update_option( 'shipbg_wizard_selected_carriers', $selected );
 
 		return $this->success_response();
@@ -397,7 +397,7 @@ class WizardEndpoint extends RestController {
 				$active[] = (string) $account['carrier'];
 			}
 		}
-		$active = array_values( array_unique( $active ) );
+		$active = CarrierService::filter_available_carriers( array_values( array_unique( $active ) ) );
 
 		if ( empty( $active ) ) {
 			return $this->error_response(
@@ -560,6 +560,10 @@ class WizardEndpoint extends RestController {
 
 		$options = array();
 		foreach ( $by_carrier as $slug => $account ) {
+			if ( CarrierService::is_carrier_unavailable( (string) $slug ) ) {
+				continue;
+			}
+
 			$account_id = isset( $account['id'] ) && is_string( $account['id'] ) ? $account['id'] : '';
 			if ( '' === $account_id ) {
 				continue;
@@ -622,7 +626,7 @@ class WizardEndpoint extends RestController {
 	 * @return array<int, array{id: string, name: string, recipient: array<string, mixed>, carriers: array<int, string>}>
 	 */
 	private function build_rate_test_scenarios( array $active_carriers ): array {
-		return array(
+		$scenarios = array(
 			array(
 				'id'        => 'bg',
 				'name'      => __( 'Bulgaria — Varna (domestic)', 'shipbg-for-woocommerce' ),
@@ -704,6 +708,18 @@ class WizardEndpoint extends RestController {
 				'carriers'  => array( 'a1post', 'postone' ),
 			),
 		);
+
+		foreach ( $scenarios as $index => $scenario ) {
+			$scenario['carriers'] = CarrierService::filter_available_carriers( $scenario['carriers'] );
+			if ( empty( $scenario['carriers'] ) ) {
+				unset( $scenarios[ $index ] );
+				continue;
+			}
+
+			$scenarios[ $index ] = $scenario;
+		}
+
+		return array_values( $scenarios );
 	}
 
 	/**

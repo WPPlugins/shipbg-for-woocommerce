@@ -218,8 +218,6 @@ class Settings extends \WC_Settings_Page {
 			'econt'   => __( 'Econt', 'shipbg-for-woocommerce' ),
 			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
 			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
-			'bgpost'  => __( 'Bulgarian Posts', 'shipbg-for-woocommerce' ),
-			'a1post'  => __( 'A1 Post', 'shipbg-for-woocommerce' ),
 			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
 		);
 
@@ -612,238 +610,30 @@ class Settings extends \WC_Settings_Page {
 	}
 
 	/**
+	 * Prepare connection-panel variables.
+	 *
+	 * Kept for backwards compatibility. Real work lives in ConnectionPanelData
+	 * so the wizard page can call it without dragging in \WC_Settings_Page.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function prepare_connection_data(): array {
+		return \ShipBG\WooCommerce\Services\ConnectionPanelData::prepare();
+	}
+
+	/**
 	 * Render the connection status panel with Connect / Disconnect controls.
 	 *
 	 * @param  array<string, mixed> $value  Field value from settings array.
 	 */
 	public function render_connection_field( $value ): void {
-		$is_connected = $this->auth_service->is_connected();
-		$account_info = $this->auth_service->get_account_info();
-		$status_class = $is_connected ? 'shipbg-status--connected' : 'shipbg-status--disconnected';
-		$status_label = $is_connected
-			? __( 'Connected', 'shipbg-for-woocommerce' )
-			: __( 'Not connected', 'shipbg-for-woocommerce' );
-		$account_data = null;
-
-		if ( $is_connected ) {
-			$api_url = \ShipBG\WooCommerce\Core\Plugin::get_api_url();
-			$token   = $this->auth_service->get_token();
-
-			if ( $api_url && $token ) {
-				$client = new \ShipBG\WooCommerce\API\Client( $api_url, $token );
-
-				try {
-					$response     = $client->get( '/account' );
-					$account_data = is_array( $response ) ? $response : null;
-				} catch ( \Exception $e ) {
-					$account_data = null;
-				}
-			}
-		}
-
-		$account_email        = isset( $account_info['email'] ) ? (string) $account_info['email'] : '';
-		$domain_value         = isset( $account_info['domain'] ) ? (string) $account_info['domain'] : '';
-		$plan_slug            = '';
-		$plan_label           = '—';
-		$usage_text           = '—';
-		$usage_percent        = 0;
-		$usage_class          = '';
-		$show_usage           = false;
-		$manage_url           = '';
-		$show_upgrade_notice  = false;
-		$upgrade_notice_level = '';
-		$upgrade_notice_text  = '';
-
-		if ( is_array( $account_data ) ) {
-			$user_block         = isset( $account_data['user'] ) && is_array( $account_data['user'] ) ? $account_data['user'] : array();
-			$domain_block       = isset( $account_data['domain'] ) && is_array( $account_data['domain'] ) ? $account_data['domain'] : array();
-			$subscription_block = isset( $account_data['subscription'] ) && is_array( $account_data['subscription'] ) ? $account_data['subscription'] : array();
-			$usage_block        = isset( $account_data['usage'] ) && is_array( $account_data['usage'] ) ? $account_data['usage'] : array();
-
-			$account_email      = isset( $user_block['email'] ) ? (string) $user_block['email'] : $account_email;
-			$domain_value       = isset( $domain_block['name'] ) ? (string) $domain_block['name'] : $domain_value;
-			$plan_slug          = isset( $domain_block['tier'] ) ? strtolower( (string) $domain_block['tier'] ) : '';
-			$monthly_shipments  = isset( $usage_block['monthly_shipments'] ) ? (int) $usage_block['monthly_shipments'] : 0;
-			$shipment_limit_raw = isset( $usage_block['shipment_limit'] ) ? (int) $usage_block['shipment_limit'] : 0;
-			$manage_url         = isset( $subscription_block['manage_url'] ) ? (string) $subscription_block['manage_url'] : '';
-
-			if ( '' !== $plan_slug ) {
-				$plan_label = ucfirst( $plan_slug );
-			}
-
-			if ( 'free' === $plan_slug && $shipment_limit_raw > 0 ) {
-				$show_usage    = true;
-				$ratio         = ( $monthly_shipments / $shipment_limit_raw ) * 100;
-				$usage_percent = (int) min( 100, max( 0, round( $ratio ) ) );
-				$usage_text    = sprintf(
-					/* translators: %1$d: used shipments, %2$d: monthly limit */
-					__( '%1$d / %2$d', 'shipbg-for-woocommerce' ),
-					$monthly_shipments,
-					$shipment_limit_raw
-				);
-
-				if ( $monthly_shipments >= $shipment_limit_raw ) {
-					$usage_class = ' shipbg-usage__fill--critical';
-				} elseif ( $monthly_shipments >= ( $shipment_limit_raw * 0.8 ) ) {
-					$usage_class = ' shipbg-usage__fill--warning';
-				}
-			}
-
-			if ( 'free' === $plan_slug && $shipment_limit_raw > 0 ) {
-				if ( $monthly_shipments >= $shipment_limit_raw ) {
-					$show_upgrade_notice  = true;
-					$upgrade_notice_level = 'critical';
-					$upgrade_notice_text  = sprintf(
-						/* translators: %d: monthly shipment limit number */
-						__( "You\u{2019}ve used all %d shipments included in your plan this month. Consider upgrading for unlimited shipments and all carriers.", 'shipbg-for-woocommerce' ),
-						$shipment_limit_raw
-					);
-				} elseif ( $monthly_shipments >= ( $shipment_limit_raw * 0.8 ) ) {
-					$show_upgrade_notice  = true;
-					$upgrade_notice_level = 'warning';
-					$remaining            = $shipment_limit_raw - $monthly_shipments;
-					$upgrade_notice_text  = sprintf(
-						/* translators: %1$d: remaining shipments, %2$d: total limit */
-						__( '%1$d of %2$d shipments remaining this month on your current plan. Growth plan includes unlimited shipments.', 'shipbg-for-woocommerce' ),
-						$remaining,
-						$shipment_limit_raw
-					);
-				}
-			}
-
-			if ( 'pro' === $plan_slug ) {
-				$usage_text = sprintf(
-					/* translators: %1$d: shipment count, %2$s: 'this month' label, %3$s: plan name */
-					__( '%1$d %2$s (%3$s)', 'shipbg-for-woocommerce' ),
-					$monthly_shipments,
-					__( 'this month', 'shipbg-for-woocommerce' ),
-					__( 'Unlimited', 'shipbg-for-woocommerce' )
-				);
-			}
-		}
-		?>
-		<div id="shipbg-connection" class="shipbg-connection-panel <?php echo esc_attr( $status_class ); ?>">
-			<h3 class="shipbg-connection-panel__title">
-				<?php esc_html_e( 'Connection Status', 'shipbg-for-woocommerce' ); ?>
-			</h3>
-
-			<div class="shipbg-connection-panel__status">
-				<span class="shipbg-status-indicator"></span>
-				<strong id="shipbg-status-text"><?php echo esc_html( $status_label ); ?></strong>
-			</div>
-
-			<?php if ( $is_connected ) { ?>
-				<div class="shipbg-account-details">
-					<div class="shipbg-account-row">
-						<span class="shipbg-account-label"><?php esc_html_e( 'Account', 'shipbg-for-woocommerce' ); ?></span>
-						<span class="shipbg-account-value"><?php echo '' !== $account_email ? esc_html( $account_email ) : '&mdash;'; ?></span>
-					</div>
-					<div class="shipbg-account-row">
-						<span class="shipbg-account-label"><?php esc_html_e( 'Domain', 'shipbg-for-woocommerce' ); ?></span>
-						<span class="shipbg-account-value">
-						<?php
-						if ( '' !== $domain_value ) {
-							?>
-							<code><?php echo esc_html( $domain_value ); ?></code>
-							<?php
-						} else {
-							?>
-							&mdash;<?php } ?></span>
-					</div>
-					<div class="shipbg-account-row">
-						<span class="shipbg-account-label"><?php esc_html_e( 'Plan', 'shipbg-for-woocommerce' ); ?></span>
-						<span class="shipbg-account-value">
-							<?php if ( '' !== $plan_slug ) { ?>
-								<span class="shipbg-plan-badge shipbg-plan-badge--<?php echo esc_attr( $plan_slug ); ?>"><?php echo esc_html( $plan_label ); ?></span>
-							<?php } else { ?>
-								&mdash;
-							<?php } ?>
-						</span>
-					</div>
-					<div class="shipbg-account-row">
-						<span class="shipbg-account-label"><?php esc_html_e( 'Shipments', 'shipbg-for-woocommerce' ); ?></span>
-						<span class="shipbg-account-value">
-							<div class="shipbg-usage">
-								<?php if ( $show_usage ) { ?>
-									<div class="shipbg-usage__bar">
-										<div class="shipbg-usage__fill<?php echo esc_attr( $usage_class ); ?>" style="width: <?php echo esc_attr( (string) $usage_percent ); ?>%"></div>
-									</div>
-								<?php } ?>
-								<span class="shipbg-usage__text"><?php echo esc_html( $usage_text ); ?></span>
-							</div>
-						</span>
-					</div>
-				<?php if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) { ?>
-					<div class="shipbg-account-row shipbg-account-row--meta">
-						<span class="shipbg-account-label"><?php esc_html_e( 'API endpoint', 'shipbg-for-woocommerce' ); ?></span>
-						<span class="shipbg-account-value">
-							<code><?php echo esc_html( \ShipBG\WooCommerce\Core\Plugin::get_api_url() ); ?></code>
-							<small class="shipbg-endpoint-source">
-								<?php
-								$api_source = \ShipBG\WooCommerce\Core\Plugin::get_api_url_source();
-								if ( 'constant' === $api_source ) {
-									esc_html_e( 'via SHIPBG_API_URL constant', 'shipbg-for-woocommerce' );
-								} elseif ( 'filter' === $api_source ) {
-									esc_html_e( 'via shipbg_api_url filter', 'shipbg-for-woocommerce' );
-								} else {
-									esc_html_e( 'production default', 'shipbg-for-woocommerce' );
-								}
-								?>
-							</small>
-						</span>
-					</div>
-				<?php } ?>
-					<?php if ( $show_upgrade_notice ) { ?>
-						<div class="shipbg-upgrade-notice">
-							<svg class="shipbg-upgrade-notice__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
-								<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z" clip-rule="evenodd"/>
-							</svg>
-							<div class="shipbg-upgrade-notice__body">
-								<p class="shipbg-upgrade-notice__text"><?php echo esc_html( $upgrade_notice_text ); ?></p>
-								<?php if ( '' !== $manage_url ) { ?>
-									<a href="<?php echo esc_url( $manage_url ); ?>" target="_blank" rel="noopener noreferrer" class="shipbg-upgrade-notice__cta">
-										<?php esc_html_e( 'Upgrade to Growth', 'shipbg-for-woocommerce' ); ?> &rarr;
-									</a>
-								<?php } ?>
-							</div>
-						</div>
-					<?php } ?>
-					<div class="shipbg-account-actions">
-						<?php
-						if ( '' !== $manage_url ) {
-							?>
-							<a href="<?php echo esc_url( $manage_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary"><?php esc_html_e( 'Manage Subscription', 'shipbg-for-woocommerce' ); ?> &nearr;</a>
-						<?php } ?>
-						<button type="button" id="shipbg-disconnect" class="button button-link-delete">
-							<?php esc_html_e( 'Disconnect', 'shipbg-for-woocommerce' ); ?>
-						</button>
-					</div>
-				</div>
-			<?php } else { ?>
-				<p class="shipbg-connection-panel__actions">
-					<button type="button" id="shipbg-connect" class="button button-primary">
-						<?php esc_html_e( 'Connect to ShipBG', 'shipbg-for-woocommerce' ); ?>
-					</button>
-					<span id="shipbg-connect-status" class="shipbg-connect-status"></span>
-				</p>
-			<?php } ?>
-
-			<?php
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			if ( ! isset( $_GET['page'] ) || 'shipbg-setup-wizard' !== $_GET['page'] ) {
-				?>
-				<div class="shipbg-wizard-cta">
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . SetupWizard::MENU_SLUG ) ); ?>" class="button">
-						<?php esc_html_e( 'Re-run setup wizard', 'shipbg-for-woocommerce' ); ?>
-					</a>
-				</div>
-				<?php
-			}
-			?>
-
-			<div id="shipbg-connection-notice" class="notice inline" style="display:none;"></div>
-		</div>
-		<?php
+		$data = self::prepare_connection_data();
+		// phpcs:ignore WordPress.PHP.DontExtract.extract_extract
+		extract( $data, EXTR_SKIP );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$show_rerun_cta = ! isset( $_GET['page'] ) || 'shipbg-setup-wizard' !== $_GET['page'];
+		$plugin_dir     = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
+		require $plugin_dir . 'templates/admin/partials/connection-panel.php';
 	}
 
 	/**

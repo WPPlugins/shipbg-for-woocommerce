@@ -133,10 +133,20 @@ class SetupWizard {
 		$plugin_url = defined( 'SHIPBG_PLUGIN_URL' ) ? SHIPBG_PLUGIN_URL : plugin_dir_url( dirname( __DIR__ ) );
 		$version    = defined( 'SHIPBG_VERSION' ) ? SHIPBG_VERSION : '1.0.0';
 
+		// Base admin styles supply the connection-panel component primitives
+		// (plan badge, usage bar, status dot, upgrade notice) that the wizard
+		// step-1 account panel reuses; setup-wizard.css layers on top.
+		wp_enqueue_style(
+			'shipbg-admin',
+			$plugin_url . 'assets/css/admin/admin.css',
+			array(),
+			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/css/admin/admin.css' )
+		);
+
 		wp_enqueue_style(
 			'shipbg-setup-wizard',
 			$plugin_url . 'assets/css/admin/setup-wizard.css',
-			array(),
+			array( 'shipbg-admin' ),
 			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/css/admin/setup-wizard.css' )
 		);
 
@@ -252,13 +262,17 @@ class SetupWizard {
 					: '';
 			}
 			$supports_sandbox  = $carrier_service ? $carrier_service->carrier_supports_sandbox( $slug ) : false;
+			$is_unavailable    = CarrierService::is_carrier_unavailable( $slug );
+			$unavailable_label = CarrierService::get_unavailable_label( $slug );
 			$carriers[ $slug ] = array(
 				'name'                     => $name,
-				'configured'               => $has_prod || $has_sandbox,
+				'unavailable'              => $is_unavailable,
+				'unavailable_label'        => $unavailable_label,
+				'has_credentials'          => ! $is_unavailable && ( $has_prod || $has_sandbox ),
 				'account_id'               => $prod_account['id'] ?? '',
 				'sandbox_account_id'       => $sandbox_account['id'] ?? '',
-				'has_prod_credentials'     => $has_prod,
-				'has_sandbox_credentials'  => $has_sandbox,
+				'has_prod_credentials'     => ! $is_unavailable && $has_prod,
+				'has_sandbox_credentials'  => ! $is_unavailable && $has_sandbox,
 				'production_sender_config' => array_filter( $prod_sender_config, static fn( $v ): bool => null !== $v && '' !== $v ),
 				'sandbox_sender_config'    => array_filter( $sandbox_sender_config, static fn( $v ): bool => null !== $v && '' !== $v ),
 				'supports_sandbox'         => $supports_sandbox,
@@ -285,37 +299,47 @@ class SetupWizard {
 				'settingsUrl'      => admin_url( 'admin.php?page=wc-settings&tab=shipbg' ),
 				'shopUrl'          => home_url( '/' ),
 				'carrierImagesUrl' => $plugin_url . 'assets/images/carriers/',
-				'selectedCarriers' => get_option( self::OPTION_SELECTED_CARRIERS, array() ),
+				'selectedCarriers' => CarrierService::filter_available_carriers( get_option( self::OPTION_SELECTED_CARRIERS, array() ) ),
 				'i18n'             => array(
-					'connectRequired'     => __( 'Please connect to ShipBG before continuing.', 'shipbg-for-woocommerce' ),
-					'senderRequired'      => __( 'Please fill in the required sender fields.', 'shipbg-for-woocommerce' ),
-					'carrierRequired'     => __( 'Please configure at least one carrier to continue.', 'shipbg-for-woocommerce' ),
-					'sandboxConnected'    => __( 'Sandbox connected', 'shipbg-for-woocommerce' ),
-					'productionConnected' => __( 'Production connected', 'shipbg-for-woocommerce' ),
-					'leaveBlankToKeep'    => __( 'Leave blank to keep current', 'shipbg-for-woocommerce' ),
-					'calculating'         => __( 'Calculating rates...', 'shipbg-for-woocommerce' ),
-					'toAddress'           => __( 'To address', 'shipbg-for-woocommerce' ),
-					'toPickupPoint'       => __( 'To pickup point', 'shipbg-for-woocommerce' ),
-					'noRatesForCarrier'   => __( 'No rates returned for this carrier.', 'shipbg-for-woocommerce' ),
-					'finishSuccess'       => __( 'Your store is ready to ship with ShipBG!', 'shipbg-for-woocommerce' ),
-					'senderGreeting'      => __( 'Great to know you, {name}', 'shipbg-for-woocommerce' ),
-					'save'                => __( 'Save', 'shipbg-for-woocommerce' ),
-					'testConnection'      => __( 'Test Connection', 'shipbg-for-woocommerce' ),
-					'saving'              => __( 'Saving...', 'shipbg-for-woocommerce' ),
-					'saved'               => __( 'Saved', 'shipbg-for-woocommerce' ),
-					'testing'             => __( 'Testing...', 'shipbg-for-woocommerce' ),
-					'connectionSuccess'   => __( 'Connection successful', 'shipbg-for-woocommerce' ),
-					'testFailed'          => __( 'Test failed', 'shipbg-for-woocommerce' ),
-					'useSandbox'          => __( 'Use sandbox/test mode', 'shipbg-for-woocommerce' ),
-					'verifying'           => __( 'Verifying...', 'shipbg-for-woocommerce' ),
-					'checking'            => __( 'Checking...', 'shipbg-for-woocommerce' ),
-					'preflightError'      => __( 'Preflight checks failed. Please try again.', 'shipbg-for-woocommerce' ),
-					'supportTitle'        => __( 'Need help?', 'shipbg-for-woocommerce' ),
-					'supportMessage'      => __( 'One or more checks did not pass. The issue may be with your account, your store settings, or a carrier service. Get in touch with our team and we will help you fix it.', 'shipbg-for-woocommerce' ),
-					'supportCta'          => __( 'Contact us', 'shipbg-for-woocommerce' ),
-					'dynamicLoading'      => __( 'Save credentials first to populate options.', 'shipbg-for-woocommerce' ),
-					'dynamicEmpty'        => __( '— Select —', 'shipbg-for-woocommerce' ),
-					'dynamicLoadFailed'   => __( 'Failed to load options. Please try saving again.', 'shipbg-for-woocommerce' ),
+					'connectRequired'        => __( 'Please connect to ShipBG before continuing.', 'shipbg-for-woocommerce' ),
+					'senderRequired'         => __( 'Please fill in the required sender fields.', 'shipbg-for-woocommerce' ),
+					'allCarriersRequired'    => __( 'Each carrier you selected must be saved and verified before you can continue. Go back to remove any you can\'t get working.', 'shipbg-for-woocommerce' ),
+					'sandboxConnected'       => __( 'Sandbox connected', 'shipbg-for-woocommerce' ),
+					'productionConnected'    => __( 'Production connected', 'shipbg-for-woocommerce' ),
+					'leaveBlankToKeep'       => __( 'Leave blank to keep current', 'shipbg-for-woocommerce' ),
+					'credsSavedPickToFinish' => __( '✓ Credentials saved. Choose the option above to finish setup.', 'shipbg-for-woocommerce' ),
+					'calculating'            => __( 'Calculating rates...', 'shipbg-for-woocommerce' ),
+					'toAddress'              => __( 'To address', 'shipbg-for-woocommerce' ),
+					'toPickupPoint'          => __( 'To pickup point', 'shipbg-for-woocommerce' ),
+					'noRatesForCarrier'      => __( 'No rates returned for this carrier.', 'shipbg-for-woocommerce' ),
+					'finishSuccess'          => __( 'Your store is ready to ship with ShipBG!', 'shipbg-for-woocommerce' ),
+					'senderGreeting'         => __( 'Great to know you, {name}', 'shipbg-for-woocommerce' ),
+					'saveAndTest'            => __( 'Save & test', 'shipbg-for-woocommerce' ),
+					'edit'                   => __( 'Edit', 'shipbg-for-woocommerce' ),
+					'retest'                 => __( 'Re-test', 'shipbg-for-woocommerce' ),
+					'retesting'              => __( 'Re-testing…', 'shipbg-for-woocommerce' ),
+					'cancel'                 => __( 'Cancel', 'shipbg-for-woocommerce' ),
+					/* translators: %s: connection identifier (e.g. username, client_id, partner_id) */
+					'connectedAs'            => __( 'Connected as %s', 'shipbg-for-woocommerce' ),
+					'saving'                 => __( 'Saving...', 'shipbg-for-woocommerce' ),
+					'verified'               => __( 'Verified', 'shipbg-for-woocommerce' ),
+					'verifyFailed'           => __( 'Verification failed', 'shipbg-for-woocommerce' ),
+					'verificationStale'      => __( 'Please re-test these credentials.', 'shipbg-for-woocommerce' ),
+					'remove'                 => __( 'Remove', 'shipbg-for-woocommerce' ),
+					'removeConfirm'          => __( 'Remove this carrier from the setup? You can add it back from the previous step.', 'shipbg-for-woocommerce' ),
+					'removed'                => __( 'Carrier removed.', 'shipbg-for-woocommerce' ),
+					'comingSoon'             => __( 'Coming soon', 'shipbg-for-woocommerce' ),
+					'nextDisabledReason'     => __( 'Save and verify every selected carrier before continuing.', 'shipbg-for-woocommerce' ),
+					'useSandbox'             => __( 'Use sandbox/test mode', 'shipbg-for-woocommerce' ),
+					'verifying'              => __( 'Verifying...', 'shipbg-for-woocommerce' ),
+					'checking'               => __( 'Checking...', 'shipbg-for-woocommerce' ),
+					'preflightError'         => __( 'Preflight checks failed. Please try again.', 'shipbg-for-woocommerce' ),
+					'supportTitle'           => __( 'Need help?', 'shipbg-for-woocommerce' ),
+					'supportMessage'         => __( 'One or more checks did not pass. The issue may be with your account, your store settings, or a carrier service. Get in touch with our team and we will help you fix it.', 'shipbg-for-woocommerce' ),
+					'supportCta'             => __( 'Contact us', 'shipbg-for-woocommerce' ),
+					'dynamicLoading'         => __( 'Save credentials first to populate options.', 'shipbg-for-woocommerce' ),
+					'dynamicEmpty'           => __( '— Select —', 'shipbg-for-woocommerce' ),
+					'dynamicLoadFailed'      => __( 'Failed to load options. Please try saving again.', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);
@@ -331,14 +355,11 @@ class SetupWizard {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'shipbg-for-woocommerce' ) );
 		}
 
-		$step         = max( 1, (int) get_option( self::OPTION_STEP, 1 ) );
-		$auth_service = new AuthService();
-		$is_connected = $auth_service->is_connected();
-
-		// If already connected, skip to at least step 2.
-		if ( $is_connected && $step < 2 ) {
-			$step = 2;
+		if ( 'yes' === get_option( self::OPTION_COMPLETED ) ) {
+			update_option( self::OPTION_STEP, 1 );
 		}
+
+		$step = max( 1, (int) get_option( self::OPTION_STEP, 1 ) );
 
 		$plugin_dir = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
 		$template   = $plugin_dir . 'templates/admin/setup-wizard.php';

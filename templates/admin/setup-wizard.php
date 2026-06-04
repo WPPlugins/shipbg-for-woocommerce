@@ -12,6 +12,14 @@
 declare( strict_types=1 );
 
 defined( 'ABSPATH' ) || exit;
+$wizard_steps = array(
+	1 => __( 'Connect', 'shipbg-for-woocommerce' ),
+	2 => __( 'Sender', 'shipbg-for-woocommerce' ),
+	3 => __( 'Carriers', 'shipbg-for-woocommerce' ),
+	4 => __( 'Configure', 'shipbg-for-woocommerce' ),
+	5 => __( 'Checklist', 'shipbg-for-woocommerce' ),
+	6 => __( 'Success', 'shipbg-for-woocommerce' ),
+);
 ?>
 <div class="shipbg-wizard" id="shipbg-wizard">
 	<header class="shipbg-wizard-header">
@@ -30,30 +38,20 @@ defined( 'ABSPATH' ) || exit;
 			</svg>
 		</a>
 		<nav class="shipbg-wizard-steps" aria-label="<?php esc_attr_e( 'Setup steps', 'shipbg-for-woocommerce' ); ?>">
-			<div class="<?php echo esc_attr( 1 === $step ? 'shipbg-step-item is-active' : 'shipbg-step-item' ); ?>" data-step="1">
-				<span class="shipbg-step-num">1</span>
-				<span class="shipbg-step-label"><?php esc_html_e( 'Connect', 'shipbg-for-woocommerce' ); ?></span>
-			</div>
-			<div class="<?php echo esc_attr( 2 === $step ? 'shipbg-step-item is-active' : 'shipbg-step-item' ); ?>" data-step="2">
-				<span class="shipbg-step-num">2</span>
-				<span class="shipbg-step-label"><?php esc_html_e( 'Sender', 'shipbg-for-woocommerce' ); ?></span>
-			</div>
-			<div class="<?php echo esc_attr( 3 === $step ? 'shipbg-step-item is-active' : 'shipbg-step-item' ); ?>" data-step="3">
-				<span class="shipbg-step-num">3</span>
-				<span class="shipbg-step-label"><?php esc_html_e( 'Carriers', 'shipbg-for-woocommerce' ); ?></span>
-			</div>
-			<div class="<?php echo esc_attr( 4 === $step ? 'shipbg-step-item is-active' : 'shipbg-step-item' ); ?>" data-step="4">
-				<span class="shipbg-step-num">4</span>
-				<span class="shipbg-step-label"><?php esc_html_e( 'Configure', 'shipbg-for-woocommerce' ); ?></span>
-			</div>
-			<div class="<?php echo esc_attr( 5 === $step ? 'shipbg-step-item is-active' : 'shipbg-step-item' ); ?>" data-step="5">
-				<span class="shipbg-step-num">5</span>
-				<span class="shipbg-step-label"><?php esc_html_e( 'Checklist', 'shipbg-for-woocommerce' ); ?></span>
-			</div>
-			<div class="<?php echo esc_attr( 6 === $step ? 'shipbg-step-item is-active' : 'shipbg-step-item' ); ?>" data-step="6">
-				<span class="shipbg-step-num">6</span>
-				<span class="shipbg-step-label"><?php esc_html_e( 'Success', 'shipbg-for-woocommerce' ); ?></span>
-			</div>
+			<?php foreach ( $wizard_steps as $step_number => $step_label ) : ?>
+				<?php
+				$classes = array( 'shipbg-step-item' );
+				if ( $step_number === $step ) {
+					$classes[] = 'is-active';
+				} elseif ( $step_number < $step ) {
+					$classes[] = 'is-completed';
+				}
+				?>
+				<div class="<?php echo esc_attr( implode( ' ', $classes ) ); ?>" data-step="<?php echo esc_attr( (string) $step_number ); ?>" aria-label="<?php echo esc_attr( $step_label ); ?>">
+					<span class="shipbg-step-num"><?php echo esc_html( (string) $step_number ); ?></span>
+					<span class="shipbg-step-label"><?php echo esc_html( $step_label ); ?></span>
+				</div>
+			<?php endforeach; ?>
 		</nav>
 		<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-settings&tab=shipbg' ) ); ?>" class="shipbg-wizard-exit">
 			<?php esc_html_e( 'Exit wizard', 'shipbg-for-woocommerce' ); ?>
@@ -66,19 +64,17 @@ defined( 'ABSPATH' ) || exit;
 			<div class="shipbg-step-card">
 				<h2><?php esc_html_e( 'Welcome to ShipBG', 'shipbg-for-woocommerce' ); ?></h2>
 				<p class="shipbg-step-desc">
-					<?php esc_html_e( 'Let\'s connect your store to ShipBG so you can start shipping with the best Bulgarian carriers in minutes.', 'shipbg-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Connect your store to ShipBG. You can review the account below and disconnect if the wrong one is linked before continuing.', 'shipbg-for-woocommerce' ); ?>
 				</p>
 
-				<div class="shipbg-connect-box">
-				<div class="shipbg-connect-status" id="shipbg-connect-status">
-					<span class="shipbg-status-dot is-disconnected"></span>
-					<span class="shipbg-status-text"><?php esc_html_e( 'Not connected', 'shipbg-for-woocommerce' ); ?></span>
-				</div>
-				<div id="shipbg-connection-notice" style="display:none;"></div>
-				<button type="button" class="button button-primary button-hero" id="shipbg-connect">
-						<?php esc_html_e( 'Connect to ShipBG', 'shipbg-for-woocommerce' ); ?>
-					</button>
-				</div>
+				<?php
+				$shipbg_conn_data = \ShipBG\WooCommerce\Services\ConnectionPanelData::prepare();
+				// phpcs:ignore WordPress.PHP.DontExtract.extract_extract
+				extract( $shipbg_conn_data, EXTR_SKIP );
+				$show_rerun_cta    = false;
+				$shipbg_plugin_dir = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
+				require $shipbg_plugin_dir . 'templates/admin/partials/connection-panel.php';
+				?>
 			</div>
 		</section>
 
@@ -150,11 +146,11 @@ defined( 'ABSPATH' ) || exit;
 			<div class="shipbg-step-card">
 				<h2><?php esc_html_e( 'Configure your carriers', 'shipbg-for-woocommerce' ); ?></h2>
 				<p class="shipbg-step-desc">
-					<?php esc_html_e( 'Enter the credentials for each carrier. Click Test Connection to verify they work.', 'shipbg-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Enter the credentials for each carrier and press Save &amp; test. Each carrier must pass a live verification call before you can continue. If you cannot get a carrier working, go back and remove it.', 'shipbg-for-woocommerce' ); ?>
 				</p>
 				<div id="shipbg-carrier-configs"></div>
 				<p class="shipbg-carrier-error" id="shipbg-carrier-config-error" style="display:none;">
-					<?php esc_html_e( 'Please configure at least one carrier with a successful test connection before continuing.', 'shipbg-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Each carrier you selected must be saved and verified before you can continue. Go back to remove any you can\'t get working.', 'shipbg-for-woocommerce' ); ?>
 				</p>
 			</div>
 		</section>
@@ -204,22 +200,11 @@ defined( 'ABSPATH' ) || exit;
 				<div class="shipbg-success-icon"></div>
 				<h2><?php esc_html_e( 'You\'re all set!', 'shipbg-for-woocommerce' ); ?></h2>
 				<p class="shipbg-step-desc">
-					<?php esc_html_e( 'Your store is ready to ship with ShipBG. Test your checkout and create a test label to make sure everything works perfectly.', 'shipbg-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Your store is ready to ship with ShipBG. Manage carriers, defaults and credentials from the plugin settings.', 'shipbg-for-woocommerce' ); ?>
 				</p>
 
-				<div class="shipbg-success-actions">
-					<a href="<?php echo esc_url( home_url( '/' ) ); ?>" target="_blank" class="button button-secondary">
-						<?php esc_html_e( 'View Store', 'shipbg-for-woocommerce' ); ?>
-					</a>
-					<a href="<?php echo esc_url( admin_url( 'edit.php?post_type=shop_order' ) ); ?>" class="button button-secondary">
-						<?php esc_html_e( 'Go to Orders', 'shipbg-for-woocommerce' ); ?>
-					</a>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=wc-settings&tab=shipbg' ) ); ?>" class="button button-secondary">
-						<?php esc_html_e( 'ShipBG Settings', 'shipbg-for-woocommerce' ); ?>
-					</a>
-				</div>
 				<div class="shipbg-wizard-actions shipbg-wizard-finish-wrap">
-					<button type="button" class="button button-primary" id="shipbg-wizard-finish"><?php esc_html_e( 'Finish & Go to Settings', 'shipbg-for-woocommerce' ); ?></button>
+					<button type="button" class="button button-primary button-hero" id="shipbg-wizard-finish"><?php esc_html_e( 'Go to plugin settings', 'shipbg-for-woocommerce' ); ?></button>
 				</div>
 			</div>
 		</section>

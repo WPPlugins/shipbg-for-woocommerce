@@ -54,6 +54,20 @@
 	white-space: nowrap;
 	border-radius: 4px;
 }
+
+.shipbg-step-item.is-completed {
+	gap: 0;
+	padding: 6px;
+}
+
+.shipbg-step-item.is-completed .shipbg-step-label {
+	display: none;
+}
+
+.shipbg-step-item.is-completed .shipbg-step-num {
+	background: #00a32a;
+	color: #fff;
+}
 .shipbg-step-item.is-active {
 	color: #1d2327;
 	font-weight: 600;
@@ -144,6 +158,158 @@
 
 .shipbg-status-dot.is-connected {
 	background: #00a32a;
+}
+
+/* ---- Connected account panel (wizard step 1) ---- */
+.shipbg-wizard .shipbg-connection-panel {
+	position: relative;
+	margin: 0;
+	padding: 0;
+	border: 1px solid #dcdcde;
+	border-left-width: 1px;
+	border-radius: 8px;
+	background: #fff;
+	overflow: hidden;
+	box-shadow: 0 1px 2px rgba( 0, 0, 0, 0.04 );
+}
+
+/* Card header: title on the left, status pill on the right */
+.shipbg-wizard .shipbg-connection-panel__title {
+	margin: 0;
+	padding: 14px 20px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: #646970;
+	background: #f6f7f7;
+	border-bottom: 1px solid #dcdcde;
+}
+
+/* Turn the status line into a pill badge floated into the header */
+.shipbg-wizard .shipbg-connection-panel__status {
+	position: absolute;
+	top: 9px;
+	right: 16px;
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.shipbg-wizard .shipbg-status--connected .shipbg-connection-panel__status {
+	background: #edfaef;
+	color: #007017;
+	box-shadow: inset 0 0 0 1px #c3e6cb;
+}
+
+.shipbg-wizard .shipbg-status--disconnected .shipbg-connection-panel__status {
+	background: #fcf0f1;
+	color: #b32d2e;
+	box-shadow: inset 0 0 0 1px #f5c6cb;
+}
+
+.shipbg-wizard .shipbg-connection-panel__status .shipbg-status-indicator {
+	width: 8px;
+	height: 8px;
+}
+
+/* Body */
+.shipbg-wizard .shipbg-account-details {
+	margin: 0;
+	padding: 4px 20px 16px;
+}
+
+.shipbg-wizard .shipbg-account-row {
+	align-items: center;
+	gap: 16px;
+	padding: 12px 0;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.shipbg-wizard .shipbg-account-row:last-of-type {
+	border-bottom: none;
+}
+
+.shipbg-wizard .shipbg-account-label {
+	width: 110px;
+	flex-shrink: 0;
+	font-size: 13px;
+	font-weight: 500;
+	color: #646970;
+}
+
+.shipbg-wizard .shipbg-account-value {
+	font-size: 14px;
+	color: #1d2327;
+}
+
+.shipbg-wizard .shipbg-account-value code {
+	padding: 2px 8px;
+	border-radius: 4px;
+	background: #f0f0f1;
+	font-size: 13px;
+	color: #1d2327;
+}
+
+.shipbg-wizard .shipbg-account-row--meta .shipbg-account-value {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.shipbg-wizard .shipbg-endpoint-source {
+	color: #646970;
+	font-size: 11px;
+}
+
+/* Plan badge + usage refinements inside the wizard */
+.shipbg-wizard .shipbg-plan-badge {
+	font-size: 11px;
+}
+
+.shipbg-wizard .shipbg-usage__bar {
+	width: 160px;
+	height: 6px;
+}
+
+.shipbg-wizard .shipbg-usage__text {
+	font-size: 13px;
+	color: #1d2327;
+	font-weight: 500;
+}
+
+/* Action row divided from the details above */
+.shipbg-wizard .shipbg-account-actions {
+	margin: 0;
+	padding-top: 16px;
+	border-top: 1px solid #f0f0f1;
+}
+
+.shipbg-wizard .shipbg-account-actions .button-link-delete {
+	margin-left: auto;
+}
+
+.shipbg-wizard .shipbg-upgrade-notice {
+	margin: 4px 0;
+}
+
+/* Disconnected state: connect button gets card padding + notice spacing */
+.shipbg-wizard .shipbg-connection-panel__actions {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0;
+	padding: 20px;
+}
+
+.shipbg-wizard .shipbg-connection-panel .notice.inline {
+	margin: 0 20px 16px;
 }
 
 .shipbg-form-grid {
@@ -312,6 +478,55 @@
 	font-weight: 500;
 }
 
+.shipbg-carrier-msg.is-stale {
+	color: #8a6d1c;
+	font-weight: 500;
+}
+
+.shipbg-carrier-summary {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	padding-top: 8px;
+}
+
+.shipbg-carrier-summary-text {
+	color: #3c434a;
+	font-weight: 500;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.shipbg-carrier-config.is-collapsed .shipbg-carrier-help,
+.shipbg-carrier-config.is-collapsed .shipbg-carrier-fields,
+.shipbg-carrier-config.is-collapsed .shipbg-carrier-sandbox,
+.shipbg-carrier-config.is-collapsed .shipbg-carrier-actions {
+	display: none;
+}
+
+.shipbg-carrier-config:not(.is-collapsed) .shipbg-carrier-summary {
+	display: none;
+}
+
+.shipbg-remove-carrier {
+	color: #b32d2e;
+	text-decoration: none;
+	margin-left: auto;
+}
+
+.shipbg-remove-carrier:hover,
+.shipbg-remove-carrier:focus {
+	color: #8a1f20;
+	text-decoration: underline;
+}
+
+#shipbg-wizard-next[disabled],
+#shipbg-wizard-next:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
 .shipbg-carrier-sandbox {
 	margin-top: 12px;
 }
@@ -452,7 +667,7 @@
 		padding: 4px 8px;
 	}
 
-	.shipbg-step-label {
+	.shipbg-step-item:not(.is-active) .shipbg-step-label {
 		display: none;
 	}
 
@@ -730,4 +945,83 @@
 #shipbg-rate-verification:not( .is-complete ) #shipbg-rate-verification-rerun,
 #shipbg-rate-verification:not( .is-complete ) .shipbg-rate-verification-debug {
 	display: none !important;
+}
+
+
+.shipbg-carrier-pending {
+	display: none;
+	margin-top: 16px;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.shipbg-carrier-config.is-pending-config .shipbg-carrier-pending {
+	display: flex;
+}
+
+.shipbg-carrier-config.is-pending-config .shipbg-carrier-help,
+.shipbg-carrier-config.is-pending-config .shipbg-carrier-field:not(.shipbg-carrier-field--dynamic),
+.shipbg-carrier-config.is-pending-config .shipbg-carrier-sandbox,
+.shipbg-carrier-config.is-pending-config .shipbg-carrier-actions {
+	display: none;
+}
+
+.shipbg-pending-msg {
+	margin: 0;
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 13px;
+	color: #007017;
+	background: #d7eddc;
+	border: 1px solid #c0e3c8;
+	padding: 8px 12px;
+	border-radius: 4px;
+}
+
+.shipbg-carrier-msg-pending {
+	flex: 0 0 auto;
+}
+
+.shipbg-carrier-card.is-unavailable {
+	cursor: not-allowed;
+	opacity: 0.62;
+	background: #f6f7f7;
+	padding-bottom: 24px;
+}
+
+.shipbg-carrier-card.is-unavailable:hover {
+	border-color: #dcdcde;
+	box-shadow: none;
+}
+
+.shipbg-carrier-card.is-unavailable input[type="checkbox"] {
+	cursor: not-allowed;
+}
+
+.shipbg-coming-soon-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #f0f0f1;
+	color: #646970;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+
+.shipbg-carrier-card .shipbg-coming-soon-badge {
+	position: absolute;
+	right: 10px;
+	bottom: 7px;
+	margin: 0;
+	padding: 1px 7px;
+	border: 1px solid #dcdcde;
+	background: rgba( 255, 255, 255, 0.88 );
+	box-shadow: 0 1px 2px rgba( 0, 0, 0, 0.03 );
+	font-size: 10px;
+	line-height: 1.35;
+	pointer-events: none;
 }

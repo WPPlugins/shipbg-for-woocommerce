@@ -180,3 +180,29 @@
 
 .shipbg-carrier-config-tabs { padding: 8px 0; }
 .shipbg-carrier-config-tabs > h3 { margin: 0 0 12px; }
+
+.shipbg-carrier-row.is-unavailable {
+	opacity: 0.72;
+}
+
+.shipbg-carrier-row.is-unavailable > td {
+	background: #f6f7f7;
+}
+
+.shipbg-coming-soon-badge,
+.shipbg-env-badge.shipbg-status-coming-soon {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #f0f0f1;
+	color: #646970;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+
+.shipbg-coming-soon-badge {
+	margin-left: 8px;
+}

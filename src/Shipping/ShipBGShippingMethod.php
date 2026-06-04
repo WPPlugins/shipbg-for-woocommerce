@@ -255,7 +255,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @return array<string, mixed>|null
 	 */
 	private function build_fallback_delivery_options( $existing ): ?array {
-		$carriers = array( 'speedy', 'econt', 'sameday', 'boxnow', 'bgpost', 'a1post', 'postone' );
+		$carriers = CarrierService::filter_available_carriers( array( 'speedy', 'econt', 'sameday', 'boxnow', 'bgpost', 'a1post', 'postone' ) );
 
 		$home_options = array();
 		foreach ( $carriers as $slug ) {
@@ -1109,7 +1109,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		return array_values( array_unique( array_filter( $slugs ) ) );
+		return CarrierService::filter_available_carriers( array_values( array_unique( array_filter( $slugs ) ) ) );
 	}
 
 	/**

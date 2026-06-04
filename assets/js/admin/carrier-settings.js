@@ -121,6 +121,12 @@
 			} ).then( function( response ) {
 				if ( response.success ) {
 					$result.addClass( 'success' ).text( response.data.message ).show();
+					try {
+						window.sessionStorage.setItem( 'shipbg_just_saved', JSON.stringify( {
+							carrier: $form.data( 'carrier' ),
+							env: $form.data( 'env' )
+						} ) );
+					} catch ( e ) {}
 					window.location.reload();
 					return;
 				}
@@ -414,6 +420,17 @@
 				} else if ( source === 'products' ) {
 					value = String( item.code );
 					label = item.name || item.code;
+				} else if ( source === 'pickup_points' ) {
+					value = String( item.id );
+					var pickupLabel = item.alias || ( 'Pickup Point ' + item.id );
+					if ( item.address ) {
+						pickupLabel += ' — ' + item.address;
+					}
+					var cityName = item.city && typeof item.city === 'object' ? item.city.name : item.city;
+					if ( cityName ) {
+						pickupLabel += ' (' + cityName + ')';
+					}
+					label = pickupLabel;
 				} else {
 					value = String( item.id || item.value || item.code || '' );
 					label = item.name || item.label || value;
@@ -780,52 +797,39 @@
 		} );
 	}
 
-	function initSamedayPickupPoints() {
-		$( '.shipbg-sameday-pickup-point' ).each( function() {
-			var $select = $( this );
-			var $form = $select.closest( '.shipbg-carrier-config-form' );
-			var $error = $form.find( '.shipbg-sameday-pickup-error' );
-			var accountId = $form.data( 'account-id' ) || '';
-			var storedId = String( $select.data( 'stored-id' ) || '' );
 
-			window.ShipBGRestClient.get( 'pickup-points', {
-				carrier: 'sameday',
-				account_id: accountId,
-				type: 'locker',
-				per_page: 100,
-			} ).then( function( response ) {
-				$select.empty();
-				$select.append( $( '<option>' ).val( '' ).text( '— Select a pickup point —' ) );
 
-				$.each( unifiedItems( response ), function( index, item ) {
-					var alias = item.raw && item.raw.alias ? item.raw.alias : '';
-					var label = alias || item.name || 'Pickup Point';
-
-					if ( item.address ) {
-						label += ' — ' + item.address;
-					}
-
-					if ( item.city ) {
-						label += ' (' + item.city + ')';
-					}
-
-					var optionValue = String( item.carrier_point_id || item.id );
-					$select.append( $( '<option>' ).val( optionValue ).text( label ) );
-				} );
-
-				if ( storedId ) {
-					$select.val( storedId );
-				}
-
-				if ( ! $select.val() && $select.find( 'option' ).length > 1 ) {
-					$select.prop( 'selectedIndex', 0 );
-				}
-			} ).catch( function() {
-				$select.empty();
-				$select.append( $( '<option>' ).val( '' ).text( '— Failed to load —' ) );
-				$error.text( i18n.failedLoadSamedayPickupPoints || 'Failed to load Sameday pickup points.' ).show();
-			} );
-		} );
+	function restoreLastSavedExpansion() {
+		var raw;
+		try {
+			raw = window.sessionStorage.getItem( 'shipbg_just_saved' );
+			window.sessionStorage.removeItem( 'shipbg_just_saved' );
+		} catch ( e ) {
+			return;
+		}
+		if ( ! raw ) {
+			return;
+		}
+		var data;
+		try {
+			data = JSON.parse( raw );
+		} catch ( e ) {
+			return;
+		}
+		if ( ! data || ! data.carrier ) {
+			return;
+		}
+		var carrier = data.carrier;
+		var env = data.env || 'sandbox';
+		$( '.shipbg-carrier-config[data-carrier="' + carrier + '"]' ).show();
+		var $tab = $( '.shipbg-carrier-config-tabs[data-carrier="' + carrier + '"] .shipbg-env-tab[data-env="' + env + '"]' );
+		if ( $tab.length ) {
+			$tab.trigger( 'click' );
+		}
+		var $form = $( '.shipbg-carrier-config-form[data-carrier="' + carrier + '"][data-env="' + env + '"]' );
+		if ( $form.length && $form[ 0 ].scrollIntoView ) {
+			$form[ 0 ].scrollIntoView( { behavior: 'smooth', block: 'center' } );
+		}
 	}
 
 	$( function() {
@@ -839,10 +843,11 @@
 		initPostOneHsSelect();
 		initPostOneInsurance();
 		initDynamicCredentialSelects();
-		initSpeedyContracts();		initSpeedyServices();
+		initSpeedyContracts();
+		initSpeedyServices();
 		initSpeedyDefaults();
 		initEcontOffices();
 		initEcontAgreements();
-		initSamedayPickupPoints();
+		restoreLastSavedExpansion();
 	} );
 }( jQuery ) );

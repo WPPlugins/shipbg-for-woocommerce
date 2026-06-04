@@ -68,6 +68,7 @@ return array(
     'ShipBG\\WooCommerce\\Services\\AiKeyCrypto' => $baseDir . '/src/Services/AiKeyCrypto.php',
     'ShipBG\\WooCommerce\\Services\\AuthService' => $baseDir . '/src/Services/AuthService.php',
     'ShipBG\\WooCommerce\\Services\\CarrierService' => $baseDir . '/src/Services/CarrierService.php',
+    'ShipBG\\WooCommerce\\Services\\ConnectionPanelData' => $baseDir . '/src/Services/ConnectionPanelData.php',
     'ShipBG\\WooCommerce\\Services\\LabelService' => $baseDir . '/src/Services/LabelService.php',
     'ShipBG\\WooCommerce\\Services\\OrderShipmentService' => $baseDir . '/src/Services/OrderShipmentService.php',
     'ShipBG\\WooCommerce\\Services\\PickupPointService' => $baseDir . '/src/Services/PickupPointService.php',

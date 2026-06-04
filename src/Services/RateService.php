@@ -437,6 +437,10 @@ class RateService {
 				continue;
 			}
 
+			if ( CarrierService::is_carrier_unavailable( $carrier_slug ) ) {
+				continue;
+			}
+
 			$normalized[] = $carrier_slug;
 		}
 

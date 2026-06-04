@@ -91,6 +91,12 @@ class CarriersEndpoint extends RestController {
 							'type'     => 'object',
 							'default'  => array(),
 						),
+						'verify'           => array(
+							'required'          => false,
+							'type'              => 'boolean',
+							'default'           => false,
+							'sanitize_callback' => array( $this, 'sanitize_boolean' ),
+						),
 					),
 				),
 			)
@@ -335,6 +341,7 @@ class CarriersEndpoint extends RestController {
 		$is_test          = $request->get_param( 'is_test' );
 		$account_id       = $request->get_param( 'account_id' );
 		$carrier_settings = $request->get_param( 'carrier_settings' ) ? $request->get_param( 'carrier_settings' ) : array();
+		$verify           = (bool) $request->get_param( 'verify' );
 
 		// Drop empty/null credential values so a blank password input (e.g. the
 		// "leave blank to keep current" hint during partial updates) never overwrites
@@ -364,6 +371,10 @@ class CarriersEndpoint extends RestController {
 			return $this->error_response( 'missing_carrier', __( 'Carrier is required.', 'shipbg-for-woocommerce' ), 400 );
 		}
 
+		if ( CarrierService::is_carrier_unavailable( (string) $carrier ) ) {
+			return $this->error_response( 'carrier_unavailable', CarrierService::get_unavailable_message( (string) $carrier ), 400 );
+		}
+
 		if ( empty( $account_id ) && empty( $credentials ) ) {
 			return $this->error_response( 'missing_credentials', __( 'Credentials are required.', 'shipbg-for-woocommerce' ), 400 );
 		}
@@ -379,16 +390,10 @@ class CarriersEndpoint extends RestController {
 			)
 		);
 
-		$sameday_pickup_error = $this->validate_sameday_pickup_point_id(
-			$carrier,
-			$credentials,
-			empty( $account_id ) || $has_new_auth
-		);
-		if ( null !== $sameday_pickup_error ) {
-			return $sameday_pickup_error;
-		}
-
-		if ( $has_new_auth ) {
+		// Pre-test only for new accounts. On update the backend UpdateCarrierAccountAction
+		// runs the verifier against merged stored+partial credentials, so a plugin-side
+		// pre-test with partial creds would falsely reject as "field is required".
+		if ( $has_new_auth && empty( $account_id ) ) {
 			try {
 				$this->carrier_service->test_credentials( $carrier, $credentials, $is_test );
 			} catch ( \ShipBG\WooCommerce\API\Exceptions\ValidationException $e ) {
@@ -414,7 +419,10 @@ class CarriersEndpoint extends RestController {
 
 			if ( ! empty( $account_id ) ) {
 				$update_data = array( 'is_test' => $is_test );
-				if ( ! empty( $credentials ) ) {
+				// $verify forces an empty credentials array through to the backend update,
+				// which triggers $verifier->execute() against the merged stored credentials
+				// (Re-test flow with no field changes).
+				if ( ! empty( $credentials ) || $verify ) {
 					$update_data['credentials'] = $credentials;
 				}
 				if ( ! empty( $carrier_settings ) ) {
@@ -437,17 +445,29 @@ class CarriersEndpoint extends RestController {
 					}
 
 					if ( 'speedy' === $carrier && array_key_exists( 'sender_account', $carrier_settings ) ) {
-						$raw_sender                        = $carrier_settings['sender_account'];
-						$settings_payload['sender_config'] = '' === (string) $raw_sender
-							? array(
+						$raw_sender = (string) $carrier_settings['sender_account'];
+						if ( 'private_person' === $raw_sender ) {
+							$settings_payload['sender_config'] = array(
 								'sender_type' => 'private_person',
 								'client_id'   => null,
-							)
-							: array(
+							);
+						} elseif ( '' !== $raw_sender ) {
+							$settings_payload['sender_config'] = array(
 								'sender_type' => 'company',
 								'client_id'   => (int) $raw_sender,
 							);
+						}
 						unset( $carrier_settings['sender_account'] );
+					}
+
+					if ( 'sameday' === $carrier && array_key_exists( 'pickup_point_id', $carrier_settings ) ) {
+						$raw_pickup                                = trim( (string) $carrier_settings['pickup_point_id'] );
+						$existing_sender_config                    = isset( $settings_payload['sender_config'] ) && is_array( $settings_payload['sender_config'] )
+							? $settings_payload['sender_config']
+							: array();
+						$existing_sender_config['pickup_point_id'] = '' === $raw_pickup ? null : $raw_pickup;
+						$settings_payload['sender_config']         = $existing_sender_config;
+						unset( $carrier_settings['pickup_point_id'] );
 					}
 
 					if ( ! empty( $carrier_settings ) ) {
@@ -513,6 +533,10 @@ class CarriersEndpoint extends RestController {
 			return $this->error_response( 'missing_carrier', __( 'Carrier is required.', 'shipbg-for-woocommerce' ), 400 );
 		}
 
+		if ( CarrierService::is_carrier_unavailable( (string) $carrier ) ) {
+			return $this->error_response( 'carrier_unavailable', CarrierService::get_unavailable_message( (string) $carrier ), 400 );
+		}
+
 		if ( isset( $credentials['enabled_products'] ) && is_string( $credentials['enabled_products'] ) ) {
 			$credentials['enabled_products'] = array_values(
 				array_filter(
@@ -532,11 +556,6 @@ class CarriersEndpoint extends RestController {
 				ARRAY_FILTER_USE_KEY
 			)
 		);
-
-		$sameday_pickup_error = $this->validate_sameday_pickup_point_id( $carrier, $credentials, false );
-		if ( null !== $sameday_pickup_error ) {
-			return $sameday_pickup_error;
-		}
 
 		try {
 			if ( ! $has_new_auth && ! empty( $account_id ) ) {
@@ -559,47 +578,6 @@ class CarriersEndpoint extends RestController {
 		} catch ( \InvalidArgumentException $e ) {
 			return $this->error_response( 'invalid_argument', $e->getMessage(), 400 );
 		}
-	}
-
-	/**
-	 * Validate and normalise Sameday's sender warehouse pickup point ID.
-	 *
-	 * @param string               $carrier     Carrier slug.
-	 * @param array<string, mixed> $credentials Submitted credential payload.
-	 * @param bool                 $required    Whether the value is required for this request.
-	 * @return \WP_Error|null
-	 */
-	private function validate_sameday_pickup_point_id( string $carrier, array &$credentials, bool $required ): ?\WP_Error {
-
-		if ( 'sameday' !== $carrier ) {
-			return null;
-		}
-
-		$pickup_point_id = isset( $credentials['pickup_point_id'] ) ? trim( (string) $credentials['pickup_point_id'] ) : '';
-
-		if ( '' === $pickup_point_id ) {
-			if ( ! $required ) {
-				return null;
-			}
-
-			return $this->error_response(
-				'missing_sameday_pickup_point_id',
-				__( 'Sameday Pickup Point ID (Warehouse) is required.', 'shipbg-for-woocommerce' ),
-				400
-			);
-		}
-
-		if ( ! ctype_digit( $pickup_point_id ) || (int) $pickup_point_id <= 0 ) {
-			return $this->error_response(
-				'invalid_sameday_pickup_point_id',
-				__( 'Sameday Pickup Point ID (Warehouse) must be a positive numeric value.', 'shipbg-for-woocommerce' ),
-				400
-			);
-		}
-
-		$credentials['pickup_point_id'] = $pickup_point_id;
-
-		return null;
 	}
 
 	/**
@@ -639,6 +617,10 @@ class CarriersEndpoint extends RestController {
 
 		if ( empty( $account_id ) ) {
 			return $this->error_response( 'missing_account_id', __( 'Account ID is required.', 'shipbg-for-woocommerce' ), 400 );
+		}
+
+		if ( ! empty( $carrier ) && CarrierService::is_carrier_unavailable( (string) $carrier ) ) {
+			return $this->error_response( 'carrier_unavailable', CarrierService::get_unavailable_message( (string) $carrier ), 400 );
 		}
 
 		try {

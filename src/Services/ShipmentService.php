@@ -112,6 +112,18 @@ class ShipmentService {
 	 * @throws ApiException If the API request fails.
 	 */
 	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $courier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null ) {
+		$carrier = (string) $carrier;
+		if ( CarrierService::is_carrier_unavailable( $carrier ) ) {
+			throw new ApiException(
+				sprintf(
+					/* translators: %s: carrier name */
+					esc_html__( '%s is coming soon and cannot be used for shipments yet.', 'shipbg-for-woocommerce' ),
+					esc_html( CarrierService::get_supported_carriers()[ $carrier ] ?? $carrier )
+				),
+				400
+			);
+		}
+
 		// Backend collapsed the legacy `service_type`/`service_code` pair into a
 		// single `service_code` field. Prefer the carrier-specific code when set,
 		// fall back to the high-level service type (door-to-door / door-to-office).

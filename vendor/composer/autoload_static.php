@@ -83,6 +83,7 @@ class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
         'ShipBG\\WooCommerce\\Services\\AiKeyCrypto' => __DIR__ . '/../..' . '/src/Services/AiKeyCrypto.php',
         'ShipBG\\WooCommerce\\Services\\AuthService' => __DIR__ . '/../..' . '/src/Services/AuthService.php',
         'ShipBG\\WooCommerce\\Services\\CarrierService' => __DIR__ . '/../..' . '/src/Services/CarrierService.php',
+        'ShipBG\\WooCommerce\\Services\\ConnectionPanelData' => __DIR__ . '/../..' . '/src/Services/ConnectionPanelData.php',
         'ShipBG\\WooCommerce\\Services\\LabelService' => __DIR__ . '/../..' . '/src/Services/LabelService.php',
         'ShipBG\\WooCommerce\\Services\\OrderShipmentService' => __DIR__ . '/../..' . '/src/Services/OrderShipmentService.php',
         'ShipBG\\WooCommerce\\Services\\PickupPointService' => __DIR__ . '/../..' . '/src/Services/PickupPointService.php',

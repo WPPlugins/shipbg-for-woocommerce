@@ -15,9 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 defined( 'ABSPATH' ) || exit;
 
-use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
-use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
 
 /**
@@ -246,49 +244,60 @@ class CarrierSettings {
 				<tbody>
 					<?php foreach ( $carriers as $slug => $name ) { ?>
 						<?php
+						$is_unavailable    = CarrierService::is_carrier_unavailable( $slug );
+						$unavailable_label = CarrierService::get_unavailable_label( $slug );
 						$carrier_accounts  = $api_accounts[ $slug ] ?? array();
 						$sandbox_account   = $carrier_accounts['sandbox'] ?? null;
 						$prod_account      = $carrier_accounts['production'] ?? null;
 						$supports_sandbox  = $this->carrier_service->carrier_supports_sandbox( $slug );
-						$sandbox_connected = $supports_sandbox && ! empty( $sandbox_account ) && ! empty( $sandbox_account['has_credentials'] ) && ! empty( $sandbox_account['is_active'] );
-						$prod_connected    = ! empty( $prod_account ) && ! empty( $prod_account['has_credentials'] ) && ! empty( $prod_account['is_active'] );
-						$any_connected     = $sandbox_connected || $prod_connected;
+						$sandbox_connected = ! $is_unavailable && $supports_sandbox && ! empty( $sandbox_account ) && ! empty( $sandbox_account['has_credentials'] ) && ! empty( $sandbox_account['is_active'] );
+						$prod_connected    = ! $is_unavailable && ! empty( $prod_account ) && ! empty( $prod_account['has_credentials'] ) && ! empty( $prod_account['is_active'] );
 						$sandbox_badge     = $sandbox_connected ? 'shipbg-env-badge shipbg-status-connected' : 'shipbg-env-badge shipbg-status-not-configured';
 						$prod_badge        = $prod_connected ? 'shipbg-env-badge shipbg-status-connected' : 'shipbg-env-badge shipbg-status-not-configured';
 						$sandbox_dot       = $sandbox_connected ? '<span class="shipbg-badge-dot connected"></span>' : '<span class="shipbg-badge-dot"></span>';
 						$prod_dot          = $prod_connected ? '<span class="shipbg-badge-dot connected"></span>' : '<span class="shipbg-badge-dot"></span>';
 						?>
-						<tr class="shipbg-carrier-row" data-carrier="<?php echo esc_attr( $slug ); ?>">
+						<tr class="shipbg-carrier-row<?php echo $is_unavailable ? ' is-unavailable' : ''; ?>" data-carrier="<?php echo esc_attr( $slug ); ?>">
 							<td class="column-carrier">
 								<strong><?php echo esc_html( $name ); ?></strong>
+								<?php if ( $is_unavailable ) { ?>
+									<span class="shipbg-coming-soon-badge"><?php echo esc_html( $unavailable_label ); ?></span>
+								<?php } ?>
 							</td>
 							<td class="column-status">
-								<?php if ( $supports_sandbox ) { ?>
-								<span class="<?php echo esc_attr( $sandbox_badge ); ?>">
-									<?php esc_html_e( 'Sandbox', 'shipbg-for-woocommerce' ); ?>
-									<?php echo wp_kses( $sandbox_dot, array( 'span' => array( 'class' => array() ) ) ); ?>
-								</span>
+								<?php if ( $is_unavailable ) { ?>
+									<span class="shipbg-env-badge shipbg-status-coming-soon"><?php echo esc_html( $unavailable_label ); ?></span>
+								<?php } else { ?>
+									<?php if ( $supports_sandbox ) { ?>
+									<span class="<?php echo esc_attr( $sandbox_badge ); ?>">
+										<?php esc_html_e( 'Sandbox', 'shipbg-for-woocommerce' ); ?>
+										<?php echo wp_kses( $sandbox_dot, array( 'span' => array( 'class' => array() ) ) ); ?>
+									</span>
+									<?php } ?>
+									<span class="<?php echo esc_attr( $prod_badge ); ?>">
+										<?php esc_html_e( 'Production', 'shipbg-for-woocommerce' ); ?>
+										<?php echo wp_kses( $prod_dot, array( 'span' => array( 'class' => array() ) ) ); ?>
+									</span>
 								<?php } ?>
-								<span class="<?php echo esc_attr( $prod_badge ); ?>">
-									<?php esc_html_e( 'Production', 'shipbg-for-woocommerce' ); ?>
-									<?php echo wp_kses( $prod_dot, array( 'span' => array( 'class' => array() ) ) ); ?>
-								</span>
 							</td>
 							<td class="column-actions">
 								<button
 									type="button"
 									class="button shipbg-configure-carrier"
 									data-carrier="<?php echo esc_attr( $slug ); ?>"
+									<?php disabled( $is_unavailable ); ?>
 								>
-									<?php esc_html_e( 'Configure', 'shipbg-for-woocommerce' ); ?>
+									<?php echo esc_html( $is_unavailable ? $unavailable_label : __( 'Configure', 'shipbg-for-woocommerce' ) ); ?>
 								</button>
 							</td>
 						</tr>
+						<?php if ( ! $is_unavailable ) { ?>
 						<tr class="shipbg-carrier-config" data-carrier="<?php echo esc_attr( $slug ); ?>" style="display: none;">
 							<td colspan="3">
 								<?php $this->render_carrier_config_tabs( $slug, $name, $carrier_accounts ); ?>
 							</td>
 						</tr>
+						<?php } ?>
 					<?php } ?>
 				</tbody>
 			</table>
@@ -344,10 +353,10 @@ class CarrierSettings {
 			</div>
 
 				<?php
-				$this->render_carrier_config_form( $slug, $name, 'sandbox', $sandbox_account );
-				$this->render_carrier_config_form( $slug, $name, 'production', $prod_account );
+				$this->render_carrier_config_form( $slug, 'sandbox', $sandbox_account );
+				$this->render_carrier_config_form( $slug, 'production', $prod_account );
 			} else {
-				$this->render_carrier_config_form( $slug, $name, 'production', $prod_account, true );
+				$this->render_carrier_config_form( $slug, 'production', $prod_account, true );
 			}
 			?>
 		</div>
@@ -366,12 +375,11 @@ class CarrierSettings {
 	 * @since 1.0.0
 	 *
 	 * @param  string                    $slug         Carrier slug.
-	 * @param  string                    $name         Carrier display name.
 	 * @param  string                    $env          Environment: 'sandbox' or 'production'.
 	 * @param  array<string, mixed>|null $api_account  API account data for pre-filling state.
 	 * @param  bool                      $force_active Force this panel to render in the active state regardless of the environment.
 	 */
-	private function render_carrier_config_form( string $slug, string $name, string $env, ?array $api_account = null, bool $force_active = false ): void {
+	private function render_carrier_config_form( string $slug, string $env, ?array $api_account = null, bool $force_active = false ): void {
 		$fields       = $this->carrier_service->get_credential_fields( $slug );
 		$is_connected = ! empty( $api_account ) && ! empty( $api_account['has_credentials'] );
 		$is_active    = ! empty( $api_account ) && ! empty( $api_account['is_active'] );
@@ -442,6 +450,9 @@ class CarrierSettings {
 					if ( ! in_array( $input_type, array( 'text', 'password', 'number', 'select' ), true ) ) {
 						continue;
 					}
+					if ( ! empty( $field['dynamic_source'] ) && ! empty( $field['settings_field'] ) ) {
+						continue;
+					}
 					$placeholder = '';
 					$field_value = '';
 					$saved_value = '';
@@ -477,8 +488,19 @@ class CarrierSettings {
 										?>
 										data-shipbg-dynamic-source="<?php echo esc_attr( $dynamic_source ); ?>"<?php endif; ?>
 								>
-									<option value=""><?php esc_html_e( '— Select —', 'shipbg-for-woocommerce' ); ?></option>
-									<?php if ( '' !== $saved_value ) : ?>
+									<?php
+									$static_options = isset( $field['options'] ) && is_array( $field['options'] ) ? $field['options'] : array();
+									$default_value  = isset( $field['default'] ) ? (string) $field['default'] : '';
+									$selected_value = '' !== $saved_value ? $saved_value : $default_value;
+									?>
+								<option value=""><?php esc_html_e( '— Select —', 'shipbg-for-woocommerce' ); ?></option>
+									<?php if ( ! empty( $static_options ) ) : ?>
+										<?php foreach ( $static_options as $opt_value => $opt_label ) : ?>
+											<option value="<?php echo esc_attr( (string) $opt_value ); ?>"<?php echo (string) $opt_value === $selected_value ? ' selected' : ''; ?>>
+												<?php echo esc_html( (string) $opt_label ); ?>
+											</option>
+										<?php endforeach; ?>
+									<?php elseif ( '' !== $saved_value ) : ?>
 										<option value="<?php echo esc_attr( $saved_value ); ?>" selected><?php echo esc_html( $saved_value ); ?></option>
 									<?php endif; ?>
 								</select>
@@ -523,7 +545,7 @@ class CarrierSettings {
 				</tbody>
 			</table>
 
-			<?php if ( 'postone' === $slug ) { ?>
+			<?php if ( 'postone' === $slug && $is_connected ) { ?>
 				<?php
 				$raw_enabled = $api_account['sender_config']['enabled_products'] ?? null;
 				if ( is_array( $raw_enabled ) && ! empty( $raw_enabled ) ) {
@@ -650,6 +672,32 @@ class CarrierSettings {
 					: array();
 				?>
 				<?php $this->render_carrier_defaults( 'speedy', $env_prefix, $speedy_defaults, $is_connected ); ?>
+			<?php } ?>
+
+			<?php if ( 'sameday' === $slug && $is_connected ) { ?>
+				<?php
+				$sameday_sender_config = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
+					? $api_account['sender_config']
+					: array();
+				$sameday_stored_pickup = isset( $sameday_sender_config['pickup_point_id'] ) ? (string) $sameday_sender_config['pickup_point_id'] : '';
+				?>
+				<div class="shipbg-sameday-pickup-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
+					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Pickup Point (Warehouse)', 'shipbg-for-woocommerce' ); ?></h4>
+					<p class="description" style="margin: 0 0 8px;">
+						<?php esc_html_e( 'Loaded live from Sameday. Pick the merchant warehouse where parcels are collected.', 'shipbg-for-woocommerce' ); ?>
+					</p>
+					<select
+						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>sameday-pickup-point"
+						class="shipbg-setting-field shipbg-dynamic-select"
+						data-setting="pickup_point_id"
+						data-shipbg-dynamic-source="pickup_points"
+						data-shipbg-saved-value="<?php echo esc_attr( $sameday_stored_pickup ); ?>"
+						style="min-width: 300px;"
+					>
+						<option value=""><?php esc_html_e( '— Loading pickup points… —', 'shipbg-for-woocommerce' ); ?></option>
+					</select>
+					<p class="shipbg-sameday-pickup-error description" style="color:#a00; display:none;"></p>
+				</div>
 			<?php } ?>
 
 			<?php if ( 'econt' === $slug && $is_connected ) { ?>
@@ -1218,7 +1266,7 @@ class CarrierSettings {
 	private function get_api_accounts_map(): array {
 		try {
 			$accounts = $this->carrier_service->list_accounts();
-		} catch ( ApiException $e ) {
+		} catch ( ApiException ) {
 			return array();
 		}
 

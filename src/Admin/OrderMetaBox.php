@@ -1005,7 +1005,10 @@ class OrderMetaBox {
 	 * @return array<string, string> Carrier slug to display name map.
 	 */
 	private function get_carriers() {
-		return CarrierService::get_supported_carriers();
+		return array_diff_key(
+			CarrierService::get_supported_carriers(),
+			array_flip( CarrierService::get_unavailable_carriers() )
+		);
 	}
 
 	/**
@@ -1039,7 +1042,7 @@ class OrderMetaBox {
 		$account_ids = array();
 		foreach ( $active as $account ) {
 			$slug = $account['carrier'] ?? '';
-			if ( '' === $slug ) {
+			if ( '' === $slug || CarrierService::is_carrier_unavailable( (string) $slug ) ) {
 				continue;
 			}
 			$configured[] = $slug;
