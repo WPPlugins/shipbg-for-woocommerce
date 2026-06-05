@@ -55,7 +55,7 @@ class TrackingEndpoint extends RestController {
 					'callback'            => array( $this, 'get_item' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 					'args'                => array(
-						'code' => array(
+						'code'    => array(
 							'required'          => true,
 							'type'              => 'string',
 							'description'       => __( 'Tracking code.', 'shipbg-for-woocommerce' ),
@@ -69,6 +69,13 @@ class TrackingEndpoint extends RestController {
 								}
 								return true;
 							},
+						),
+						'refresh' => array(
+							'required'          => false,
+							'type'              => 'boolean',
+							'default'           => false,
+							'description'       => __( 'When true, live-poll the carrier before returning events.', 'shipbg-for-woocommerce' ),
+							'sanitize_callback' => 'rest_sanitize_boolean',
 						),
 					),
 				),
@@ -105,7 +112,15 @@ class TrackingEndpoint extends RestController {
 
 			$client           = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$tracking_service = new TrackingService( $client );
-			$events           = $tracking_service->get_events( $shipment_id );
+
+			// Two modes on one endpoint:
+			// - default (page load): read already-stored events (cheap, no
+			// carrier hit) so the timeline shows on first view without a click.
+			// - ?refresh=1 (button): live-poll the carrier for fresh status.
+			$do_refresh = (bool) $request->get_param( 'refresh' );
+			$events     = $do_refresh
+				? $tracking_service->refresh_events( $shipment_id )
+				: $tracking_service->get_events( $shipment_id );
 
 			$tracking = array(
 				'tracking_code' => $shipment_id,

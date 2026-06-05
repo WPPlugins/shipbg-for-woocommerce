@@ -265,6 +265,23 @@ class Settings extends \WC_Settings_Page {
 				),
 			);
 			$fields[] = array(
+				'title'             => __( 'Pickup price', 'shipbg-for-woocommerce' ),
+				'type'              => 'text',
+				'id'                => 'shipbg_fallback_' . $slug . '_pickup_amount',
+				'default'           => '',
+				'css'               => 'width: 8em;',
+				'custom_attributes' => array(
+					'inputmode' => 'decimal',
+					'pattern'   => '[0-9]+([.][0-9]+)?',
+				),
+			);
+			$fields[] = array(
+				'title'   => __( 'Pickup enabled', 'shipbg-for-woocommerce' ),
+				'type'    => 'checkbox',
+				'id'      => 'shipbg_fallback_' . $slug . '_pickup_enabled',
+				'default' => 'no',
+			);
+			$fields[] = array(
 				'title'   => __( 'Currency', 'shipbg-for-woocommerce' ),
 				'type'    => 'select',
 				'id'      => 'shipbg_fallback_' . $slug . '_currency',
@@ -798,8 +815,99 @@ class Settings extends \WC_Settings_Page {
 			return;
 		}
 
+		if ( 'fallback_rates' === $current_section ) {
+			$this->render_fallback_rates();
+
+			return;
+		}
+
 		// Connection, General, and Sender all use the standard WC settings output.
 		parent::output();
+	}
+
+	/**
+	 * Render the Fallback Rates section as a single compact, WordPress-native
+	 * table — one row per carrier (Carrier | Enabled | Price | Currency) —
+	 * instead of WooCommerce's default one-field-per-row layout, which sprawled
+	 * each carrier across three full-width rows.
+	 *
+	 * Inputs are named after the same option ids declared in
+	 * get_fallback_rates_settings(), so the standard WooCommerce save path
+	 * (parent::save() → save_fields()) persists them unchanged.
+	 */
+	private function render_fallback_rates(): void {
+		$carriers = array(
+			'speedy'  => __( 'Speedy', 'shipbg-for-woocommerce' ),
+			'econt'   => __( 'Econt', 'shipbg-for-woocommerce' ),
+			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
+			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
+			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
+		);
+
+		$currency_options = array( 'EUR', 'BGN', 'GBP', 'USD', 'RON' );
+
+		echo '<h2>' . esc_html__( 'Fallback Rates', 'shipbg-for-woocommerce' ) . '</h2>';
+		echo '<p class="description" style="max-width: 780px;">';
+		echo esc_html__(
+			'Guaranteed rate to offer when the live rate calculation fails for all carriers. When any fallback below is enabled AND the backend returns no rates, the plugin registers a flat shipping option per enabled carrier so the customer can still complete checkout. Prices are per-package, entered in major currency units (e.g. 5.50).',
+			'shipbg-for-woocommerce'
+		);
+		echo '</p>';
+
+		echo '<table class="widefat striped shipbg-fallback-table" style="max-width: 780px; margin-top: 12px;">';
+		echo '<thead><tr>';
+		echo '<th scope="col">' . esc_html__( 'Carrier', 'shipbg-for-woocommerce' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Enabled', 'shipbg-for-woocommerce' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Price', 'shipbg-for-woocommerce' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Pickup', 'shipbg-for-woocommerce' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Pickup price', 'shipbg-for-woocommerce' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Currency', 'shipbg-for-woocommerce' ) . '</th>';
+		echo '</tr></thead>';
+		echo '<tbody>';
+
+		foreach ( $carriers as $slug => $label ) {
+			$enabled_id  = 'shipbg_fallback_' . $slug . '_enabled';
+			$amount_id   = 'shipbg_fallback_' . $slug . '_amount';
+			$currency_id = 'shipbg_fallback_' . $slug . '_currency';
+
+			$enabled  = 'yes' === get_option( $enabled_id, 'no' );
+			$amount   = (string) get_option( $amount_id, '' );
+			$currency = (string) get_option( $currency_id, 'EUR' );
+
+			$pickup_enabled_id = 'shipbg_fallback_' . $slug . '_pickup_enabled';
+			$pickup_amount_id  = 'shipbg_fallback_' . $slug . '_pickup_amount';
+			$pickup_enabled    = 'yes' === get_option( $pickup_enabled_id, 'no' );
+			$pickup_amount     = (string) get_option( $pickup_amount_id, '' );
+
+			echo '<tr>';
+			echo '<td><strong>' . esc_html( $label ) . '</strong></td>';
+
+			echo '<td><label>';
+			echo '<input type="checkbox" name="' . esc_attr( $enabled_id ) . '" value="1"' . checked( $enabled, true, false ) . ' /> ';
+			echo esc_html__( 'Enable', 'shipbg-for-woocommerce' );
+			echo '</label></td>';
+
+			echo '<td><input type="text" name="' . esc_attr( $amount_id ) . '" value="' . esc_attr( $amount ) . '" ';
+			echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00" style="width: 7em;" /></td>';
+
+			echo '<td><label>';
+			echo '<input type="checkbox" name="' . esc_attr( $pickup_enabled_id ) . '" value="1"' . checked( $pickup_enabled, true, false ) . ' /> ';
+			echo esc_html__( 'Enable', 'shipbg-for-woocommerce' );
+			echo '</label></td>';
+
+			echo '<td><input type="text" name="' . esc_attr( $pickup_amount_id ) . '" value="' . esc_attr( $pickup_amount ) . '" ';
+			echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00" style="width: 7em;" /></td>';
+
+			echo '<td><select name="' . esc_attr( $currency_id ) . '" style="width: 6em;">';
+			foreach ( $currency_options as $code ) {
+				echo '<option value="' . esc_attr( $code ) . '"' . selected( $currency, $code, false ) . '>' . esc_html( $code ) . '</option>';
+			}
+			echo '</select></td>';
+
+			echo '</tr>';
+		}
+
+		echo '</tbody></table>';
 	}
 
 	/**

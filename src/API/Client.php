@@ -454,7 +454,8 @@ class Client {
 	 * @return void
 	 */
 	private function throw_for_http_status( $status_code, array $body_data, $response ) {
-		$message = $this->resolve_error_message( $status_code, $body_data );
+		$message      = $this->resolve_error_message( $status_code, $body_data );
+		$problem_type = isset( $body_data['type'] ) && is_string( $body_data['type'] ) ? $body_data['type'] : null;
 
 		if ( 401 === $status_code ) {
 			throw new AuthenticationException( esc_html( $message ), 401 );
@@ -470,7 +471,7 @@ class Client {
 
 		if ( 422 === $status_code ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- normalize_validation_errors returns array, not output.
-			throw new ValidationException( esc_html( $message ), $this->normalize_validation_errors( $body_data ), 422 );
+			throw new ValidationException( esc_html( $message ), $this->normalize_validation_errors( $body_data ), 422, 0, null, $problem_type );
 		}
 
 		if ( 429 === $status_code ) {
@@ -478,7 +479,8 @@ class Client {
 			throw new RateLimitException( esc_html( $message ), 429, $this->get_retry_after_seconds( $response ) );
 		}
 
-		throw new ApiException( esc_html( $message ), (int) $status_code );
+		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $problem_type is a machine error-type id, not rendered output.
+		throw new ApiException( esc_html( $message ), (int) $status_code, 0, null, $problem_type );
 	}
 
 	/**

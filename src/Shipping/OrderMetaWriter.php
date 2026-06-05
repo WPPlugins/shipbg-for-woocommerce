@@ -77,6 +77,8 @@ class OrderMetaWriter {
 		$carrier_account_id = $this->resolve_carrier_account_id( $item, $chosen_option );
 		$service_type       = $this->resolve_service_type( $item, $chosen_option, $pickup_id );
 
+		$is_fallback_office = ( 'door_to_office' === $service_type ) && '' === trim( $pickup_id ) && '' !== trim( $pickup_name );
+
 		$item->update_meta_data( '_shipbg_pickup_point_id', $pickup_id );
 		$item->update_meta_data( '_shipbg_pickup_point_name', $pickup_name );
 		$item->update_meta_data( '_shipbg_carrier', $carrier );
@@ -84,6 +86,7 @@ class OrderMetaWriter {
 		$item->update_meta_data( '_shipbg_carrier_account_id', $carrier_account_id );
 		$item->update_meta_data( '_shipbg_service_type', $service_type );
 		$item->update_meta_data( 'service_type', $service_type );
+		$item->update_meta_data( '_shipbg_pickup_fallback', $is_fallback_office ? 'yes' : 'no' );
 
 		$order->update_meta_data( '_shipbg_pickup_point_id', $pickup_id );
 		$order->update_meta_data( '_shipbg_pickup_point_name', $pickup_name );
@@ -91,6 +94,12 @@ class OrderMetaWriter {
 		$order->update_meta_data( '_shipbg_service_code', $service_code );
 		$order->update_meta_data( '_shipbg_carrier_account_id', $carrier_account_id );
 		$order->update_meta_data( '_shipbg_service_type', $service_type );
+		$order->update_meta_data( '_shipbg_pickup_fallback', $is_fallback_office ? 'yes' : 'no' );
+
+		if ( $is_fallback_office ) {
+			$item->update_meta_data( '_shipbg_fallback_office_request', $pickup_name );
+			$order->update_meta_data( '_shipbg_fallback_office_request', $pickup_name );
+		}
 
 		if ( '' !== $rate_amount && is_numeric( $rate_amount ) ) {
 			$order->update_meta_data( '_shipbg_rate_amount', (string) (int) $rate_amount );

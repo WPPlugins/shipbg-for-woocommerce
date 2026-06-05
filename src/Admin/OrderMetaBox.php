@@ -125,12 +125,15 @@ class OrderMetaBox {
 						'_shipbg_carrier_shipment_id',
 						'_shipbg_credit_coupon',
 						'_shipbg_delivery_type',
+						'_shipbg_fallback_office_request',
 						'_shipbg_label_url',
 						'_shipbg_metabox_settings',
+						'_shipbg_pickup_fallback',
 						'_shipbg_pickup_point_id',
 						'_shipbg_pickup_point_name',
 						'_shipbg_rate_amount',
 						'_shipbg_rate_currency',
+						'_shipbg_rate_snapshot',
 						'_shipbg_service_code',
 						'_shipbg_service_type',
 						'_shipbg_status',
@@ -652,7 +655,7 @@ class OrderMetaBox {
 			'shipbg-order-metabox',
 			SHIPBG_PLUGIN_URL . 'assets/css/admin/order-metabox.css',
 			array(),
-			SHIPBG_VERSION
+			$this->asset_version( 'assets/css/admin/order-metabox.css' )
 		);
 
 		\call_user_func(
@@ -660,7 +663,7 @@ class OrderMetaBox {
 			'shipbg-rest-client',
 			SHIPBG_PLUGIN_URL . 'assets/js/utils/rest-client.js',
 			array( 'jquery' ),
-			SHIPBG_VERSION,
+			$this->asset_version( 'assets/js/utils/rest-client.js' ),
 			true
 		);
 		\call_user_func(
@@ -678,7 +681,7 @@ class OrderMetaBox {
 			'shipbg-order-metabox',
 			SHIPBG_PLUGIN_URL . 'assets/js/admin/order-metabox.js',
 			array( 'jquery', 'wc-admin-meta-boxes', 'shipbg-rest-client' ),
-			SHIPBG_VERSION,
+			$this->asset_version( 'assets/js/admin/order-metabox.js' ),
 			true
 		);
 
@@ -687,6 +690,15 @@ class OrderMetaBox {
 		$speedy_account_id  = $account_ids['speedy'] ?? '';
 		$postone_account_id = $account_ids['postone'] ?? '';
 		$all_defaults       = $this->get_all_carrier_defaults();
+
+		// Derive the WC_Order for the current edit screen (HPOS or legacy CPT).
+		$order_id = 'woocommerce_page_wc-orders' === $screen->id
+			? absint( $_GET['id'] ?? 0 ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			: ( isset( $GLOBALS['post']->ID ) ? absint( $GLOBALS['post']->ID ) : 0 );
+		$order    = $order_id ? wc_get_order( $order_id ) : null;
+
+		$address_service = new \ShipBG\WooCommerce\Services\OrderAddressService();
+		$delivery        = $order instanceof \WC_Order ? $address_service->read_delivery_address( $order ) : array();
 
 		\call_user_func(
 			'wp_localize_script',
@@ -704,8 +716,36 @@ class OrderMetaBox {
 				'econtAccountId'   => $econt_account_id,
 				'speedyAccountId'  => $speedy_account_id,
 				'postoneAccountId' => $postone_account_id,
+				'addressFix'       => $order instanceof \WC_Order ? array(
+					'recipient' => array(
+						'name'     => $order->get_formatted_shipping_full_name() ? $order->get_formatted_shipping_full_name() : $order->get_formatted_billing_full_name(),
+						'phone'    => $order->get_shipping_phone() ? $order->get_shipping_phone() : $order->get_billing_phone(),
+						'email'    => $order->get_billing_email(),
+						'original' => trim( ( $delivery['address_1'] ?? '' ) . ' ' . ( $delivery['address_2'] ?? '' ) ),
+					),
+					'delivery'  => $delivery,
+				) : array(),
 			)
 		);
+	}
+
+	/**
+	 * Cache-busting version for an admin asset. In dev (WP_DEBUG) returns the
+	 * file's mtime so the browser re-downloads on every change (no manual hard
+	 * refresh while iterating); in prod returns the stable plugin version.
+	 *
+	 * @param string $relative Asset path relative to the plugin dir.
+	 */
+	private function asset_version( string $relative ): string {
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- @ guards a filemtime race on a known asset; the false-check below handles failure.
+			$mtime = @filemtime( SHIPBG_PLUGIN_DIR . $relative );
+			if ( false !== $mtime ) {
+				return (string) $mtime;
+			}
+		}
+
+		return SHIPBG_VERSION;
 	}
 
 	/**
@@ -771,12 +811,16 @@ class OrderMetaBox {
 		$max_width    = 0.0;
 		$max_height   = 0.0;
 
+		$product_names = array();
+
 		foreach ( $order->get_items() as $item ) {
 			$product = $item->get_product();
 
 			if ( ! $product ) {
 				continue;
 			}
+
+			$product_names[] = $item->get_name();
 
 			$quantity    = (int) $item->get_quantity();
 			$item_weight = (float) $product->get_weight();
@@ -921,6 +965,11 @@ class OrderMetaBox {
 			if ( isset( $saved[ $pk ] ) && ( '' !== $saved[ $pk ] || empty( $postone_defaults[ $pk ] ) ) ) {
 				$postone_defaults[ $pk ] = $saved[ $pk ];
 			}
+		}
+
+		// Default the PostOne content description to the order's products (max 60 chars).
+		if ( empty( $postone_defaults['default_content'] ) && ! empty( $product_names ) ) {
+			$postone_defaults['default_content'] = mb_substr( implode( ', ', $product_names ), 0, 60 );
 		}
 
 		$defaults['speedy_defaults']  = $speedy_defaults;
@@ -1185,41 +1234,70 @@ class OrderMetaBox {
 	 */
 	private function get_i18n_strings(): array {
 		return array(
-			'creating'                => __( 'Creating shipment...', 'shipbg-for-woocommerce' ),
-			'created'                 => __( 'Shipment created successfully!', 'shipbg-for-woocommerce' ),
-			'error'                   => __( 'Error creating shipment.', 'shipbg-for-woocommerce' ),
-			'confirm'                 => __( 'Create shipment for this order?', 'shipbg-for-woocommerce' ),
-			'generating'              => __( 'Generating label...', 'shipbg-for-woocommerce' ),
-			'generated'               => __( 'Label generated successfully!', 'shipbg-for-woocommerce' ),
-			'required'                => __( 'Please fill in all required fields.', 'shipbg-for-woocommerce' ),
-			'refreshing'              => __( 'Refreshing tracking...', 'shipbg-for-woocommerce' ),
-			'refreshed'               => __( 'Tracking updated.', 'shipbg-for-woocommerce' ),
-			'cancelling'              => __( 'Cancelling shipment...', 'shipbg-for-woocommerce' ),
-			'cancelled'               => __( 'Shipment cancelled.', 'shipbg-for-woocommerce' ),
-			'confirmCancel'           => __( 'Are you sure you want to cancel this shipment? This action cannot be undone.', 'shipbg-for-woocommerce' ),
-			'creatingReturn'          => __( 'Creating return...', 'shipbg-for-woocommerce' ),
-			'returnCreated'           => __( 'Return shipment created successfully!', 'shipbg-for-woocommerce' ),
-			'returnReasonReq'         => __( 'Please provide a return reason.', 'shipbg-for-woocommerce' ),
-			'copied'                  => __( 'Copied!', 'shipbg-for-woocommerce' ),
-			'labelError'              => __( 'Error generating label.', 'shipbg-for-woocommerce' ),
-			'cancelError'             => __( 'Error cancelling shipment.', 'shipbg-for-woocommerce' ),
-			'returnError'             => __( 'Error creating return.', 'shipbg-for-woocommerce' ),
-			'trackingError'           => __( 'Error refreshing tracking.', 'shipbg-for-woocommerce' ),
-			'speedyOfficePlaceholder' => __( '— Use default sender office —', 'shipbg-for-woocommerce' ),
-			'hsCodePlaceholder'       => __( '— Search HS tariff code… —', 'shipbg-for-woocommerce' ),
-			'showAllEvents'           => __( 'Show all events', 'shipbg-for-woocommerce' ),
-			'hideEvents'              => __( 'Hide events', 'shipbg-for-woocommerce' ),
-			'codPriceChange'          => __( 'COD order — the courier will collect the updated amount.', 'shipbg-for-woocommerce' ),
-			'unpaidPriceChange'       => __( 'The order total will be updated.', 'shipbg-for-woocommerce' ),
+			'creating'                  => __( 'Creating shipment...', 'shipbg-for-woocommerce' ),
+			'created'                   => __( 'Shipment created successfully!', 'shipbg-for-woocommerce' ),
+			'error'                     => __( 'Error creating shipment.', 'shipbg-for-woocommerce' ),
+			'confirm'                   => __( 'Create shipment for this order?', 'shipbg-for-woocommerce' ),
+			'generating'                => __( 'Generating label...', 'shipbg-for-woocommerce' ),
+			'generated'                 => __( 'Label generated successfully!', 'shipbg-for-woocommerce' ),
+			'required'                  => __( 'Please fill in all required fields.', 'shipbg-for-woocommerce' ),
+			'refreshing'                => __( 'Refreshing tracking...', 'shipbg-for-woocommerce' ),
+			'refreshed'                 => __( 'Tracking updated.', 'shipbg-for-woocommerce' ),
+			'noTrackingEvents'          => __( 'No tracking events yet.', 'shipbg-for-woocommerce' ),
+			'cancelling'                => __( 'Cancelling shipment...', 'shipbg-for-woocommerce' ),
+			'cancelled'                 => __( 'Shipment cancelled.', 'shipbg-for-woocommerce' ),
+			'confirmCancel'             => __( 'Are you sure you want to cancel this shipment? This action cannot be undone.', 'shipbg-for-woocommerce' ),
+			'creatingReturn'            => __( 'Creating return...', 'shipbg-for-woocommerce' ),
+			'returnCreated'             => __( 'Return shipment created successfully!', 'shipbg-for-woocommerce' ),
+			'returnReasonReq'           => __( 'Please provide a return reason.', 'shipbg-for-woocommerce' ),
+			'copied'                    => __( 'Copied!', 'shipbg-for-woocommerce' ),
+			'labelError'                => __( 'Error generating label.', 'shipbg-for-woocommerce' ),
+			'cancelError'               => __( 'Error cancelling shipment.', 'shipbg-for-woocommerce' ),
+			'returnError'               => __( 'Error creating return.', 'shipbg-for-woocommerce' ),
+			'trackingError'             => __( 'Error refreshing tracking.', 'shipbg-for-woocommerce' ),
+			'speedyOfficePlaceholder'   => __( '— Use default sender office —', 'shipbg-for-woocommerce' ),
+			'hsCodePlaceholder'         => __( '— Search HS tariff code… —', 'shipbg-for-woocommerce' ),
+			'showAllEvents'             => __( 'Show all events', 'shipbg-for-woocommerce' ),
+			'hideEvents'                => __( 'Hide events', 'shipbg-for-woocommerce' ),
+			'codPriceChange'            => __( 'COD order — the courier will collect the updated amount.', 'shipbg-for-woocommerce' ),
+			'unpaidPriceChange'         => __( 'The order total will be updated.', 'shipbg-for-woocommerce' ),
 			/* translators: %s: shipping price delta value with currency. */
-			'refundTo'                => __( 'Refund %s to customer', 'shipbg-for-woocommerce' ),
+			'refundTo'                  => __( 'Refund %s to customer', 'shipbg-for-woocommerce' ),
 			/* translators: %s: shipping price delta value with currency. */
-			'issueCredit'             => __( 'Issue %s store credit', 'shipbg-for-woocommerce' ),
-			'applying'                => __( 'Applying...', 'shipbg-for-woocommerce' ),
-			'settingsChanged'         => __( 'Settings changed — recalculate before creating a shipment.', 'shipbg-for-woocommerce' ),
+			'issueCredit'               => __( 'Issue %s store credit', 'shipbg-for-woocommerce' ),
+			'applying'                  => __( 'Applying...', 'shipbg-for-woocommerce' ),
+			'settingsChanged'           => __( 'Settings changed — recalculate before creating a shipment.', 'shipbg-for-woocommerce' ),
 			/* translators: %d: number of seconds to wait before retrying. */
-			'rateLimited'             => __( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
-			'rateLimitExpired'        => __( 'You can retry now.', 'shipbg-for-woocommerce' ),
+			'rateLimited'               => __( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
+			'rateLimitExpired'          => __( 'You can retry now.', 'shipbg-for-woocommerce' ),
+			'addrFixTitle'              => __( 'Econt: address needs fixing', 'shipbg-for-woocommerce' ),
+			'addrFixIntro'              => __( 'Econt could not resolve this delivery address.', 'shipbg-for-woocommerce' ),
+			'addrFixRecipient'          => __( 'Recipient', 'shipbg-for-woocommerce' ),
+			'addrFixTyped'              => __( 'Customer typed', 'shipbg-for-woocommerce' ),
+			'addrFixCheck'              => __( 'Check address', 'shipbg-for-woocommerce' ),
+			'addrFixSaveCreate'         => __( 'Save & create', 'shipbg-for-woocommerce' ),
+			'addrFixClose'              => __( 'Close (fix later)', 'shipbg-for-woocommerce' ),
+			'addrFixValid'              => __( 'Valid — Econt reads this as:', 'shipbg-for-woocommerce' ),
+			'addrFixInvalid'            => __( 'Still unresolved.', 'shipbg-for-woocommerce' ),
+			'addrFixStale'              => __( 'Address changed — press Check.', 'shipbg-for-woocommerce' ),
+			'addrFixLine1'              => __( 'Address line 1', 'shipbg-for-woocommerce' ),
+			'addrFixLine2'              => __( 'Address line 2', 'shipbg-for-woocommerce' ),
+			'addrFixCity'               => __( 'City', 'shipbg-for-woocommerce' ),
+			'addrFixPostcode'           => __( 'Post code', 'shipbg-for-woocommerce' ),
+			'addrModeFreeText'          => __( 'Free text', 'shipbg-for-woocommerce' ),
+			'addrModeAdvanced'          => __( 'Advanced — Econt directory', 'shipbg-for-woocommerce' ),
+			'addrAdvCity'               => __( 'City', 'shipbg-for-woocommerce' ),
+			'addrAdvCityPlaceholder'    => __( 'Search Econt cities…', 'shipbg-for-woocommerce' ),
+			'addrAdvTypeStreet'         => __( 'Street + No.', 'shipbg-for-woocommerce' ),
+			'addrAdvTypeQuarter'        => __( 'Quarter + details', 'shipbg-for-woocommerce' ),
+			'addrAdvStreet'             => __( 'Street', 'shipbg-for-woocommerce' ),
+			'addrAdvStreetPlaceholder'  => __( 'Search streets…', 'shipbg-for-woocommerce' ),
+			'addrAdvNo'                 => __( 'No.', 'shipbg-for-woocommerce' ),
+			'addrAdvOther'              => __( 'Other (floor / apt)', 'shipbg-for-woocommerce' ),
+			'addrAdvQuarter'            => __( 'Quarter', 'shipbg-for-woocommerce' ),
+			'addrAdvQuarterPlaceholder' => __( 'Search quarters…', 'shipbg-for-woocommerce' ),
+			'addrAdvOtherQuarter'       => __( 'Other (block / entrance)', 'shipbg-for-woocommerce' ),
+			'addrAdvPickCityFirst'      => __( 'Pick a city first', 'shipbg-for-woocommerce' ),
 		);
 	}
 

@@ -1505,6 +1505,106 @@ msgstr "Твърде много заявки. Моля, опитайте отн�
 msgid "You can retry now."
 msgstr "Можете да опитате отново сега."
 
+#: src/Admin/OrderMetaBox.php:1244
+msgid "Econt: address needs fixing"
+msgstr "Econt: адресът трябва да се коригира"
+
+#: src/Admin/OrderMetaBox.php:1245
+msgid "Econt could not resolve this delivery address."
+msgstr "Econt не можа да разпознае този адрес за доставка."
+
+#: src/Admin/OrderMetaBox.php:1248
+msgid "Customer typed"
+msgstr "Клиентът е въвел"
+
+#: src/Admin/OrderMetaBox.php:1249
+msgid "Check address"
+msgstr "Провери адреса"
+
+#: src/Admin/OrderMetaBox.php:1250
+msgid "Save & create"
+msgstr "Запази и създай"
+
+#: src/Admin/OrderMetaBox.php:1251
+msgid "Close (fix later)"
+msgstr "Затвори (коригирай по-късно)"
+
+#: src/Admin/OrderMetaBox.php:1252
+msgid "Valid — Econt reads this as:"
+msgstr "Валиден — Econt го разчита като:"
+
+#: src/Admin/OrderMetaBox.php:1253
+msgid "Still unresolved."
+msgstr "Все още неразпознат."
+
+#: src/Admin/OrderMetaBox.php:1254
+msgid "Address changed — press Check."
+msgstr "Адресът е променен — натисни „Провери“."
+
+#: src/Admin/OrderMetaBox.php:1255
+msgid "Address line 1"
+msgstr "Адрес ред 1"
+
+#: src/Admin/OrderMetaBox.php:1256
+msgid "Address line 2"
+msgstr "Адрес ред 2"
+
+#: src/Admin/OrderMetaBox.php:1258
+msgid "Post code"
+msgstr "Пощенски код"
+
+#: src/Admin/OrderMetaBox.php:1260
+msgid "Fix address"
+msgstr "Коригирай адреса"
+
+#: src/Admin/OrderMetaBox.php:1258
+msgid "Free text"
+msgstr "Свободен текст"
+
+#: src/Admin/OrderMetaBox.php:1259
+msgid "Advanced — Econt directory"
+msgstr "Разширен — Econt указател"
+
+#: src/Admin/OrderMetaBox.php:1261
+msgid "Search Econt cities…"
+msgstr "Търси градове в Econt…"
+
+#: src/Admin/OrderMetaBox.php:1262
+msgid "Street + No."
+msgstr "Улица + №"
+
+#: src/Admin/OrderMetaBox.php:1263
+msgid "Quarter + details"
+msgstr "Квартал + детайли"
+
+#: src/Admin/OrderMetaBox.php:1265
+msgid "Search streets…"
+msgstr "Търси улици…"
+
+#: src/Admin/OrderMetaBox.php:1266
+msgid "No."
+msgstr "№"
+
+#: src/Admin/OrderMetaBox.php:1267
+msgid "Other (floor / apt)"
+msgstr "Друго (етаж / ап.)"
+
+#: src/Admin/OrderMetaBox.php:1268
+msgid "Quarter"
+msgstr "Квартал"
+
+#: src/Admin/OrderMetaBox.php:1269
+msgid "Search quarters…"
+msgstr "Търси квартали…"
+
+#: src/Admin/OrderMetaBox.php:1270
+msgid "Other (block / entrance)"
+msgstr "Друго (блок / вход)"
+
+#: src/Admin/OrderMetaBox.php:1271
+msgid "Pick a city first"
+msgstr "Първо изберете град"
+
 #. translators: %d: monthly shipment limit number
 #: src/Admin/OrderMetaBox.php:1278 src/Admin/Settings.php:698
 #, php-format

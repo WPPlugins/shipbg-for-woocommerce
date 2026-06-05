@@ -242,6 +242,7 @@ class ClassicCheckoutHandler {
 					'decimal'  => get_option( 'woocommerce_price_decimal_sep', '.' ),
 					'thousand' => get_option( 'woocommerce_price_thousand_sep', ',' ),
 				),
+				'is_fallback'        => ! empty( $delivery_options['is_fallback'] ),
 				'session'            => array(
 					'shipbg_pickup_point_id'   => (string) $this->get_session_value( 'shipbg_pickup_point_id', '' ),
 					'shipbg_carrier_point_id'  => (string) $this->get_session_value( 'shipbg_carrier_point_id', '' ),
@@ -327,6 +328,17 @@ class ClassicCheckoutHandler {
 
 		if ( 'shipbg_pickup_point' !== $chosen ) {
 			return;
+		}
+
+		$delivery_options = $this->get_delivery_options();
+		$is_fallback      = ! empty( $delivery_options['is_fallback'] );
+
+		if ( $is_fallback ) {
+			$pickup_name = (string) $this->get_session_value( 'shipbg_pickup_point_name', '' );
+			if ( '' === trim( $pickup_name ) ) {
+				$errors->add( 'shipbg_pickup_point_required', __( 'Please enter your preferred pickup office to continue.', 'shipbg-for-woocommerce' ) );
+			}
+			return; // Fallback has no office id — skip the real-office id-format checks below.
 		}
 
 		$pickup_id   = (string) $this->get_session_value( 'shipbg_pickup_point_id', '' );

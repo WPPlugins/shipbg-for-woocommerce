@@ -930,3 +930,37 @@ body.shipbg-map-open {
 .shipbg-recommendation:focus-visible {
     box-shadow: 0 0 0 2px #222;
 }
+
+/*
+ * -------------------------------------------------------------------------
+ * Fallback pickup office (free-text, shown when the backend is unreachable).
+ * -------------------------------------------------------------------------
+ */
+.shipbg-fallback-office {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 15px;
+}
+.shipbg-fallback-office label {
+    font-weight: 600;
+    font-size: 13px;
+    color: #333;
+    margin: 0;
+}
+.shipbg-fallback-office__input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 14px;
+    line-height: 1.4;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.shipbg-fallback-office__input:focus {
+    border-color: #7f54b3;
+    box-shadow: 0 0 0 1px #7f54b3;
+    outline: none;
+}

@@ -74,6 +74,12 @@ class ShipBGBlocksExtend {
 				'context'     => array( 'view', 'edit' ),
 				'readonly'    => true,
 			),
+			'is_fallback'           => array(
+				'description' => __( 'Whether shipping rates are in fallback mode.', 'shipbg-for-woocommerce' ),
+				'type'        => 'boolean',
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => true,
+			),
 		);
 	}
 
@@ -83,9 +89,13 @@ class ShipBGBlocksExtend {
 	 * @return array<string, mixed>
 	 */
 	public function get_cart_data(): array {
+		$stored      = $this->get_session_value( 'shipbg_delivery_options', array() );
+		$is_fallback = \is_array( $stored ) && ! empty( $stored['is_fallback'] );
+
 		return array(
 			'delivery_type'         => $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' ),
 			'selected_pickup_point' => $this->get_session_value( self::PICKUP_POINT_KEY, null ),
+			'is_fallback'           => $is_fallback,
 		);
 	}
 
@@ -171,12 +181,32 @@ class ShipBGBlocksExtend {
 	 *
 	 * @param  mixed $order  Order object.
 	 * @param  mixed $request  Store API request.
+	 * @throws \Automattic\WooCommerce\StoreApi\Exceptions\RouteException When fallback pickup is selected but office name is empty.
 	 */
 	public function update_order_from_request( $order, $request ): void {
 		unset( $request );
 
 		if ( ! \is_object( $order ) || ! \method_exists( $order, 'update_meta_data' ) ) {
 			return;
+		}
+
+		// Block checkout when the customer chose a fallback (free-text) pickup
+		// rate but left the office name blank.  The session delivery_type is the
+		// canonical signal for "user wants pickup" — it is set in
+		// handle_checkout_update() and read again below to derive service_type.
+		$stored      = $this->get_session_value( 'shipbg_delivery_options', array() );
+		$is_fallback = \is_array( $stored ) && ! empty( $stored['is_fallback'] );
+
+		if ( $is_fallback && 'pickup_point' === $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' ) ) {
+			$point = $this->get_session_value( self::PICKUP_POINT_KEY, null );
+			$name  = \is_array( $point ) && isset( $point['name'] ) ? \trim( (string) $point['name'] ) : '';
+			if ( '' === $name ) {
+				throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+					'shipbg_pickup_point_required',
+					\esc_html__( 'Please enter your preferred pickup office to continue.', 'shipbg-for-woocommerce' ),
+					400
+				);
+			}
 		}
 
 		$delivery_type   = $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' );
@@ -189,22 +219,41 @@ class ShipBGBlocksExtend {
 			$pickup_carrier  = isset( $pickup_point['carrier'] ) ? (string) $pickup_point['carrier'] : '';
 		}
 
+		$pickup_name = \is_array( $pickup_point ) && ! empty( $pickup_point['name'] ) ? (string) $pickup_point['name'] : '';
+
+		// Capture whether the id was originally empty BEFORE the stale-carrier
+		// guard runs.  A genuinely free-text fallback point has no id from the
+		// start ($original_id_empty === true).  A stale/mismatched point has a
+		// non-empty id that the guard will zero ($original_id_empty === false),
+		// which must never be treated as a free-text fallback.
+		$original_id_empty = ( '' === $pickup_point_id );
+
 		// Guard against a pickup point from a different carrier (stale session).
-		if ( '' !== $pickup_carrier && '' !== $pickup_point_id && \strpos( $pickup_point_id, $pickup_carrier ) !== 0 ) {
+		// Skip the guard when id is empty (free-text fallback point has no id).
+		if ( '' !== $pickup_point_id && '' !== $pickup_carrier && \strpos( $pickup_point_id, $pickup_carrier ) !== 0 ) {
 			$pickup_point_id = '';
 		}
 
 		if ( '' !== $pickup_point_id ) {
+			// (a) Real office: id present and matches carrier prefix.
 			$order->update_meta_data( '_shipbg_pickup_point_id', $pickup_point_id );
 
-			if ( \is_array( $pickup_point ) && ! empty( $pickup_point['name'] ) ) {
-				$pp_name = (string) $pickup_point['name'];
-				if ( ! empty( $pickup_point['address'] ) ) {
-					$pp_name .= ', ' . (string) $pickup_point['address'];
-				}
+			$pp_name = $pickup_name;
+			if ( '' !== $pp_name && \is_array( $pickup_point ) && ! empty( $pickup_point['address'] ) ) {
+				$pp_name .= ', ' . (string) $pickup_point['address'];
+			}
+			if ( '' !== $pp_name ) {
 				$order->update_meta_data( '_shipbg_pickup_point_name', $pp_name );
 			}
+		} elseif ( $original_id_empty && '' !== $pickup_name ) {
+			// (b) Free-text fallback: id was originally empty and a name was typed.
+			$order->update_meta_data( '_shipbg_pickup_point_id', '' );
+			$order->update_meta_data( '_shipbg_pickup_point_name', $pickup_name );
+			$order->update_meta_data( '_shipbg_pickup_fallback', 'yes' );
+			$order->update_meta_data( '_shipbg_fallback_office_request', $pickup_name );
 		} else {
+			// (c) Stale/mismatched id (guard zeroed it, $original_id_empty is false),
+			// or no pickup point at all: write empty id/name, no fallback marker.
 			$order->update_meta_data( '_shipbg_pickup_point_id', '' );
 			$order->update_meta_data( '_shipbg_pickup_point_name', '' );
 		}
@@ -283,10 +332,17 @@ class ShipBGBlocksExtend {
 			return null;
 		}
 
+		$id   = isset( $pickup_point['id'] ) ? $this->sanitize_text( (string) $pickup_point['id'] ) : '';
+		$name = isset( $pickup_point['name'] ) ? $this->sanitize_text( (string) $pickup_point['name'] ) : '';
+
+		if ( '' === $id && '' === $name ) {
+			return null;
+		}
+
 		return array(
-			'id'               => isset( $pickup_point['id'] ) ? $this->sanitize_text( (string) $pickup_point['id'] ) : '',
+			'id'               => $id,
 			'carrier_point_id' => isset( $pickup_point['carrier_point_id'] ) ? $this->sanitize_text( (string) $pickup_point['carrier_point_id'] ) : '',
-			'name'             => isset( $pickup_point['name'] ) ? $this->sanitize_text( (string) $pickup_point['name'] ) : '',
+			'name'             => $name,
 			'carrier'          => isset( $pickup_point['carrier'] ) ? $this->sanitize_text( (string) $pickup_point['carrier'] ) : '',
 		);
 	}

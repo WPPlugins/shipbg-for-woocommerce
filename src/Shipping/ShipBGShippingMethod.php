@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
@@ -183,13 +184,21 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 		$context = $this->build_order_context( $package );
 
-		$delivery_options = $this->rate_service->get_delivery_options( $sender, $recipient, $parcel, $options, $carriers, $context );
+		try {
+			$delivery_options = $this->rate_service->get_delivery_options( $sender, $recipient, $parcel, $options, $carriers, $context );
+		} catch ( ApiException $e ) {
+			// Backend unreachable, carrier API timeout, or non-2xx response.
+			// Don't bail — null out so the fallback injector below runs. This
+			// is the actual outage case the fallback rates exist to cover.
+			Logger::error( 'Live rate calc failed, falling back to flat rates: ' . $e->getMessage() );
+			$delivery_options = null;
+		}
 
-		// Fallback safety net: when the live rate-calc returns nothing
-		// (backend down, carrier API timeouts, destination unsupported)
-		// we inject flat rates for every carrier the merchant enabled in
-		// Settings → Fallback Rates. Without this the customer would see
-		// "no shipping methods available" and likely abandon the cart.
+		// Fallback safety net: when the live rate-calc returns nothing OR the
+		// backend call failed (backend down, carrier API timeouts, destination
+		// unsupported) we inject flat rates for every carrier the merchant
+		// enabled in Settings → Fallback Rates. Without this the customer would
+		// see "no shipping methods available" and likely abandon the cart.
 		if ( null === $delivery_options || $this->is_delivery_options_empty( $delivery_options ) ) {
 			$delivery_options = $this->build_fallback_delivery_options( $delivery_options );
 		}
@@ -293,33 +302,90 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			);
 		}
 
-		if ( count( $home_options ) === 0 ) {
+		$pickup_options = array();
+		foreach ( $carriers as $slug ) {
+			$enabled = 'yes' === \get_option( 'shipbg_fallback_' . $slug . '_pickup_enabled', 'no' );
+			if ( ! $enabled ) {
+				continue;
+			}
+
+			$amount_raw = (string) \get_option( 'shipbg_fallback_' . $slug . '_pickup_amount', '' );
+			if ( '' === $amount_raw || ! is_numeric( $amount_raw ) ) {
+				continue;
+			}
+
+			$pickup_currency = (string) \get_option( 'shipbg_fallback_' . $slug . '_currency', 'EUR' );
+			$cents           = (int) round( (float) $amount_raw * 100 );
+			if ( $cents <= 0 ) {
+				continue;
+			}
+
+			$pickup_options[] = array(
+				'id'              => 'fallback_' . $slug . '_office',
+				'carrier'         => $slug,
+				'delivery_type'   => 'office',
+				'service_type'    => 'door_to_office',
+				'service_code'    => $slug . '_fallback_pickup',
+				'pickup_point_id' => '',
+				'price'           => array(
+					'amount'   => $cents,
+					'currency' => $pickup_currency,
+				),
+				'estimated_days'  => 0,
+				'estimated_label' => \__( 'Flat rate', 'shipbg-for-woocommerce' ),
+				'location_name'   => \__( 'Flat-rate pickup', 'shipbg-for-woocommerce' ),
+				'tag'             => null,
+				'metadata'        => array( 'fallback' => true ),
+			);
+		}
+
+		if ( count( $home_options ) === 0 && count( $pickup_options ) === 0 ) {
 			return null;
 		}
 
-		// Tag the cheapest option so the recommendation template renders
-		// it as a card (build_recommendations only picks up tagged
-		// options). Ties are broken by whichever came first — carrier
-		// order above is stable across requests.
-		usort( $home_options, static fn ( array $a, array $b ): int => (int) $a['price']['amount'] <=> (int) $b['price']['amount'] );
-		foreach ( $home_options as $idx => &$opt ) {
-			$opt['tag'] = 0 === $idx ? 'cheapest' : 'recommended';
-		}
-		unset( $opt );
+		$payload = is_array( $existing ) ? $existing : array();
 
-		$prices                    = array_map( static fn ( array $o ): int => (int) $o['price']['amount'], $home_options );
-		$min_price                 = min( $prices );
-		$currency                  = (string) $home_options[0]['price']['currency'];
-		$payload                   = is_array( $existing ) ? $existing : array();
-		$payload['home_options']   = $home_options;
-		$payload['pickup_options'] = isset( $payload['pickup_options'] ) ? $payload['pickup_options'] : array();
-		$payload['home_min']       = array(
-			'amount'   => $min_price,
-			'currency' => $currency,
-		);
-		$payload['pickup_min']     = isset( $payload['pickup_min'] ) ? $payload['pickup_min'] : null;
+		if ( count( $home_options ) > 0 ) {
+			// Tag the cheapest option so the recommendation template renders
+			// it as a card (build_recommendations only picks up tagged
+			// options). Ties are broken by whichever came first — carrier
+			// order above is stable across requests.
+			usort( $home_options, static fn ( array $a, array $b ): int => (int) $a['price']['amount'] <=> (int) $b['price']['amount'] );
+			foreach ( $home_options as $idx => &$opt ) {
+				$opt['tag'] = 0 === $idx ? 'cheapest' : 'recommended';
+			}
+			unset( $opt );
+
+			$prices    = array_map( static fn ( array $o ): int => (int) $o['price']['amount'], $home_options );
+			$min_price = min( $prices );
+			$currency  = (string) $home_options[0]['price']['currency'];
+
+			$payload['home_options'] = $home_options;
+			$payload['home_min']     = array(
+				'amount'   => $min_price,
+				'currency' => $currency,
+			);
+		} else {
+			$payload['home_options'] = array();
+			$payload['home_min']     = null;
+			// Derive currency from pickup options when there are no home options.
+			$currency = (string) $pickup_options[0]['price']['currency'];
+		}
+
+		$payload['pickup_options'] = array();
+		$payload['pickup_min']     = null;
 		$payload['currency']       = $currency;
 		$payload['is_fallback']    = true;
+
+		if ( count( $pickup_options ) > 0 ) {
+			usort( $pickup_options, static fn ( array $a, array $b ): int => (int) $a['price']['amount'] <=> (int) $b['price']['amount'] );
+			$pickup_prices             = array_map( static fn ( array $o ): int => (int) $o['price']['amount'], $pickup_options );
+			$payload['pickup_options'] = $pickup_options;
+			$payload['pickup_min']     = array(
+				'amount'   => min( $pickup_prices ),
+				'currency' => (string) $pickup_options[0]['price']['currency'],
+			);
+		}
 
 		/**
 		 * Filters the fallback delivery options before they are registered.

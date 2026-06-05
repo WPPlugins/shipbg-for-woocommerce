@@ -32,6 +32,7 @@ use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Emails\TrackingEmail;
 use ShipBG\WooCommerce\API\Endpoints\CarriersEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\CancelEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\OrderAddressEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ReturnEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderShipmentsEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ConnectCallbackEndpoint;
@@ -60,6 +61,7 @@ use ShipBG\WooCommerce\Frontend\ShippingDetailsDisplay;
 use ShipBG\WooCommerce\Privacy\PrivacyHandler;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\OrderAddressService;
 use ShipBG\WooCommerce\Services\OrderShipmentService;
 use ShipBG\WooCommerce\Services\ShipmentService;
 use ShipBG\WooCommerce\Services\TrackingService;
@@ -379,6 +381,8 @@ class Plugin {
 		$sender_settings        = new SenderSettings();
 		$order_shipment_service = new OrderShipmentService( $sender_settings );
 		$endpoints[]            = new OrderShipmentsEndpoint( $order_shipment_service );
+
+		$endpoints[] = new OrderAddressEndpoint( new OrderAddressService() );
 
 		foreach ( $endpoints as $endpoint ) {
 			$endpoint->register_routes();

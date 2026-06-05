@@ -105,6 +105,8 @@ const ShipBGCheckoutBlock = () => {
 
 	const savedPoint = shipbgExtension.selected_pickup_point || null;
 
+	const isFallback = Boolean( shipbgExtension.is_fallback );
+
 	// ── local state ─────────────────────────────────────────────────────────
 	const [ query, setQuery ] = useState( '' );
 	const [ results, setResults ] = useState( [] );
@@ -179,6 +181,24 @@ const ShipBGCheckoutBlock = () => {
 		debounceRef.current = setTimeout( () => search( val ), 400 );
 	};
 
+	// ── fallback free-text submit ───────────────────────────────────────────
+	const handleFallbackOffice = ( value ) => {
+		shipbgCartUpdate( {
+			namespace: 'shipbg',
+			data: {
+				delivery_type: 'pickup_point',
+				selected_pickup_point: {
+					id: '',
+					carrier_point_id: '',
+					name: String( value ),
+					carrier: String( selectedShippingRate?.rate_id || '' )
+						.replace( /^shipbg_/, '' )
+						.replace( /_office$/, '' ),
+				},
+			},
+		} );
+	};
+
 	// ── select a pickup point ───────────────────────────────────────────────
 	const handleSelect = ( point ) => {
 		setSelectedPoint( point );
@@ -202,6 +222,32 @@ const ShipBGCheckoutBlock = () => {
 	// ── render ──────────────────────────────────────────────────────────────
 	if ( ! isPickupPointMethod ) {
 		return null;
+	}
+
+	if ( isFallback ) {
+		return (
+			<div className="shipbg-pickup-selector shipbg-pickup-selector--fallback" data-testid="shipbg-fallback-office">
+				<label className="shipbg-pickup-selector__label" htmlFor="shipbg-fallback-office-input">
+					{ __( 'Preferred pickup office', 'shipbg-for-woocommerce' ) } *
+				</label>
+				<input
+					id="shipbg-fallback-office-input"
+					type="text"
+					className="shipbg-pickup-selector__input"
+					placeholder={ __( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) }
+					defaultValue={ savedPoint?.name || '' }
+					onChange={ ( e ) => {
+						const v = e.target.value;
+						clearTimeout( debounceRef.current );
+						debounceRef.current = setTimeout( () => handleFallbackOffice( v ), 400 );
+					} }
+					autoComplete="off"
+				/>
+				<p className="shipbg-pickup-selector__status">
+					{ __( 'Our system is temporarily offline. Type the carrier office where you want to collect your parcel.', 'shipbg-for-woocommerce' ) }
+				</p>
+			</div>
+		);
 	}
 
 	return (

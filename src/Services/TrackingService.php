@@ -152,6 +152,33 @@ class TrackingService {
 	}
 
 	/**
+	 * Trigger a live carrier poll for a shipment, then return its full event
+	 * timeline. Backs the on-demand "refresh tracking" button so the merchant
+	 * sees fresh status without waiting for the backend's scheduled poll.
+	 *
+	 * @param string $shipment_id ShipBG shipment UUID.
+	 *
+	 * @return array<int, array<string, mixed>> Array of tracking event data.
+	 *
+	 * @throws NotFoundException If the shipment is not found.
+	 */
+	public function refresh_events( string $shipment_id ): array {
+		$response = $this->client->post( '/shipments/' . rawurlencode( $shipment_id ) . '/tracking:refresh' );
+
+		// Same paginated envelope as get_events: data array of events.
+		if ( isset( $response['data'] ) && is_array( $response['data'] ) ) {
+			$events = $response['data'];
+		} elseif ( isset( $response['events'] ) && is_array( $response['events'] ) ) {
+			$events = $response['events'];
+		} else {
+			$events = is_array( $response ) ? $response : array();
+		}
+
+		/** This filter is documented in this class's get_events() method. */
+		return apply_filters( 'shipbg_tracking_events', $events, $shipment_id );
+	}
+
+	/**
 	 * Get the latest tracking status for a shipment.
 	 *
 	 * Fetches all events and returns the status string from the

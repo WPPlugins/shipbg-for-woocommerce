@@ -62,6 +62,7 @@ window.ShipBGRestClient = window.ShipBGRestClient || ( function ( $ ) {
 			success: false,
 			message,
 			errors,
+			type: body.type || null,
 			retry_after: body.retry_after ? body.retry_after : null,
 		} );
 	}

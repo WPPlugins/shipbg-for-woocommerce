@@ -872,12 +872,14 @@ class OrderShipmentService {
 					$e->get_retry_after()
 				),
 				'retry_after' => $e->get_retry_after(),
+				'type'        => $e->get_type(),
 			);
 		} catch ( \Throwable $e ) {
 			Logger::error( 'create_shipment error: ' . $e->getMessage() );
 			return array(
 				'success' => false,
 				'error'   => $e->getMessage(),
+				'type'    => method_exists( $e, 'get_type' ) ? $e->get_type() : null,
 			);
 		}
 	}

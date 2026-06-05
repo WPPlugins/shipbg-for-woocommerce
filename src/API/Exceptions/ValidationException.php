@@ -37,11 +37,12 @@ class ValidationException extends ApiException {
 	 * @param int                               $status_code HTTP status code.
 	 * @param int                               $code Exception code.
 	 * @param mixed                             $previous Previous throwable.
+	 * @param string|null                       $type Problem type URI (RFC 7807).
 	 */
-	public function __construct( $message = '', array $errors = array(), $status_code = 422, $code = 0, $previous = null ) {
+	public function __construct( $message = '', array $errors = array(), $status_code = 422, $code = 0, $previous = null, $type = null ) {
 		$this->errors = $errors;
 
-		parent::__construct( $message, $status_code, $code, $previous );
+		parent::__construct( $message, $status_code, $code, $previous, $type );
 	}
 
 	/**

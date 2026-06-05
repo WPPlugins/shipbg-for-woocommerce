@@ -23,11 +23,14 @@
  * @var array<string,string>              $carrier_icons       Map of carrier slug → icon URL.
  * @var array<string,mixed>               $currency            Currency format settings.
  * @var array<string,string>              $session             Session values for hidden inputs.
+ * @var bool $is_fallback Whether the active delivery options are merchant fallback rates (backend down).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+
+$is_fallback = isset( $is_fallback ) ? (bool) $is_fallback : false;
 
 $shipbg_is_pickup     = 'pickup' === $delivery_type;
 $shipbg_row_classes   = array( 'shipbg-delivery-row' );
@@ -57,7 +60,9 @@ if ( ! empty( $recommendations ) && isset( $recommendations[0]['id'] ) ) {
 		<input type="hidden" name="shipbg_pickup_point_id" id="shipbg_pickup_point_id" value="<?php echo esc_attr( $session['shipbg_pickup_point_id'] ); ?>" />
 		<?php /* carrier_point_id is the native carrier office ID (e.g. 12345); separate from the prefixed pickup_point_id. */ ?>
 		<input type="hidden" name="shipbg_carrier_point_id" id="shipbg_carrier_point_id" value="<?php echo esc_attr( $session['shipbg_carrier_point_id'] ); ?>" />
-		<input type="hidden" name="shipbg_pickup_point_name" id="shipbg_pickup_point_name" value="<?php echo esc_attr( $session['shipbg_pickup_point_name'] ); ?>" />
+		<?php if ( ! $is_fallback ) : ?>
+			<input type="hidden" name="shipbg_pickup_point_name" id="shipbg_pickup_point_name" value="<?php echo esc_attr( $session['shipbg_pickup_point_name'] ); ?>" />
+		<?php endif; ?>
 		<input type="hidden" name="shipbg_selected_option_id" id="shipbg_selected_option_id" value="<?php echo esc_attr( $selected_option_id ); ?>" />
 		<?php /* Plugin-resolved recipient coordinates; pre-warmed by JS so the backend doesn't block on Photon. */ ?>
 		<input type="hidden" name="shipbg_recipient_lat" id="shipbg_recipient_lat" value="<?php echo esc_attr( $session['shipbg_recipient_lat'] ); ?>" />
@@ -72,7 +77,7 @@ if ( ! empty( $recommendations ) && isset( $recommendations[0]['id'] ) ) {
 
 			<?php /* Delivery type is controlled by the native WooCommerce shipping-method radios (shipbg_to_address vs shipbg_pickup_point); no extra toggle is rendered here. */ ?>
 
-			<?php if ( $shipbg_is_pickup && $has_pickup ) : ?>
+			<?php if ( ! $is_fallback && $shipbg_is_pickup && $has_pickup ) : ?>
 				<?php
 				wc_get_template(
 					'checkout/pickup-search.php',
@@ -106,6 +111,25 @@ if ( ! empty( $recommendations ) && isset( $recommendations[0]['id'] ) ) {
 				</div>
 			<?php else : ?>
 				<p class="shipbg-no-options"><?php echo esc_html( $labels['no_options'] ); ?></p>
+			<?php endif; ?>
+
+			<?php /* Fallback (backend down): office list can't be fetched, so the customer types the office as free text. Shown only in pickup mode, after the carrier cards. */ ?>
+			<?php if ( $is_fallback && $shipbg_is_pickup ) : ?>
+				<div class="shipbg-fallback-office" data-testid="shipbg-fallback-office">
+					<label for="shipbg_fallback_office_name">
+						<?php esc_html_e( 'Preferred pickup office', 'shipbg-for-woocommerce' ); ?>
+						<abbr class="required" title="required">*</abbr>
+					</label>
+					<input
+						type="text"
+						id="shipbg_fallback_office_name"
+						name="shipbg_pickup_point_name"
+						class="input-text shipbg-fallback-office__input"
+						value="<?php echo esc_attr( $session['shipbg_pickup_point_name'] ); ?>"
+						placeholder="<?php esc_attr_e( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ); ?>"
+						autocomplete="off"
+					/>
+				</div>
 			<?php endif; ?>
 		</div>
 	</td>

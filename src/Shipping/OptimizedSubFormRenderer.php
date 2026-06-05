@@ -74,6 +74,13 @@ class OptimizedSubFormRenderer {
 		$pickup_point_name = $this->session_value( 'shipbg_pickup_point_name' );
 		$carrier_point_id  = $this->session_value( 'shipbg_carrier_point_id' );
 
+		$delivery_options = array();
+		if ( \function_exists( 'WC' ) && \is_object( \WC() ) && isset( \WC()->session ) ) {
+			$stored           = \WC()->session->get( 'shipbg_delivery_options', array() );
+			$delivery_options = is_array( $stored ) ? $stored : array();
+		}
+		$is_fallback = ! empty( $delivery_options['is_fallback'] );
+
 		$hidden_attr = $is_pickup_kind ? '' : ' hidden';
 
 		echo '<tr class="shipbg-optimized-subform-row" data-testid="shipbg-optimized-subform-row"' . $hidden_attr . '><td colspan="2">'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $hidden_attr is a fixed literal.
@@ -82,21 +89,28 @@ class OptimizedSubFormRenderer {
 
 		echo '<div class="shipbg-optimized-subform__pickup">';
 
-		echo '<label class="shipbg-optimized-subform__label" for="shipbg-pickup-search">';
-		\esc_html_e( 'Choose a pickup point', 'shipbg-for-woocommerce' );
-		echo '</label>';
+		if ( $is_fallback ) {
+			echo '<label class="shipbg-optimized-subform__label" for="shipbg-fallback-office">';
+			\esc_html_e( 'Preferred pickup office', 'shipbg-for-woocommerce' );
+			echo ' <abbr class="required" title="required">*</abbr></label>';
+			echo '<input type="text" id="shipbg-fallback-office" class="shipbg-optimized-subform__search" name="shipbg_pickup_point_name" autocomplete="off" value="' . \esc_attr( $pickup_point_name ) . '" placeholder="' . \esc_attr__( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) . '" />';
+		} else {
+			echo '<label class="shipbg-optimized-subform__label" for="shipbg-pickup-search">';
+			\esc_html_e( 'Choose a pickup point', 'shipbg-for-woocommerce' );
+			echo '</label>';
 
-		echo '<div class="shipbg-optimized-subform__inputs">';
-		echo '<input type="text" id="shipbg-pickup-search" class="shipbg-optimized-subform__search" autocomplete="off" placeholder="' . \esc_attr__( 'Search by office name or address...', 'shipbg-for-woocommerce' ) . '" />';
-		echo '<button type="button" class="button shipbg-browse-map-btn shipbg-optimized-subform__map-button" data-action="open-map">';
-		\esc_html_e( 'Show on map', 'shipbg-for-woocommerce' );
-		echo '</button>';
-		echo '</div>';
+			echo '<div class="shipbg-optimized-subform__inputs">';
+			echo '<input type="text" id="shipbg-pickup-search" class="shipbg-optimized-subform__search" autocomplete="off" placeholder="' . \esc_attr__( 'Search by office name or address...', 'shipbg-for-woocommerce' ) . '" />';
+			echo '<button type="button" class="button shipbg-browse-map-btn shipbg-optimized-subform__map-button" data-action="open-map">';
+			\esc_html_e( 'Show on map', 'shipbg-for-woocommerce' );
+			echo '</button>';
+			echo '</div>';
 
-		echo '<div class="shipbg-optimized-subform__selected"' . ( '' === $pickup_point_name ? ' hidden' : '' ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- hidden attr is a fixed literal.
-		echo '<span class="shipbg-optimized-subform__selected-label">' . \esc_html__( 'Selected:', 'shipbg-for-woocommerce' ) . '</span> ';
-		echo '<span class="shipbg-optimized-subform__selected-name">' . \esc_html( $pickup_point_name ) . '</span>';
-		echo '</div>';
+			echo '<div class="shipbg-optimized-subform__selected"' . ( '' === $pickup_point_name ? ' hidden' : '' ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- hidden attr is a fixed literal.
+			echo '<span class="shipbg-optimized-subform__selected-label">' . \esc_html__( 'Selected:', 'shipbg-for-woocommerce' ) . '</span> ';
+			echo '<span class="shipbg-optimized-subform__selected-name">' . \esc_html( $pickup_point_name ) . '</span>';
+			echo '</div>';
+		}
 
 		echo '</div>';
 
@@ -105,7 +119,9 @@ class OptimizedSubFormRenderer {
 		// optimized-classic.js then triggers update_checkout on the change.
 		echo '<input type="hidden" id="shipbg_delivery_type" name="shipbg_delivery_type" value="' . \esc_attr( $is_pickup_kind ? 'pickup' : 'address' ) . '" />';
 		echo '<input type="hidden" id="shipbg_pickup_point_id" name="shipbg_pickup_point_id" value="' . \esc_attr( $pickup_point_id ) . '" />';
-		echo '<input type="hidden" id="shipbg_pickup_point_name" name="shipbg_pickup_point_name" value="' . \esc_attr( $pickup_point_name ) . '" />';
+		if ( ! $is_fallback ) {
+			echo '<input type="hidden" id="shipbg_pickup_point_name" name="shipbg_pickup_point_name" value="' . \esc_attr( $pickup_point_name ) . '" />';
+		}
 		echo '<input type="hidden" id="shipbg_carrier_point_id" name="shipbg_carrier_point_id" value="' . \esc_attr( $carrier_point_id ) . '" />';
 		echo '<input type="hidden" id="shipbg_selected_option_id" name="shipbg_selected_option_id" value="' . \esc_attr( $this->derive_selected_option_id( $chosen_method, $pickup_point_id ) ) . '" />';
 

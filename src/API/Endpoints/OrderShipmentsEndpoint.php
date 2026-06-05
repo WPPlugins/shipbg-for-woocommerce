@@ -224,11 +224,36 @@ class OrderShipmentsEndpoint extends RestController {
 	 * Create a shipment for an order.
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
-	 * @return \WP_REST_Response
+	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function create_shipment( \WP_REST_Request $request ) {
 		$order_id  = $request->get_param( 'order_id' );
 		$form_data = $request->get_param( 'form_data' ) ? $request->get_param( 'form_data' ) : array();
+
+		$order = wc_get_order( $order_id );
+		if ( $order ) {
+			$service_type = (string) $order->get_meta( '_shipbg_service_type', true );
+			$is_fallback  = 'yes' === (string) $order->get_meta( '_shipbg_pickup_fallback', true );
+
+			// Effective office id = the one the merchant just picked in this
+			// submission (form_data.root.pickup_point_id), falling back to what's
+			// already saved on the order. Reading the form first means a freshly
+			// picked office resolves the order WITHOUT needing a separate save —
+			// the service persists it to meta right after this guard.
+			$form_office_id = '';
+			if ( is_array( $form_data ) && isset( $form_data['root'] ) && is_array( $form_data['root'] ) && isset( $form_data['root']['pickup_point_id'] ) ) {
+				$form_office_id = trim( (string) $form_data['root']['pickup_point_id'] );
+			}
+			$effective_office_id = '' !== $form_office_id ? $form_office_id : trim( (string) $order->get_meta( '_shipbg_pickup_point_id', true ) );
+
+			if ( 'door_to_office' === $service_type && $is_fallback && '' === $effective_office_id ) {
+				return $this->error_response(
+					'shipbg_office_unresolved',
+					__( 'This order has an unresolved fallback pickup office. Select a real carrier office on the order before creating the shipment.', 'shipbg-for-woocommerce' ),
+					422
+				);
+			}
+		}
 
 		$result = $this->order_shipment_service->create_shipment( $order_id, $form_data );
 

@@ -42,6 +42,7 @@
 
 			this.selectedPickupPoint = null;
 			this.bindEvents();
+			this.defaultToShippingTab();
 			this.toggleCustomsSection( $( '#shipbg-carrier' ).val() );
 			this.toggleEcontSection( $( '#shipbg-carrier' ).val() );
 			this.onServiceTypeChange();
@@ -52,6 +53,54 @@
 			}
 
 			this.loadPostOneInsurances();
+			this.loadTrackingOnOpen();
+		},
+
+		/**
+		 * Populate the tracking timeline on page load for an existing
+		 * shipment, reading already-stored events (no carrier poll). Without
+		 * this the timeline stays empty until the user clicks Refresh, even
+		 * though the backend already has events.
+		 *
+		 * @return {void}
+		 */
+		loadTrackingOnOpen() {
+			if ( ! this.shipmentId ) {
+				return;
+			}
+
+			$.ajax( {
+				url:
+					shipbgMetabox.restUrl +
+					'tracking/' +
+					encodeURIComponent( this.shipmentId ),
+				method: 'GET',
+				beforeSend( xhr ) {
+					xhr.setRequestHeader( 'X-WP-Nonce', shipbgMetabox.nonce );
+				},
+			} ).done(
+				function ( response ) {
+					this.renderTrackingEvents( response );
+				}.bind( this )
+			);
+		},
+
+		/**
+		 * For an existing shipment (any non-create state), default to the
+		 * "Shipping & Tracking" summary tab. WooCommerce's meta-box JS
+		 * force-activates the first tab (General) on init, overriding the
+		 * template's `active` class; re-assert the intended tab after it runs.
+		 *
+		 * @return {void}
+		 */
+		defaultToShippingTab() {
+			if ( ! this.state || 'create' === this.state ) {
+				return;
+			}
+			var $tab = this.$wrapper.find( '.shipping_tracking_tab a' );
+			if ( $tab.length ) {
+				setTimeout( function () { $tab.trigger( 'click' ); }, 0 );
+			}
 		},
 
 		loadPostOneInsurances() {
@@ -286,6 +335,44 @@
 			} );
 			$( document ).on( 'click', '.shipbg-speedy-parcel-remove', function () {
 				$( this ).closest( '.shipbg-speedy-parcel-row' ).remove();
+			} );
+
+			// Address-fix modal: close on overlay, close button, or cancel button.
+			$( document )
+				.on( 'click', '#shipbg-addr-modal .shipbg-addr-close, #shipbg-addr-modal .shipbg-addr-overlay, #shipbg-addr-modal .shipbg-addr-cancel', function () {
+					self.closeAddressModal();
+				} )
+				.on( 'input', '#shipbg-addr-modal [data-field]', function () {
+					var i18n = ( window.shipbgMetabox && window.shipbgMetabox.i18n ) || {};
+					self.setAddrPreview( 'stale', i18n.addrFixStale || '' );
+					$( '#shipbg-addr-modal .shipbg-addr-save' ).prop( 'disabled', true );
+				} );
+
+			// Address-fix modal: check address button.
+			$( document ).on( 'click', '#shipbg-addr-modal .shipbg-addr-check', function () {
+				self.checkAddress();
+			} );
+
+			// Address-fix modal: save address and re-run create.
+			$( document ).on( 'click', '#shipbg-addr-modal .shipbg-addr-save', function () {
+				self.saveAddressAndCreate();
+			} );
+
+			// Address-fix modal: mode toggle (free text / advanced).
+			$( document ).on( 'change', '#shipbg-addr-modal input[name="shipbg-addr-mode"]', function () {
+				var advanced = $( this ).val() === 'advanced';
+				$( '#shipbg-addr-modal .shipbg-addr-fields' ).toggle( ! advanced );
+				$( '#shipbg-addr-modal .shipbg-addr-advanced' ).toggle( advanced );
+				if ( advanced ) { self.initAdvancedAddress(); }
+			} );
+
+			// Address-fix modal: address-type toggle (street / quarter).
+			$( document ).on( 'change', '#shipbg-addr-modal input[name="shipbg-addr-adv-type"]', function () {
+				var street = $( this ).val() === 'street';
+				$( '#shipbg-addr-modal [data-adv-block="street"]' ).toggle( street );
+				$( '#shipbg-addr-modal [data-adv-block="quarter"]' ).toggle( ! street );
+				self.setAddrPreview( 'stale', ( window.shipbgMetabox && window.shipbgMetabox.i18n.addrFixStale ) || '' );
+				$( '#shipbg-addr-modal .shipbg-addr-save' ).prop( 'disabled', true );
 			} );
 		},
 
@@ -565,9 +652,11 @@
 		 * @return {void}
 		 */
 		onCreateShipment( e ) {
-			e.preventDefault();
+			if ( e && e.preventDefault ) {
+				e.preventDefault();
+			}
 
-			const $btn = $( e.currentTarget );
+			const $btn = ( e && e.currentTarget ) ? $( e.currentTarget ) : $( '#shipbg-create-shipment' );
 			const $spinner = $btn.find( '.shipbg-spinner' );
 
 			$btn.prop( 'disabled', true );
@@ -590,6 +679,12 @@
 				}.bind( this )
 			).catch(
 				function ( error ) {
+					if ( error.type && error.type.indexOf( 'econt_address_unresolved' ) !== -1 ) {
+						$btn.prop( 'disabled', false );
+						$spinner.removeClass( 'is-active' );
+						this.openAddressModal( error.message );
+						return;
+					}
 					if ( error.retry_after ) {
 						this.showRateLimitNotice( error.retry_after );
 					} else {
@@ -754,7 +849,7 @@
 		onRefreshTracking( e ) {
 			e.preventDefault();
 
-			if ( ! this.trackingCode ) {
+			if ( ! this.shipmentId ) {
 				this.showNotice( 'error', shipbgMetabox.i18n.trackingError );
 				return;
 			}
@@ -767,10 +862,16 @@
 			this.clearNotices();
 
 			$.ajax( {
+				// The tracking/{code} endpoint is keyed by the ShipBG shipment id
+				// (UUID), not the carrier tracking number — the backend route is
+				// whereUuid-constrained. Send shipmentId, not trackingCode.
+				// ?refresh=1 triggers a live carrier poll (vs the cheap DB read
+				// used on page load).
 				url:
 					shipbgMetabox.restUrl +
 					'tracking/' +
-					encodeURIComponent( this.trackingCode ),
+					encodeURIComponent( this.shipmentId ) +
+					'?refresh=1',
 				method: 'GET',
 				beforeSend( xhr ) {
 					xhr.setRequestHeader( 'X-WP-Nonce', shipbgMetabox.nonce );
@@ -819,15 +920,13 @@
 				events = response.events;
 			}
 
-			// Update status badge if shipment data is available.
+			// Update the status badge from the newest event. Events arrive
+			// oldest-first, so the last entry is the current status. (The
+			// tracking-events endpoint returns only events, not a shipment
+			// envelope, so derive the badge from the timeline itself.)
 			let shipmentStatus = '';
-			if (
-				response &&
-				response.data &&
-				response.data.shipment &&
-				response.data.shipment.status
-			) {
-				shipmentStatus = response.data.shipment.status;
+			if ( events.length > 0 && events[ events.length - 1 ].status ) {
+				shipmentStatus = events[ events.length - 1 ].status;
 			}
 
 			if ( shipmentStatus ) {
@@ -862,24 +961,30 @@
 			const $list = $( '#shipbg-tracking-events' );
 			$list.empty();
 
+			// Native WP Dashicons, keyed by tracking status (mirrors the
+			// PHP template's $shipbg_track_icon map).
 			const iconMap = {
-				delivered: '&#9989;',
-				in_transit: '&#128666;',
-				out_for_delivery: '&#128230;',
-				picked_up: '&#128229;',
-				pending: '&#9203;',
-				failed: '&#10060;',
-				failed_delivery: '&#10060;',
-				returned: '&#128260;',
-				cancelled: '&#128683;',
+				delivered: 'yes-alt',
+				out_for_delivery: 'car',
+				in_transit: 'arrow-right-alt2',
+				picked_up: 'archive',
+				accepted: 'marker',
+				failed_delivery: 'warning',
+				returned: 'undo',
+				cancelled: 'dismiss',
+			};
+			const dashicon = function ( status ) {
+				return iconMap[ status ] || 'marker';
 			};
 
 			if ( events.length === 0 ) {
 				$list.append(
-					'<li class="shipbg-tracking-event">' +
-						'<span class="shipbg-tracking-icon">&#9203;</span>' +
+					'<li class="shipbg-tracking-event shipbg-tracking-event--empty">' +
+						'<span class="dashicons dashicons-clock shipbg-tracking-icon" aria-hidden="true"></span>' +
 						'<div class="shipbg-tracking-detail">' +
-						'<div class="shipbg-tracking-desc">No tracking events yet.</div>' +
+						'<div class="shipbg-tracking-desc">' +
+						shipbgMetabox.i18n.noTrackingEvents +
+						'</div>' +
 						'</div></li>'
 				);
 				$( '#shipbg-toggle-events' ).hide();
@@ -893,7 +998,7 @@
 			for ( let i = 0; i < total; i++ ) {
 				const ev = reversed[ i ];
 				const evStatus = ev.status || '';
-				const icon = iconMap[ evStatus ] || '&#128204;';
+				const icon = dashicon( evStatus );
 				const desc =
 					ev.description ||
 					evStatus
@@ -915,9 +1020,11 @@
 					'<li class="shipbg-tracking-event' +
 						hideClass +
 						'">' +
-						'<span class="shipbg-tracking-icon">' +
+						'<span class="dashicons dashicons-' +
 						icon +
-						'</span>' +
+						' shipbg-tracking-icon shipbg-tracking-icon--' +
+						evStatus +
+						'" aria-hidden="true"></span>' +
 						'<div class="shipbg-tracking-detail">' +
 						'<div class="shipbg-tracking-desc">' +
 						$( '<span>' ).text( desc ).html() +
@@ -1575,6 +1682,301 @@
 				this._rateLimitTimer = null;
 			}
 			this.$notices.empty();
+		},
+
+		/**
+		 * Open the Econt address-fix modal and populate it from localized data.
+		 *
+		 * @param {string} econtMessage The carrier error message to display.
+		 * @return {void}
+		 */
+		openAddressModal( econtMessage ) {
+			var data = ( window.shipbgMetabox && window.shipbgMetabox.addressFix ) || {};
+			var i18n = ( window.shipbgMetabox && window.shipbgMetabox.i18n ) || {};
+			var $m = $( '#shipbg-addr-modal' );
+
+			$m.find( '#shipbg-addr-modal-title' ).text( i18n.addrFixTitle || '' );
+			$m.find( '.shipbg-addr-intro' ).text( i18n.addrFixIntro || '' );
+			$m.find( '[data-role="econt-message"]' ).text( econtMessage || '' );
+
+			var r = data.recipient || {};
+			$m.find( '[data-role="recipient-legend"]' ).text( i18n.addrFixRecipient || '' );
+			$m.find( '[data-role="recipient-name"]' ).text( r.name || '' );
+			$m.find( '[data-role="recipient-phone"]' ).text( r.phone ? '☎ ' + r.phone : '' );
+			$m.find( '[data-role="recipient-email"]' ).text( r.email ? '✉ ' + r.email : '' );
+			$m.find( '[data-role="recipient-typed"]' ).text( r.original ? ( i18n.addrFixTyped || '' ) + ': ' + r.original : '' );
+
+			var d = data.delivery || {};
+			$m.find( '[data-field="address_1"]' ).val( d.address_1 || '' );
+			$m.find( '[data-field="address_2"]' ).val( d.address_2 || '' );
+			$m.find( '[data-field="city"]' ).val( d.city || '' );
+			$m.find( '[data-field="postcode"]' ).val( d.postcode || '' );
+
+			$m.find( '[data-role="label-line1"]' ).text( i18n.addrFixLine1 || '' );
+			$m.find( '[data-role="label-line2"]' ).text( i18n.addrFixLine2 || '' );
+			$m.find( '[data-role="label-city"]' ).text( i18n.addrFixCity || '' );
+			$m.find( '[data-role="label-postcode"]' ).text( i18n.addrFixPostcode || '' );
+			$m.find( '.shipbg-addr-check' ).text( i18n.addrFixCheck || '' );
+			$m.find( '.shipbg-addr-save' ).text( i18n.addrFixSaveCreate || '' ).prop( 'disabled', true );
+			$m.find( '.shipbg-addr-cancel' ).text( i18n.addrFixClose || '' );
+			this.setAddrPreview( 'empty', '' );
+
+			$m.find( '[data-role="mode-free"]' ).text( i18n.addrModeFreeText || 'Free text' );
+			$m.find( '[data-role="mode-advanced"]' ).text( i18n.addrModeAdvanced || 'Advanced' );
+			$m.find( '[data-role="adv-city-label"]' ).text( i18n.addrAdvCity || 'City' );
+			$m.find( '[data-role="adv-type-street"]' ).text( i18n.addrAdvTypeStreet || 'Street + No.' );
+			$m.find( '[data-role="adv-type-quarter"]' ).text( i18n.addrAdvTypeQuarter || 'Quarter + details' );
+			$m.find( '[data-role="adv-street-label"]' ).text( i18n.addrAdvStreet || 'Street' );
+			$m.find( '[data-role="adv-no-label"]' ).text( i18n.addrAdvNo || 'No.' );
+			$m.find( '[data-role="adv-other-label"]' ).text( i18n.addrAdvOther || 'Other' );
+			$m.find( '[data-role="adv-quarter-label"]' ).text( i18n.addrAdvQuarter || 'Quarter' );
+			$m.find( '[data-role="adv-other-quarter-label"]' ).text( i18n.addrAdvOtherQuarter || 'Other' );
+			$m.find( 'input[name="shipbg-addr-mode"][value="free"]' ).prop( 'checked', true );
+			$m.find( '.shipbg-addr-fields' ).show();
+			$m.find( '.shipbg-addr-advanced' ).hide();
+
+			$m.show();
+		},
+
+		/**
+		 * Close the Econt address-fix modal.
+		 *
+		 * @return {void}
+		 */
+		closeAddressModal() {
+			$( '#shipbg-addr-modal' ).hide();
+		},
+
+		/**
+		 * Initialize the advanced address block: city/street/quarter select2 pickers,
+		 * dependent (re-)loading when city changes, and stale-preview wiring on inputs.
+		 *
+		 * @return {void}
+		 */
+		initAdvancedAddress: function () {
+			var self = this;
+			var i18n = ( window.shipbgMetabox && window.shipbgMetabox.i18n ) || {};
+			var delivery = ( ( window.shipbgMetabox && window.shipbgMetabox.addressFix ) || {} ).delivery || {};
+			var $m = $( '#shipbg-addr-modal' );
+			if ( $m.data( 'adv-init' ) ) { return; }
+			$m.data( 'adv-init', true );
+
+			var nomenUrl = shipbgMetabox.restUrl + 'orders/' + this.orderId + '/econt-nomenclature?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce );
+			var mapItems = function ( response ) {
+				var items = ( response && response.data && response.data.items ) || [];
+				return { results: items.map( function ( it ) { return { id: String( it.id ), text: it.name, name: it.name, postCode: it.postCode || '' }; } ) };
+			};
+
+			var $city = $m.find( '[data-adv="city"]' );
+			$city.select2( {
+				placeholder: i18n.addrAdvCityPlaceholder || 'Search cities…',
+				minimumInputLength: 2,
+				ajax: {
+					url: nomenUrl, type: 'GET', dataType: 'json', delay: 300,
+					data: function ( params ) { return { type: 'cities', q: params.term || '' }; },
+					processResults: mapItems, cache: true,
+				},
+			} );
+
+			var initStreetQuarter = function () {
+				var cityId = $city.val();
+				[ 'street', 'quarter' ].forEach( function ( kind ) {
+					var $sel = $m.find( '[data-adv="' + kind + '"]' );
+					if ( $sel.data( 'select2' ) ) { $sel.select2( 'destroy' ); $sel.empty(); }
+					$sel.prop( 'disabled', ! cityId ).select2( {
+						placeholder: kind === 'street' ? ( i18n.addrAdvStreetPlaceholder || '' ) : ( i18n.addrAdvQuarterPlaceholder || '' ),
+						minimumInputLength: kind === 'street' ? 2 : 0,
+						ajax: {
+							url: nomenUrl, type: 'GET', dataType: 'json', delay: 300,
+							data: function ( params ) { return { type: kind + 's', city_id: $city.val(), q: params.term || '' }; },
+							processResults: mapItems, cache: true,
+						},
+					} );
+				} );
+			};
+			initStreetQuarter();
+			$city.on( 'select2:select', function () {
+				self.setAddrPreview( 'stale', i18n.addrFixStale || '' );
+				$m.find( '.shipbg-addr-save' ).prop( 'disabled', true );
+				initStreetQuarter();
+			} );
+
+			if ( delivery.postcode ) {
+				$.get( nomenUrl, { type: 'cities', q: delivery.postcode } ).done( function ( response ) {
+					var items = ( response && response.data && response.data.items ) || [];
+					if ( items.length ) {
+						var c = items[ 0 ];
+						$city.append( new Option( c.name, String( c.id ), true, true ) ).trigger( 'change' );
+						initStreetQuarter();
+					}
+				} );
+			}
+
+			$m.find( '[data-adv="num"],[data-adv="other-street"],[data-adv="other-quarter"]' ).off( 'input.adv' ).on( 'input.adv', function () {
+				self.setAddrPreview( 'stale', i18n.addrFixStale || '' );
+				$m.find( '.shipbg-addr-save' ).prop( 'disabled', true );
+			} );
+			$m.find( '[data-adv="street"],[data-adv="quarter"]' ).off( 'select2:select.adv' ).on( 'select2:select.adv', function () {
+				self.setAddrPreview( 'stale', i18n.addrFixStale || '' );
+				$m.find( '.shipbg-addr-save' ).prop( 'disabled', true );
+			} );
+		},
+
+		/**
+		 * Compose a structured address object from the advanced-mode pickers.
+		 *
+		 * @return {Object|null} Address fields or null when the selection is incomplete.
+		 */
+		composeAdvancedAddress: function () {
+			var $m = $( '#shipbg-addr-modal' );
+			var $city = $m.find( '[data-adv="city"]' );
+			var cityData = $city.select2( 'data' )[ 0 ];
+			if ( ! cityData ) { return null; }
+			var out = { city: cityData.name || cityData.text, postcode: cityData.postCode || '' };
+			var type = $m.find( 'input[name="shipbg-addr-adv-type"]:checked' ).val();
+			if ( type === 'street' ) {
+				var streetData = $m.find( '[data-adv="street"]' ).select2( 'data' )[ 0 ];
+				var num = $m.find( '[data-adv="num"]' ).val();
+				if ( ! streetData || ! num ) { return null; }
+				out.address_1 = ( streetData.name || streetData.text ) + ' ' + num;
+				out.address_2 = $m.find( '[data-adv="other-street"]' ).val() || '';
+			} else {
+				var quarterData = $m.find( '[data-adv="quarter"]' ).select2( 'data' )[ 0 ];
+				if ( ! quarterData ) { return null; }
+				var qOther = $m.find( '[data-adv="other-quarter"]' ).val() || '';
+				out.address_1 = ( ( quarterData.name || quarterData.text ) + ' ' + qOther ).trim();
+				out.address_2 = '';
+			}
+			return out;
+		},
+
+		/**
+		 * Call the validate-address endpoint and render the parse preview.
+		 *
+		 * Enables the Save button only when the status returned is 'normal'.
+		 *
+		 * @return {void}
+		 */
+		checkAddress() {
+			var i18n = ( window.shipbgMetabox && window.shipbgMetabox.i18n ) || {};
+			var $m = $( '#shipbg-addr-modal' );
+			var advanced = $( '#shipbg-addr-modal input[name="shipbg-addr-mode"]:checked' ).val() === 'advanced';
+			var payload;
+			if ( advanced ) {
+				var composed = this.composeAdvancedAddress();
+				if ( ! composed ) {
+					this.setAddrPreview( 'invalid', ( i18n.addrAdvPickCityFirst || 'Incomplete selection' ) );
+					return;
+				}
+				payload = { address_1: composed.address_1, address_2: composed.address_2, city: composed.city, postcode: composed.postcode };
+			} else {
+				payload = {
+					address_1: $m.find( '[data-field="address_1"]' ).val(),
+					address_2: $m.find( '[data-field="address_2"]' ).val(),
+					city: $m.find( '[data-field="city"]' ).val(),
+					postcode: $m.find( '[data-field="postcode"]' ).val(),
+				};
+			}
+			var self = this;
+
+			this.setAddrPreview( 'loading', '...' );
+
+			ShipBGRestClient.post(
+				'orders/' + this.orderId + '/validate-address',
+				payload
+			).then(
+				function ( res ) {
+					if ( res && res.status === 'normal' ) {
+						var p = res.parsed || {};
+						var lines = [];
+						if ( p.street ) {
+							lines.push(
+								'Street: ' + $( '<span>' ).text( p.street ).html() +
+								'   No: ' + $( '<span>' ).text( p.num || '' ).html()
+							);
+						}
+						if ( p.quarter ) {
+							lines.push(
+								'Quarter: ' + $( '<span>' ).text( p.quarter ).html() +
+								'   Other: ' + $( '<span>' ).text( p.other || '' ).html()
+							);
+						}
+						self.setAddrPreview(
+							'valid',
+							( i18n.addrFixValid || '' ) + '<br>' + lines.join( '<br>' )
+						);
+						$m.find( '.shipbg-addr-save' ).prop( 'disabled', false );
+					} else {
+						self.setAddrPreview(
+							'invalid',
+							( i18n.addrFixInvalid || '' ) + '<br>' + ( res && res.message ? $( '<span>' ).text( res.message ).html() : '' )
+						);
+						$m.find( '.shipbg-addr-save' ).prop( 'disabled', true );
+					}
+				}
+			).catch(
+				function ( err ) {
+					self.setAddrPreview(
+						'invalid',
+						( err && err.message ) ? $( '<span>' ).text( err.message ).html() : 'Error'
+					);
+					$m.find( '.shipbg-addr-save' ).prop( 'disabled', true );
+				}
+			);
+		},
+
+		/**
+		 * Save the corrected address to the order, then re-run shipment creation.
+		 *
+		 * Called when the user clicks Save & Create in the address-fix modal.
+		 * Writes the native order address via the REST endpoint and, on success,
+		 * closes the modal and invokes onCreateShipment programmatically so the
+		 * backend address gate now passes.
+		 *
+		 * @return {void}
+		 */
+		saveAddressAndCreate() {
+			var $m = $( '#shipbg-addr-modal' );
+			var $save = $m.find( '.shipbg-addr-save' ).prop( 'disabled', true );
+			var advanced = $( '#shipbg-addr-modal input[name="shipbg-addr-mode"]:checked' ).val() === 'advanced';
+			var payload;
+			if ( advanced ) {
+				var composed = this.composeAdvancedAddress();
+				if ( !composed ) { $save.prop( 'disabled', false ); return; }
+				payload = { address_1: composed.address_1, address_2: composed.address_2, city: composed.city, postcode: composed.postcode };
+			} else {
+				payload = {
+					address_1: $m.find( '[data-field="address_1"]' ).val(),
+					address_2: $m.find( '[data-field="address_2"]' ).val(),
+					city: $m.find( '[data-field="city"]' ).val(),
+					postcode: $m.find( '[data-field="postcode"]' ).val(),
+				};
+			}
+			var self = this;
+
+			ShipBGRestClient.post( 'orders/' + this.orderId + '/address', payload )
+				.then( function () {
+					self.closeAddressModal();
+					self.onCreateShipment(); // re-run create; backend gate now passes
+				} )
+				.catch( function ( err ) {
+					$save.prop( 'disabled', false );
+					self.setAddrPreview(
+						'invalid',
+						( err && err.message ) ? $( '<span>' ).text( err.message ).html() : 'Error'
+					);
+				} );
+		},
+
+		/**
+		 * Set the state and content of the address preview panel.
+		 *
+		 * @param {string} state State identifier: empty | stale | valid | invalid.
+		 * @param {string} html  HTML content for the preview panel.
+		 * @return {void}
+		 */
+		setAddrPreview( state, html ) {
+			$( '#shipbg-addr-modal .shipbg-addr-preview' ).attr( 'data-state', state ).html( html );
 		},
 	};
 
