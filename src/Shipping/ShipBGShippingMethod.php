@@ -1432,8 +1432,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 					: array();
 
 				$boxnow = array();
+				// COD requires a BoxNow contract with COD enabled (API error
+				// P411 otherwise). The `cod_enabled` setting is that gate: only
+				// honour a `cod` payment mode when the merchant has switched it
+				// on, otherwise force `prepaid` so we never attempt an
+				// ineligible COD delivery.
+				$cod_enabled = ! empty( $defaults['cod_enabled'] );
 				if ( ! empty( $defaults['payment_mode'] ) ) {
-					$boxnow['payment_mode'] = $defaults['payment_mode'];
+					$boxnow['payment_mode'] = ( 'cod' === $defaults['payment_mode'] && ! $cod_enabled )
+						? 'prepaid'
+						: $defaults['payment_mode'];
 				}
 				if ( ! empty( $defaults['parcel_size'] ) ) {
 					$boxnow['parcel_size'] = (int) $defaults['parcel_size'];

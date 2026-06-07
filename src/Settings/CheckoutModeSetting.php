@@ -101,7 +101,7 @@ class CheckoutModeSetting {
 		return array(
 			'id'                => self::OPTION_KEY,
 			'title'             => \__( 'Checkout experience', 'shipbg-for-woocommerce' ),
-			'desc'              => \__( 'Classic keeps today\'s overlay picker. Optimized mode is coming soon and is temporarily unavailable in this plugin version.', 'shipbg-for-woocommerce' ),
+			'desc'              => \__( 'Optimized checkout is coming soon — stay tuned. Your store currently uses the Classic overlay picker.', 'shipbg-for-woocommerce' ),
 			'type'              => 'select',
 			'default'           => self::MODE_CLASSIC,
 			'desc_tip'          => false,
@@ -109,8 +109,7 @@ class CheckoutModeSetting {
 				'disabled' => 'disabled',
 			),
 			'options'           => array(
-				self::MODE_CLASSIC   => \__( 'Classic — overlay picker (recommended)', 'shipbg-for-woocommerce' ),
-				self::MODE_OPTIMIZED => \__( 'Optimized — coming soon', 'shipbg-for-woocommerce' ),
+				self::MODE_CLASSIC => \__( 'Classic — overlay picker (active)', 'shipbg-for-woocommerce' ),
 			),
 		);
 	}

@@ -3,7 +3,7 @@
  * Plugin Name: ShipBG for WooCommerce
  * Plugin URI: https://shipbg.com
  * Description: Shipping integration for WooCommerce with ShipBG
- * Version: 1.2.0
+ * Version: 1.3.0
  * Author: SK Software
  * Author URI: https://sk-soft.net
  * License: GPL v2 or later

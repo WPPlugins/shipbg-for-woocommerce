@@ -785,6 +785,74 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				?>
 			</div>
 
+		<!-- Pigeon Options (shown when Pigeon carrier selected) -->
+		<?php $pigeon_defaults = isset( $defaults['pigeon_defaults'] ) && is_array( $defaults['pigeon_defaults'] ) ? $defaults['pigeon_defaults'] : array(); ?>
+		<div id="shipbg-pigeon-section" class="options_group" style="display:none;">
+			<?php
+			woocommerce_wp_select(
+				array(
+					'id'                => 'shipbg_pigeon_who_pays',
+					'name'              => 'shipbg_pigeon_who_pays',
+					'label'             => esc_html__( 'Who Pays', 'shipbg-for-woocommerce' ),
+					'value'             => (string) ( $pigeon_defaults['who_pays'] ?? 'sender' ),
+					'options'           => array(
+						'sender'   => __( 'Sender', 'shipbg-for-woocommerce' ),
+						'receiver' => __( 'Receiver', 'shipbg-for-woocommerce' ),
+					),
+					'class'             => 'short',
+					'description'       => esc_html__( 'Who pays the courier service fee.', 'shipbg-for-woocommerce' ),
+					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'who_pays', $is_create ),
+				)
+			);
+			woocommerce_wp_select(
+				array(
+					'id'                => 'shipbg_pigeon_pay_after',
+					'name'              => 'shipbg_pigeon_pay_after',
+					'label'             => esc_html__( 'Pay After', 'shipbg-for-woocommerce' ),
+					'value'             => (string) ( $pigeon_defaults['pay_after'] ?? '' ),
+					'options'           => array(
+						''       => __( 'None', 'shipbg-for-woocommerce' ),
+						'accept' => __( 'Inspect before paying', 'shipbg-for-woocommerce' ),
+						'test'   => __( 'Test before paying', 'shipbg-for-woocommerce' ),
+					),
+					'class'             => 'short',
+					'description'       => esc_html__( 'Let the recipient inspect or test the parcel before paying (open before payment).', 'shipbg-for-woocommerce' ),
+					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'pay_after', $is_create ),
+				)
+			);
+			woocommerce_wp_checkbox(
+				array(
+					'id'                => 'shipbg_pigeon_cod_card_fee',
+					'name'              => 'shipbg_pigeon_cod_card_fee',
+					'label'             => esc_html__( 'Allow COD card payment', 'shipbg-for-woocommerce' ),
+					'value'             => ! empty( $pigeon_defaults['cod_card_fee'] ) ? '1' : '',
+					'cbvalue'           => '1',
+					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'service_codes.cod_card_fee', $is_create ),
+				)
+			);
+			woocommerce_wp_checkbox(
+				array(
+					'id'                => 'shipbg_pigeon_return_receipt',
+					'name'              => 'shipbg_pigeon_return_receipt',
+					'label'             => esc_html__( 'Return receipt (electronic)', 'shipbg-for-woocommerce' ),
+					'value'             => ! empty( $pigeon_defaults['return_receipt'] ) ? '1' : '',
+					'cbvalue'           => '1',
+					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'service_codes.return_receipt', $is_create ),
+				)
+			);
+			woocommerce_wp_checkbox(
+				array(
+					'id'                => 'shipbg_pigeon_return_at_my_expense',
+					'name'              => 'shipbg_pigeon_return_at_my_expense',
+					'label'             => esc_html__( 'Return at my expense', 'shipbg-for-woocommerce' ),
+					'value'             => ! empty( $pigeon_defaults['return_at_my_expense'] ) ? '1' : '',
+					'cbvalue'           => '1',
+					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'return_at_my_expense', $is_create ),
+				)
+			);
+			?>
+		</div>
+
 		<!-- Sameday Options (shown when Sameday carrier selected) -->
 		<?php $sameday_defaults = isset( $defaults['sameday_defaults'] ) && is_array( $defaults['sameday_defaults'] ) ? $defaults['sameday_defaults'] : array(); ?>
 		<div id="shipbg-sameday-section" class="options_group" style="display:none;">

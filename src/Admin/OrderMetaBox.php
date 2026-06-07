@@ -972,9 +972,29 @@ class OrderMetaBox {
 			$postone_defaults['default_content'] = mb_substr( implode( ', ', $product_names ), 0, 60 );
 		}
 
+		// Pigeon: start from the carrier-settings defaults, then apply any
+		// per-order overrides saved on the last recalc. Without this the
+		// metabox re-renders Pigeon option fields from blank fallbacks after
+		// the recalc reload, silently discarding the merchant's selections.
+		$pigeon_defaults = isset( $all_defaults['pigeon'] ) && is_array( $all_defaults['pigeon'] ) ? $all_defaults['pigeon'] : array();
+		foreach ( array( 'who_pays', 'pay_after', 'return_at_my_expense' ) as $pk ) {
+			if ( array_key_exists( $pk, $saved ) ) {
+				$pigeon_defaults[ $pk ] = $saved[ $pk ];
+			}
+		}
+		// Pigeon's checkbox service codes post as dotted keys
+		// (service_codes.<code>); project them onto the flat keys the template
+		// reads.
+		foreach ( array( 'cod_card_fee', 'return_receipt' ) as $sc ) {
+			if ( array_key_exists( 'service_codes.' . $sc, $saved ) ) {
+				$pigeon_defaults[ $sc ] = $saved[ 'service_codes.' . $sc ];
+			}
+		}
+
 		$defaults['speedy_defaults']  = $speedy_defaults;
 		$defaults['econt_defaults']   = $econt_defaults;
 		$defaults['postone_defaults'] = $postone_defaults;
+		$defaults['pigeon_defaults']  = $pigeon_defaults;
 
 		if ( ! isset( $saved['fragile'] ) && ! empty( $speedy_defaults['fragile_enabled'] ) ) {
 			$defaults['fragile'] = true;

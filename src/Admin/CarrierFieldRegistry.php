@@ -36,6 +36,8 @@ class CarrierFieldRegistry {
 				return self::speedy_fields();
 			case 'econt':
 				return self::econt_fields();
+			case 'pigeon':
+				return self::pigeon_fields();
 			default:
 				return array();
 		}
@@ -632,6 +634,62 @@ class CarrierFieldRegistry {
 					'A4' => 'A4',
 					'A6' => 'A6',
 				),
+			),
+		);
+	}
+
+	/**
+	 * Pigeon carrier field schema.
+	 *
+	 * @return array<int, array<string, mixed>> Field definitions.
+	 */
+	private static function pigeon_fields(): array {
+		return array(
+			array(
+				'key'         => 'api_key',
+				'type'        => 'password',
+				'id_suffix'   => 'api-key',
+				'label'       => __( 'API Key', 'shipbg-for-woocommerce' ),
+				'description' => __( 'Your Pigeon X-API-Key from the Pigeon Express merchant portal.', 'shipbg-for-woocommerce' ),
+			),
+			array(
+				'key'         => 'api_secret',
+				'type'        => 'password',
+				'id_suffix'   => 'api-secret',
+				'label'       => __( 'API Secret', 'shipbg-for-woocommerce' ),
+				'description' => __( 'Your Pigeon X-API-Secret from the Pigeon Express merchant portal.', 'shipbg-for-woocommerce' ),
+			),
+			array(
+				'key'          => 'sandbox',
+				'type'         => 'checkbox',
+				'id_suffix'    => 'sandbox',
+				'label'        => __( 'Sandbox Mode', 'shipbg-for-woocommerce' ),
+				'default'      => '0',
+				'label_inline' => __( 'Use the Pigeon sandbox environment for testing', 'shipbg-for-woocommerce' ),
+			),
+			array(
+				'key'         => 'service_type',
+				'type'        => 'select',
+				'id_suffix'   => 'service-type',
+				'label'       => __( 'Default Service Type', 'shipbg-for-woocommerce' ),
+				'default'     => 'standard',
+				'options'     => array(
+					'standard' => __( 'Standard', 'shipbg-for-woocommerce' ),
+					'express'  => __( 'Express (requires contract)', 'shipbg-for-woocommerce' ),
+				),
+				'description' => __( 'Express delivery requires a separate contract with Pigeon.', 'shipbg-for-woocommerce' ),
+			),
+			array(
+				'key'         => 'who_pays',
+				'type'        => 'select',
+				'id_suffix'   => 'who-pays',
+				'label'       => __( 'Who Pays', 'shipbg-for-woocommerce' ),
+				'default'     => 'sender',
+				'options'     => array(
+					'sender'   => __( 'Sender', 'shipbg-for-woocommerce' ),
+					'receiver' => __( 'Receiver', 'shipbg-for-woocommerce' ),
+				),
+				'description' => __( 'Who pays the courier service fee.', 'shipbg-for-woocommerce' ),
 			),
 		);
 	}

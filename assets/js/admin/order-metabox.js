@@ -434,6 +434,11 @@
 			} else {
 				$( '#shipbg-sameday-section' ).hide();
 			}
+			if ( 'pigeon' === carrier ) {
+				$( '#shipbg-pigeon-section' ).show();
+			} else {
+				$( '#shipbg-pigeon-section' ).hide();
+			}
 		},
 
 		initSpeedySenderOfficeSelect2() {

@@ -1486,11 +1486,28 @@
 							  esc( label( 'select', 'Select' ) ) +
 							  '</button>';
 
+						const carrierHtml = carrier
+							? '<span class="shipbg-map-popup-carrier">' +
+							  ( iconSrc
+									? '<img class="shipbg-map-popup-logo" src="' +
+									  esc( iconSrc ) +
+									  '" alt="" />'
+									: '' ) +
+							  esc( carrier ) +
+							  '</span>'
+							: '';
+
 						marker.bindPopup(
-							'<b>' + esc( name ) + '</b>' +
-								'<br>' + esc( address ) +
-								'<br><b>' + esc( carrier ) + '</b>' +
-								'<br>' + btnHtml
+							'<div class="shipbg-map-popup">' +
+								carrierHtml +
+								'<span class="shipbg-map-popup-name">' +
+								esc( name ) +
+								'</span>' +
+								'<span class="shipbg-map-popup-address">' +
+								esc( address ) +
+								'</span>' +
+								btnHtml +
+								'</div>'
 						);
 
 						if ( self.oms ) {

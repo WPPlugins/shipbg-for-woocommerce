@@ -244,7 +244,11 @@ class OrderShipmentService {
 				$candidate_carrier  = isset( $candidate_rate['carrier'] ) ? sanitize_title( (string) $candidate_rate['carrier'] ) : '';
 				$candidate_delivery = isset( $candidate_rate['delivery_type'] ) ? sanitize_text_field( (string) $candidate_rate['delivery_type'] ) : '';
 
-				$candidate_is_pickup = ( 'pickup_point' === $candidate_delivery );
+				// Backend rates emit canonical pickup delivery types (office /
+				// locker / postbox); 'pickup_point' is only the legacy alias.
+				// Match any of them so an office/locker order recalculates
+				// instead of failing with "no matching rate".
+				$candidate_is_pickup = in_array( $candidate_delivery, array( 'pickup_point', 'office', 'locker', 'postbox' ), true );
 				if ( $carrier_meta === $candidate_carrier && $is_pickup_service === $candidate_is_pickup ) {
 					$matched_rate = $candidate_rate;
 					break;

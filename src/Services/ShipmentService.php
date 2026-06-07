@@ -953,6 +953,21 @@ class ShipmentService {
 			}
 		}
 
+		if ( 'pigeon' === $carrier ) {
+			$options['pigeon'] = isset( $options['pigeon'] ) && is_array( $options['pigeon'] ) ? $options['pigeon'] : array();
+
+			if ( ! isset( $options['pigeon']['inventory_items'] ) ) {
+				$inventory_items = array();
+				foreach ( $order->get_items() as $item ) {
+					$inventory_items[] = array(
+						'description' => $item->get_name(),
+						'quantity'    => (int) $item->get_quantity(),
+					);
+				}
+				$options['pigeon']['inventory_items'] = $inventory_items;
+			}
+		}
+
 		return $options;
 	}
 }

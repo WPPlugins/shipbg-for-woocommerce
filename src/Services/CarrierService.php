@@ -51,6 +51,7 @@ class CarrierService {
 		'bgpost'  => 'Bulgarian Posts',
 		'a1post'  => 'A1 Post',
 		'postone' => 'PostOne',
+		'pigeon'  => 'Pigeon',
 	);
 
 	/**
@@ -61,6 +62,7 @@ class CarrierService {
 	const UNAVAILABLE_CARRIERS = array(
 		'bgpost' => 'coming_soon',
 		'a1post' => 'coming_soon',
+		'pigeon' => 'coming_soon',
 	);
 
 	/**

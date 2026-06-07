@@ -703,6 +703,36 @@ class Settings extends \WC_Settings_Page {
 			);
 		}
 
+		if ( 'fallback_rates' === $section ) {
+			wp_add_inline_style(
+				'shipbg-admin-settings',
+				'.shipbg-fallback-card{max-width:760px;margin:0 0 16px;border:1px solid #dcdcde;border-radius:6px;background:#fff;}'
+				. '.shipbg-fallback-card__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:#f6f7f7;border-bottom:1px solid #dcdcde;border-radius:6px 6px 0 0;}'
+				. '.shipbg-fallback-card__name{font-size:14px;}'
+				. '.shipbg-fallback-card__currency{display:flex;align-items:center;gap:6px;font-size:12px;color:#50575e;}'
+				. '.shipbg-fallback-card__currency select{width:6em;}'
+				. '.shipbg-fallback-row{display:flex;align-items:center;gap:16px;padding:10px 16px;}'
+				. '.shipbg-fallback-row+.shipbg-fallback-row{border-top:1px solid #f0f0f1;}'
+				. '.shipbg-fallback-row__label{flex:0 0 240px;display:flex;align-items:flex-start;gap:8px;cursor:pointer;margin:0;}'
+				. '.shipbg-fallback-row__text{display:flex;flex-direction:column;line-height:1.3;}'
+				. '.shipbg-fallback-row__sub{color:#787c82;font-size:12px;}'
+				. '.shipbg-fallback-row__price{display:flex;align-items:center;gap:6px;color:#50575e;font-size:13px;}'
+				. '.shipbg-fallback-price{width:7em;}'
+				. '.shipbg-fallback-price:disabled{background:#f0f0f1;color:#a7aaad;}'
+			);
+			wp_add_inline_script(
+				'jquery',
+				"jQuery(function($) {
+					function shipbgSyncFallbackRow(cb) {
+						var \$cb = $(cb);
+						\$cb.closest('.shipbg-fallback-row').find('.shipbg-fallback-price').prop('disabled', ! \$cb.prop('checked'));
+					}
+					$('.shipbg-fallback-toggle').each(function() { shipbgSyncFallbackRow(this); })
+						.on('change', function() { shipbgSyncFallbackRow(this); });
+				});"
+			);
+		}
+
 		if ( '' !== $section ) {
 			return;
 		}
@@ -749,11 +779,15 @@ class Settings extends \WC_Settings_Page {
 		if ( 'address_normalization' === $current_section ) {
 			$GLOBALS['hide_save_button'] = true;
 
-			echo '<div class="notice notice-warning inline" style="margin: 12px 0;"><p><strong>';
+			// Custom banner, NOT a WP `.notice` — WooCommerce's admin notice
+			// handling moves/hides `.notice` elements echoed inside the settings
+			// form (they render display:none in place), so a coming-soon notice
+			// using that class silently disappears. A plain styled div always shows.
+			echo '<div class="shipbg-coming-soon-banner" style="margin: 12px 0; padding: 10px 14px; border-left: 4px solid #dba617; background: #fcf9e8; max-width: 760px;"><strong>';
 			echo esc_html__( 'Coming soon', 'shipbg-for-woocommerce' );
 			echo '</strong> — ';
 			echo esc_html__( 'Address Normalization is temporarily disabled in this plugin version and will return in a future release.', 'shipbg-for-woocommerce' );
-			echo '</p></div>';
+			echo '</div>';
 
 			echo '<fieldset disabled="disabled" style="opacity: 0.55; border: 0; padding: 0; margin: 0;">';
 			parent::output();
@@ -854,17 +888,6 @@ class Settings extends \WC_Settings_Page {
 		);
 		echo '</p>';
 
-		echo '<table class="widefat striped shipbg-fallback-table" style="max-width: 780px; margin-top: 12px;">';
-		echo '<thead><tr>';
-		echo '<th scope="col">' . esc_html__( 'Carrier', 'shipbg-for-woocommerce' ) . '</th>';
-		echo '<th scope="col">' . esc_html__( 'Enabled', 'shipbg-for-woocommerce' ) . '</th>';
-		echo '<th scope="col">' . esc_html__( 'Price', 'shipbg-for-woocommerce' ) . '</th>';
-		echo '<th scope="col">' . esc_html__( 'Pickup', 'shipbg-for-woocommerce' ) . '</th>';
-		echo '<th scope="col">' . esc_html__( 'Pickup price', 'shipbg-for-woocommerce' ) . '</th>';
-		echo '<th scope="col">' . esc_html__( 'Currency', 'shipbg-for-woocommerce' ) . '</th>';
-		echo '</tr></thead>';
-		echo '<tbody>';
-
 		foreach ( $carriers as $slug => $label ) {
 			$enabled_id  = 'shipbg_fallback_' . $slug . '_enabled';
 			$amount_id   = 'shipbg_fallback_' . $slug . '_amount';
@@ -879,35 +902,73 @@ class Settings extends \WC_Settings_Page {
 			$pickup_enabled    = 'yes' === get_option( $pickup_enabled_id, 'no' );
 			$pickup_amount     = (string) get_option( $pickup_amount_id, '' );
 
-			echo '<tr>';
-			echo '<td><strong>' . esc_html( $label ) . '</strong></td>';
+			echo '<div class="shipbg-fallback-card">';
 
-			echo '<td><label>';
-			echo '<input type="checkbox" name="' . esc_attr( $enabled_id ) . '" value="1"' . checked( $enabled, true, false ) . ' /> ';
-			echo esc_html__( 'Enable', 'shipbg-for-woocommerce' );
-			echo '</label></td>';
-
-			echo '<td><input type="text" name="' . esc_attr( $amount_id ) . '" value="' . esc_attr( $amount ) . '" ';
-			echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00" style="width: 7em;" /></td>';
-
-			echo '<td><label>';
-			echo '<input type="checkbox" name="' . esc_attr( $pickup_enabled_id ) . '" value="1"' . checked( $pickup_enabled, true, false ) . ' /> ';
-			echo esc_html__( 'Enable', 'shipbg-for-woocommerce' );
-			echo '</label></td>';
-
-			echo '<td><input type="text" name="' . esc_attr( $pickup_amount_id ) . '" value="' . esc_attr( $pickup_amount ) . '" ';
-			echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00" style="width: 7em;" /></td>';
-
-			echo '<td><select name="' . esc_attr( $currency_id ) . '" style="width: 6em;">';
+			// Card header: carrier name + the currency that applies to BOTH prices below.
+			echo '<div class="shipbg-fallback-card__head">';
+			echo '<strong class="shipbg-fallback-card__name">' . esc_html( $label ) . '</strong>';
+			echo '<label class="shipbg-fallback-card__currency">';
+			echo esc_html__( 'Currency', 'shipbg-for-woocommerce' ) . ' ';
+			echo '<select name="' . esc_attr( $currency_id ) . '">';
 			foreach ( $currency_options as $code ) {
 				echo '<option value="' . esc_attr( $code ) . '"' . selected( $currency, $code, false ) . '>' . esc_html( $code ) . '</option>';
 			}
-			echo '</select></td>';
+			echo '</select>';
+			echo '</label>';
+			echo '</div>';
 
-			echo '</tr>';
+			// Two clearly-labelled delivery rows so the merchant knows which price
+			// is door delivery and which is pickup. Each row has its own toggle;
+			// the price input greys out when its toggle is off (see enqueue_scripts).
+			$this->render_fallback_row(
+				$enabled_id,
+				$amount_id,
+				$enabled,
+				$amount,
+				__( 'To address', 'shipbg-for-woocommerce' ),
+				__( 'Door-to-door delivery', 'shipbg-for-woocommerce' )
+			);
+			$this->render_fallback_row(
+				$pickup_enabled_id,
+				$pickup_amount_id,
+				$pickup_enabled,
+				$pickup_amount,
+				__( 'To pickup point', 'shipbg-for-woocommerce' ),
+				__( 'Office or locker', 'shipbg-for-woocommerce' )
+			);
+
+			echo '</div>';
 		}
+	}
 
-		echo '</tbody></table>';
+	/**
+	 * Render one delivery-type row inside a fallback-rate card.
+	 *
+	 * @param string $enabled_id Option id for the row's enable checkbox.
+	 * @param string $amount_id  Option id for the row's price input.
+	 * @param bool   $enabled    Whether this delivery type's fallback is enabled.
+	 * @param string $amount     Saved price (major units) for this delivery type.
+	 * @param string $title      Row title (e.g. "To address").
+	 * @param string $subtitle   Row subtitle (e.g. "Door-to-door delivery").
+	 */
+	private function render_fallback_row( string $enabled_id, string $amount_id, bool $enabled, string $amount, string $title, string $subtitle ): void {
+		echo '<div class="shipbg-fallback-row">';
+
+		echo '<label class="shipbg-fallback-row__label">';
+		echo '<input type="checkbox" class="shipbg-fallback-toggle" name="' . esc_attr( $enabled_id ) . '" value="1"' . checked( $enabled, true, false ) . ' /> ';
+		echo '<span class="shipbg-fallback-row__text">';
+		echo '<strong>' . esc_html( $title ) . '</strong>';
+		echo '<span class="shipbg-fallback-row__sub">' . esc_html( $subtitle ) . '</span>';
+		echo '</span>';
+		echo '</label>';
+
+		echo '<span class="shipbg-fallback-row__price">';
+		echo esc_html__( 'Price', 'shipbg-for-woocommerce' ) . ' ';
+		echo '<input type="text" class="shipbg-fallback-price" name="' . esc_attr( $amount_id ) . '" value="' . esc_attr( $amount ) . '" ';
+		echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00"' . disabled( $enabled, false, false ) . ' />';
+		echo '</span>';
+
+		echo '</div>';
 	}
 
 	/**
