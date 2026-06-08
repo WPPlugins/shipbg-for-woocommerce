@@ -44,6 +44,15 @@ class CheckoutModeSetting {
 	public static function get_mode(): string {
 		$mode = (string) \get_option( self::OPTION_KEY, self::MODE_CLASSIC );
 
+		/**
+		 * Filters the active checkout mode. Lets a site/theme engage the
+		 * optimized engine without flipping the (intentionally disabled) UI
+		 * setting — e.g. a theme that supplies its own checkout markup.
+		 *
+		 * @param string $mode Either 'classic' or 'optimized'.
+		 */
+		$mode = (string) \apply_filters( 'shipbg_checkout_mode', $mode );
+
 		return self::MODE_OPTIMIZED === $mode ? self::MODE_OPTIMIZED : self::MODE_CLASSIC;
 	}
 

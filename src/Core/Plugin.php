@@ -299,10 +299,21 @@ class Plugin {
 		// Each renderer self-gates on CheckoutModeSetting::is_optimized() so
 		// classic mode pays the cost of five extra objects + zero side-effects.
 		( new CheckoutModeSetting() )->init_hooks();
-		( new OptimizedFieldsMutator() )->init_hooks();
-		( new OptimizedSubFormRenderer() )->init_hooks();
-		( new RateRowRenderer() )->init_hooks();
-		( new OptimizedAssetsLoader() )->init_hooks();
+
+		/**
+		 * Filters whether ShipBG renders its own checkout UI (field mutation,
+		 * sub-form, rate-row restyle, assets). A theme that supplies its own
+		 * checkout markup can return false to consume the data layer (rates,
+		 * pickup points, session sync, order meta) without the plugin's UI.
+		 *
+		 * @param bool $render Default true.
+		 */
+		if ( \apply_filters( 'shipbg_render_checkout_ui', true ) ) {
+			( new OptimizedFieldsMutator() )->init_hooks();
+			( new OptimizedSubFormRenderer() )->init_hooks();
+			( new RateRowRenderer() )->init_hooks();
+			( new OptimizedAssetsLoader() )->init_hooks();
+		}
 		$shipping_zone_setup = new ShippingZoneSetup();
 		$shipping_zone_setup->init_hooks();
 
