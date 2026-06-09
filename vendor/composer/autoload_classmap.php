@@ -45,6 +45,7 @@ return array(
     'ShipBG\\WooCommerce\\Admin\\CarrierRoutingPage' => $baseDir . '/src/Admin/CarrierRoutingPage.php',
     'ShipBG\\WooCommerce\\Admin\\CarrierSettings' => $baseDir . '/src/Admin/CarrierSettings.php',
     'ShipBG\\WooCommerce\\Admin\\CheckoutFieldsNotice' => $baseDir . '/src/Admin/CheckoutFieldsNotice.php',
+    'ShipBG\\WooCommerce\\Admin\\DismissibleNotices' => $baseDir . '/src/Admin/DismissibleNotices.php',
     'ShipBG\\WooCommerce\\Admin\\MetaboxField' => $baseDir . '/src/Admin/MetaboxField.php',
     'ShipBG\\WooCommerce\\Admin\\OrderBulkActions' => $baseDir . '/src/Admin/OrderBulkActions.php',
     'ShipBG\\WooCommerce\\Admin\\OrderMetaBox' => $baseDir . '/src/Admin/OrderMetaBox.php',

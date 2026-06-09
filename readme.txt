@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, bulgaria, courier, shipbg
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -88,6 +88,10 @@ ShipBG supports multiple Bulgarian courier services including Speedy, Econt, Sam
 Yes, the plugin fully supports both the classic WooCommerce checkout and the newer Blocks-based checkout.
 
 == Changelog ==
+
+= 1.6.0 =
+* Persistent "Close & don't show again" on advisory admin notices: the wrong-location shipping-calc banner, the checkout-fields health notice, and the sender-address-incomplete notice can now be dismissed for good instead of reappearing on every admin page.
+* Smart re-show: the checkout-fields and sender notices re-surface if a new or different issue appears, so a dismissed notice never hides a fresh problem. Live alerts (API unreachable, WooCommerce inactive) remain non-dismissable.
 
 = 1.5.0 =
 * Real-time tracking webhooks: the plugin now auto-registers a webhook subscription with ShipBG on connect (no manual step) and receives pushed shipment/tracking updates instead of relying on polling.

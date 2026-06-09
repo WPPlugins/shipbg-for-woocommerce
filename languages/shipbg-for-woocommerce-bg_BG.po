@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: ShipBG for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-"
 "woocommerce\n"
-"POT-Creation-Date: 2026-06-09T09:45:39+00:00\n"
+"POT-Creation-Date: 2026-06-09T14:11:14+00:00\n"
 "PO-Revision-Date: 2026-05-31 00:00:00+0000\n"
 "Last-Translator: ShipBG Team <info@shipbg.com>\n"
 "Language-Team: Bulgarian <info@shipbg.com>\n"
@@ -1145,12 +1145,12 @@ msgstr ""
 "Опции по подразбиране, приложими за всички пратки с Econt. Могат да бъдат "
 "променени за всяка поръчка."
 
-#: src/Admin/CheckoutFieldsNotice.php:155
+#: src/Admin/CheckoutFieldsNotice.php:171
 msgid "Applying…"
 msgstr "Прилагане…"
 
 #. translators: %d: number of field issues found
-#: src/Admin/CheckoutFieldsNotice.php:175
+#: src/Admin/CheckoutFieldsNotice.php:191
 #, php-format
 msgid "ShipBG: %d checkout field issue will prevent shipment creation"
 msgid_plural "ShipBG: %d checkout field issues will prevent shipment creation"
@@ -1161,7 +1161,7 @@ msgstr[1] ""
 "ShipBG: %d проблема с полета при приключване на поръчката ще попречат на "
 "създаването на пратки"
 
-#: src/Admin/CheckoutFieldsNotice.php:188
+#: src/Admin/CheckoutFieldsNotice.php:204
 msgid ""
 "ShipBG needs the following fields to be present and required at checkout in "
 "order to create shipment labels with carriers:"
@@ -1169,54 +1169,54 @@ msgstr ""
 "ShipBG се нуждае от следните полета да са налични и задължителни при "
 "приключване на поръчката, за да създава етикети за пратки с куриерите:"
 
-#: src/Admin/CheckoutFieldsNotice.php:203
+#: src/Admin/CheckoutFieldsNotice.php:219
 msgid "Fix automatically"
 msgstr "Автоматично поправяне"
 
-#: src/Admin/CheckoutFieldsNotice.php:212
+#: src/Admin/CheckoutFieldsNotice.php:228
 msgid "Using Checkout block?"
 msgstr "Използвате Checkout блок?"
 
-#: src/Admin/CheckoutFieldsNotice.php:214
+#: src/Admin/CheckoutFieldsNotice.php:230
 msgid "Edit checkout page"
 msgstr "Редактиране на страницата за приключване"
 
-#: src/Admin/CheckoutFieldsNotice.php:215
+#: src/Admin/CheckoutFieldsNotice.php:231
 msgid "→ click the Billing / Shipping Address block → review required fields."
 msgstr ""
 "→ кликнете върху Billing / Shipping Address блока → прегледайте "
 "задължителните полета."
 
-#: src/Admin/CheckoutFieldsNotice.php:217
+#: src/Admin/CheckoutFieldsNotice.php:233
 msgid "Or use"
 msgstr "Или използвайте"
 
-#: src/Admin/CheckoutFieldsNotice.php:218
-#: src/Admin/CheckoutFieldsNotice.php:222
+#: src/Admin/CheckoutFieldsNotice.php:234
+#: src/Admin/CheckoutFieldsNotice.php:238
 msgid "WooCommerce → Settings → Accounts & Privacy"
 msgstr "WooCommerce → Настройки → Акаунти и поверителност"
 
-#: src/Admin/CheckoutFieldsNotice.php:219
+#: src/Admin/CheckoutFieldsNotice.php:235
 msgid "to adjust field visibility."
 msgstr "за да коригирате видимостта на полетата."
 
-#: src/Admin/CheckoutFieldsNotice.php:221
+#: src/Admin/CheckoutFieldsNotice.php:237
 msgid "Adjust field visibility in"
 msgstr "Коригирайте видимостта на полетата в"
 
-#: src/Admin/CheckoutFieldsNotice.php:223
+#: src/Admin/CheckoutFieldsNotice.php:239
 msgid "or check if another plugin is removing required fields."
 msgstr "или проверете дали друг плъгин не премахва задължителни полета."
 
-#: src/Admin/CheckoutFieldsNotice.php:280
+#: src/Admin/CheckoutFieldsNotice.php:299
 msgid "First name"
 msgstr "Име"
 
-#: src/Admin/CheckoutFieldsNotice.php:281
+#: src/Admin/CheckoutFieldsNotice.php:300
 msgid "Last name"
 msgstr "Фамилия"
 
-#: src/Admin/CheckoutFieldsNotice.php:289
+#: src/Admin/CheckoutFieldsNotice.php:308
 msgid ""
 "Neither billing nor shipping name field is active. Recipients will have no "
 "name on their shipment label."
@@ -1224,69 +1224,85 @@ msgstr ""
 "Нито полето за име за фактуриране, нито за доставка е активно. Получателите "
 "няма да имат име на етикета на пратката си."
 
-#: src/Admin/CheckoutFieldsNotice.php:297
-#: src/Admin/CheckoutFieldsNotice.php:372
+#: src/Admin/CheckoutFieldsNotice.php:316
+#: src/Admin/CheckoutFieldsNotice.php:391
 msgid "Billing phone"
 msgstr "Телефон за фактуриране"
 
-#: src/Admin/CheckoutFieldsNotice.php:298
+#: src/Admin/CheckoutFieldsNotice.php:317
 msgid "Hidden or not required. All carriers need a recipient phone number."
 msgstr ""
 "Скрито или незадължително. Всички куриери се нуждаят от телефонен номер на "
 "получателя."
 
-#: src/Admin/CheckoutFieldsNotice.php:306
+#: src/Admin/CheckoutFieldsNotice.php:325
 msgid "Billing email"
 msgstr "Имейл за фактуриране"
 
-#: src/Admin/CheckoutFieldsNotice.php:307
+#: src/Admin/CheckoutFieldsNotice.php:326
 msgid ""
 "Email is required for shipment notifications and carrier communications."
 msgstr ""
 "Имейлът е необходим за уведомления за пратки и комуникация с куриерите."
 
-#: src/Admin/CheckoutFieldsNotice.php:317 src/Admin/OrderMetaBox.php:1305
+#: src/Admin/CheckoutFieldsNotice.php:336 src/Admin/OrderMetaBox.php:1305
 #: src/Admin/OrderMetaBox.php:1309 src/Admin/Settings.php:511
 #: templates/admin/order-metabox.php:432 templates/admin/setup-wizard.php:111
 msgid "City"
 msgstr "Град"
 
-#: src/Admin/CheckoutFieldsNotice.php:318
+#: src/Admin/CheckoutFieldsNotice.php:337
 msgid "Required for rate calculation and shipment routing."
 msgstr "Задължително за изчисление на цена и маршрутизиране на пратката."
 
-#: src/Admin/CheckoutFieldsNotice.php:328 templates/admin/order-metabox.php:443
+#: src/Admin/CheckoutFieldsNotice.php:347 templates/admin/order-metabox.php:443
 msgid "Country"
 msgstr "Държава"
 
-#: src/Admin/CheckoutFieldsNotice.php:329
+#: src/Admin/CheckoutFieldsNotice.php:348
 msgid "Required for international shipping and carrier selection."
 msgstr "Задължително за международна доставка и избор на куриер."
 
-#: src/Admin/CheckoutFieldsNotice.php:342
+#: src/Admin/CheckoutFieldsNotice.php:361
 msgid "Street address"
 msgstr "Адрес"
 
-#: src/Admin/CheckoutFieldsNotice.php:343
+#: src/Admin/CheckoutFieldsNotice.php:362
 msgid ""
 "Required for door-to-door deliveries. Office/locker shipments are not "
 "affected."
 msgstr ""
 "Задължително за доставка до врата. Пратките до офис/автомат не са засегнати."
 
-#: src/Admin/CheckoutFieldsNotice.php:368
+#: src/Admin/CheckoutFieldsNotice.php:387
 msgid ""
 "Set to optional — customers may skip it. All carriers need a phone number."
 msgstr ""
 "Зададено като незадължително — клиентите могат да го пропуснат. Всички "
 "куриери се нуждаят от телефонен номер."
 
-#: src/Admin/CheckoutFieldsNotice.php:369
+#: src/Admin/CheckoutFieldsNotice.php:388
 msgid ""
 "Hidden — customers cannot enter a phone number. Shipment creation will fail."
 msgstr ""
 "Скрито — клиентите не могат да въведат телефонен номер. Създаването на "
 "пратка ще се провали."
+
+#: src/Admin/DismissibleNotices.php:114
+msgid "Close & don't show again"
+msgstr "Затвори и не показвай повече"
+
+#: src/Admin/DismissibleNotices.php:181
+#: src/Admin/ShippingCalculationNotice.php:128
+#: src/Admin/ShippingZoneSetup.php:162 src/Admin/ShippingZoneSetup.php:233
+#: src/API/Endpoints/TrackingRefreshEndpoint.php:90
+#: src/Frontend/TrackingDisplay.php:189
+msgid "Permission denied."
+msgstr "Достъпът е отказан."
+
+#: src/Admin/DismissibleNotices.php:187
+msgid "Missing notice id."
+msgstr "Липсва идентификатор на известието."
 
 #: src/Admin/OrderBulkActions.php:47
 msgid "ShipBG: Create Shipments"
@@ -2400,17 +2416,17 @@ msgstr ""
 "Регистрирайте се на postone.eu и генерирайте API credentials от api.postone."
 "eu."
 
-#: src/Admin/ShippingCalculationNotice.php:69
+#: src/Admin/ShippingCalculationNotice.php:76
 msgid "Enabling…"
 msgstr "Активиране…"
 
-#: src/Admin/ShippingCalculationNotice.php:88
+#: src/Admin/ShippingCalculationNotice.php:95
 msgid "ShipBG: Shipping rates may show a wrong default location at checkout"
 msgstr ""
 "ShipBG: Тарифите за доставка може да показват грешна локация по подразбиране "
 "при плащане"
 
-#: src/Admin/ShippingCalculationNotice.php:91
+#: src/Admin/ShippingCalculationNotice.php:98
 msgid ""
 "WooCommerce calculates shipping as soon as the cart loads — even before the "
 "customer has entered an address. ShipBG then queries carriers (Econt, "
@@ -2422,7 +2438,7 @@ msgstr ""
 "(Econt, Speedy…) спрямо локацията по подразбиране на вашия магазин, така че "
 "клиентите може за кратко да видят офис за вземане в грешен град."
 
-#: src/Admin/ShippingCalculationNotice.php:94
+#: src/Admin/ShippingCalculationNotice.php:101
 msgid ""
 "Recommended: enable \"Hide shipping costs until an address is entered\" in "
 "WooCommerce → Settings → Shipping → Shipping options."
@@ -2430,27 +2446,20 @@ msgstr ""
 "Препоръчително: активирайте „Hide shipping costs until an address is "
 "entered“ в WooCommerce → Settings → Shipping → Shipping options."
 
-#: src/Admin/ShippingCalculationNotice.php:98
+#: src/Admin/ShippingCalculationNotice.php:105
 msgid "Enable for me"
 msgstr "Активирай за мен"
 
-#: src/Admin/ShippingCalculationNotice.php:101
+#: src/Admin/ShippingCalculationNotice.php:108
 msgid "Or open shipping options"
 msgstr "Или отвори настройките за доставка"
 
-#: src/Admin/ShippingCalculationNotice.php:105
+#: src/Admin/ShippingCalculationNotice.php:113
 msgid ""
 "Affects Classic Checkout only — Blocks Checkout always calculates on load."
 msgstr ""
 "Засяга само Classic Checkout — Blocks Checkout винаги изчислява при "
 "зареждане."
-
-#: src/Admin/ShippingCalculationNotice.php:120
-#: src/Admin/ShippingZoneSetup.php:162 src/Admin/ShippingZoneSetup.php:233
-#: src/API/Endpoints/TrackingRefreshEndpoint.php:90
-#: src/Frontend/TrackingDisplay.php:189
-msgid "Permission denied."
-msgstr "Достъпът е отказан."
 
 #: src/Admin/ShippingZoneSetup.php:100
 msgid "Setting up..."
@@ -3022,18 +3031,18 @@ msgstr ""
 msgid "ShipBG for WooCommerce requires WooCommerce 8.0 or higher."
 msgstr "ShipBG за WooCommerce изисква WooCommerce 8.0 или по-висока версия."
 
-#: src/Core/Plugin.php:136
+#: src/Core/Plugin.php:137
 msgid ""
 "ShipBG for WooCommerce requires WooCommerce to be installed and activated."
 msgstr ""
 "ShipBG за WooCommerce изисква WooCommerce да бъде инсталиран и активиран."
 
-#: src/Core/Plugin.php:760 src/Core/Plugin.php:804
+#: src/Core/Plugin.php:774 src/Core/Plugin.php:819
 msgid "ShipBG:"
 msgstr "ShipBG:"
 
 #. translators: %s: comma-separated list of missing sender fields
-#: src/Core/Plugin.php:764
+#: src/Core/Plugin.php:778
 #, php-format
 msgid ""
 "Sender address is incomplete (missing: %s). Rate calculation and shipment "
@@ -3042,11 +3051,11 @@ msgstr ""
 "Адресът на изпращача е непълен (липсва: %s). Изчислението на тарифи и "
 "създаването на пратки ще се проваля, докато това не бъде поправено."
 
-#: src/Core/Plugin.php:769
+#: src/Core/Plugin.php:783
 msgid "Configure sender address"
 msgstr "Конфигурирай адрес на изпращача"
 
-#: src/Core/Plugin.php:805
+#: src/Core/Plugin.php:820
 msgid ""
 "The ShipBG API is unreachable. Shipment creation and tracking refresh will "
 "fail until it recovers."
@@ -3055,7 +3064,7 @@ msgstr ""
 "проследяване ще се проваля, докато услугата не се възстанови."
 
 #. translators: %s: human-readable time elapsed since the last health probe (e.g. "5 minutes").
-#: src/Core/Plugin.php:810
+#: src/Core/Plugin.php:825
 #, php-format
 msgid "last checked %s ago"
 msgstr "последно проверено преди %s"
@@ -3637,11 +3646,14 @@ msgstr "ShipBG: Пратката е върната на изпращача."
 
 #: src/Services/WebhookService.php:175
 msgid "Invalid webhook registration response: missing subscription ID."
-msgstr "Невалиден отговор при регистрация на webhook: липсва идентификатор на абонамент."
+msgstr ""
+"Невалиден отговор при регистрация на webhook: липсва идентификатор на "
+"абонамент."
 
 #: src/Services/WebhookService.php:184
 msgid "Invalid webhook registration response: missing signing secret."
-msgstr "Невалиден отговор при регистрация на webhook: липсва таен ключ за подпис."
+msgstr ""
+"Невалиден отговор при регистрация на webhook: липсва таен ключ за подпис."
 
 #: src/Settings/CheckoutModeSetting.php:112
 msgid "Checkout experience"

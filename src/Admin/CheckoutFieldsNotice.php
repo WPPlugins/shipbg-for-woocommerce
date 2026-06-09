@@ -30,6 +30,13 @@ class CheckoutFieldsNotice {
 	const TRANSIENT_KEY = 'shipbg_checkout_field_issues';
 
 	/**
+	 * Stable identifier for the persistent-dismiss mechanism.
+	 *
+	 * @var string
+	 */
+	const NOTICE_ID = 'checkout_fields';
+
+	/**
 	 * Transient TTL in seconds.
 	 *
 	 * @var int
@@ -112,6 +119,15 @@ class CheckoutFieldsNotice {
 			return;
 		}
 
+		// Persistent dismissal, keyed to the exact set of issues. If a new or
+		// different field issue appears later, the signature changes and the
+		// notice re-surfaces instead of staying silently hidden.
+		$signature = $this->issues_signature( $issues );
+
+		if ( DismissibleNotices::is_dismissed( self::NOTICE_ID, $signature ) ) {
+			return;
+		}
+
 		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=account' );
 		$using_blocks = $this->is_blocks_checkout();
 
@@ -165,7 +181,7 @@ class CheckoutFieldsNotice {
 
 		wp_add_inline_script( 'shipbg-checkout-fields-notice', $script );
 		?>
-		<div class="notice notice-error shipbg-checkout-fields-notice" style="border-left-width:4px;padding:12px 16px;">
+		<div class="notice notice-error shipbg-checkout-fields-notice" style="border-left-width:4px;padding:12px 16px;" <?php echo wp_kses_post( DismissibleNotices::container_attrs( self::NOTICE_ID, $signature ) ); ?>>
 			<h3 style="margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:8px;">
 				<span style="font-size:18px;">⚠️</span>
 				<?php
@@ -222,6 +238,9 @@ class CheckoutFieldsNotice {
 					<a href="<?php echo esc_url( $settings_url ); ?>"><?php esc_html_e( 'WooCommerce → Settings → Accounts & Privacy', 'shipbg-for-woocommerce' ); ?></a>
 					<?php esc_html_e( 'or check if another plugin is removing required fields.', 'shipbg-for-woocommerce' ); ?>
 				<?php endif; ?>
+			</p>
+			<p style="margin:8px 0 0;">
+				<?php echo wp_kses_post( DismissibleNotices::dismiss_button() ); ?>
 			</p>
 		</div>
 
@@ -455,6 +474,26 @@ class CheckoutFieldsNotice {
 	// -------------------------------------------------------------------------
 	// Cache helpers
 	// -------------------------------------------------------------------------
+
+	/**
+	 * Build a stable signature for the current set of issues.
+	 *
+	 * Used so a persistent dismissal only suppresses the notice while the same
+	 * problems persist; a different/new issue produces a new signature and the
+	 * notice returns.
+	 *
+	 * @param  array<int, array{label: string, detail: string, fix_phone?: bool}> $issues Issue list.
+	 * @return string Hash of the sorted issue labels.
+	 */
+	private function issues_signature( array $issues ): string {
+		$labels = array_map(
+			static fn ( array $issue ): string => (string) ( $issue['label'] ?? '' ),
+			$issues
+		);
+		sort( $labels );
+
+		return md5( implode( '|', $labels ) );
+	}
 
 	/**
 	 * Clear the transient cache so issues are re-evaluated on next load.

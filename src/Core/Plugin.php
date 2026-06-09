@@ -22,6 +22,7 @@ use ShipBG\WooCommerce\Admin\PricingRulesPage;
 use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
 use ShipBG\WooCommerce\Admin\CarrierSettings;
 use ShipBG\WooCommerce\Admin\CheckoutFieldsNotice;
+use ShipBG\WooCommerce\Admin\DismissibleNotices;
 use ShipBG\WooCommerce\Admin\OrderMetaBox;
 use ShipBG\WooCommerce\Admin\ShippingCalculationNotice;
 use ShipBG\WooCommerce\Admin\ShippingZoneSetup;
@@ -335,6 +336,9 @@ class Plugin {
 		// don't query carriers against an empty cart and surface wrong-city pickups.
 		$shipping_calculation_notice = new ShippingCalculationNotice();
 		$shipping_calculation_notice->init_hooks();
+
+		// Shared persistent-dismiss handler for advisory admin notices.
+		DismissibleNotices::register_ajax();
 
 		// Setup wizard — runs in admin only.
 		if ( is_admin() ) {
@@ -753,9 +757,19 @@ class Plugin {
 			return;
 		}
 
+		// Persistent dismissal, keyed to the exact set of missing fields so the
+		// notice returns if a different field later goes missing.
+		$sorted_missing = $missing;
+		sort( $sorted_missing );
+		$signature = md5( implode( '|', $sorted_missing ) );
+
+		if ( DismissibleNotices::is_dismissed( 'sender_incomplete', $signature ) ) {
+			return;
+		}
+
 		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=sender' );
 		?>
-		<div class="notice notice-warning">
+		<div class="notice notice-warning" <?php echo wp_kses_post( DismissibleNotices::container_attrs( 'sender_incomplete', $signature ) ); ?>>
 			<p>
 				<strong><?php esc_html_e( 'ShipBG:', 'shipbg-for-woocommerce' ); ?></strong>
 				<?php
@@ -768,6 +782,7 @@ class Plugin {
 				<a href="<?php echo esc_url( $settings_url ); ?>">
 					<?php esc_html_e( 'Configure sender address', 'shipbg-for-woocommerce' ); ?>
 				</a>
+				<?php echo wp_kses_post( DismissibleNotices::dismiss_button() ); ?>
 			</p>
 		</div>
 		<?php

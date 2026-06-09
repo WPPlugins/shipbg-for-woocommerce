@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: ShipBG for WooCommerce 1.4.0\n"
+"Project-Id-Version: ShipBG for WooCommerce 1.5.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-woocommerce\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-06-09T09:46:13+00:00\n"
+"POT-Creation-Date: 2026-06-09T14:11:45+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: shipbg-for-woocommerce\n"
@@ -1121,89 +1121,89 @@ msgstr ""
 msgid "Default options applied to all Econt shipments. These can be overridden per order."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:155
+#: src/Admin/CheckoutFieldsNotice.php:171
 msgid "Applying…"
 msgstr ""
 
 #. translators: %d: number of field issues found
-#: src/Admin/CheckoutFieldsNotice.php:175
+#: src/Admin/CheckoutFieldsNotice.php:191
 #, php-format
 msgid "ShipBG: %d checkout field issue will prevent shipment creation"
 msgid_plural "ShipBG: %d checkout field issues will prevent shipment creation"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Admin/CheckoutFieldsNotice.php:188
+#: src/Admin/CheckoutFieldsNotice.php:204
 msgid "ShipBG needs the following fields to be present and required at checkout in order to create shipment labels with carriers:"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:203
+#: src/Admin/CheckoutFieldsNotice.php:219
 msgid "Fix automatically"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:212
+#: src/Admin/CheckoutFieldsNotice.php:228
 msgid "Using Checkout block?"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:214
+#: src/Admin/CheckoutFieldsNotice.php:230
 msgid "Edit checkout page"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:215
+#: src/Admin/CheckoutFieldsNotice.php:231
 msgid "→ click the Billing / Shipping Address block → review required fields."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:217
+#: src/Admin/CheckoutFieldsNotice.php:233
 msgid "Or use"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:218
-#: src/Admin/CheckoutFieldsNotice.php:222
+#: src/Admin/CheckoutFieldsNotice.php:234
+#: src/Admin/CheckoutFieldsNotice.php:238
 msgid "WooCommerce → Settings → Accounts & Privacy"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:219
+#: src/Admin/CheckoutFieldsNotice.php:235
 msgid "to adjust field visibility."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:221
+#: src/Admin/CheckoutFieldsNotice.php:237
 msgid "Adjust field visibility in"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:223
+#: src/Admin/CheckoutFieldsNotice.php:239
 msgid "or check if another plugin is removing required fields."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:280
+#: src/Admin/CheckoutFieldsNotice.php:299
 msgid "First name"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:281
+#: src/Admin/CheckoutFieldsNotice.php:300
 msgid "Last name"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:289
+#: src/Admin/CheckoutFieldsNotice.php:308
 msgid "Neither billing nor shipping name field is active. Recipients will have no name on their shipment label."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:297
-#: src/Admin/CheckoutFieldsNotice.php:372
+#: src/Admin/CheckoutFieldsNotice.php:316
+#: src/Admin/CheckoutFieldsNotice.php:391
 msgid "Billing phone"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:298
+#: src/Admin/CheckoutFieldsNotice.php:317
 msgid "Hidden or not required. All carriers need a recipient phone number."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:306
+#: src/Admin/CheckoutFieldsNotice.php:325
 msgid "Billing email"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:307
+#: src/Admin/CheckoutFieldsNotice.php:326
 msgid "Email is required for shipment notifications and carrier communications."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:317
+#: src/Admin/CheckoutFieldsNotice.php:336
 #: src/Admin/OrderMetaBox.php:1305
 #: src/Admin/OrderMetaBox.php:1309
 #: src/Admin/Settings.php:511
@@ -1212,33 +1212,50 @@ msgstr ""
 msgid "City"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:318
+#: src/Admin/CheckoutFieldsNotice.php:337
 msgid "Required for rate calculation and shipment routing."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:328
+#: src/Admin/CheckoutFieldsNotice.php:347
 #: templates/admin/order-metabox.php:443
 msgid "Country"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:329
+#: src/Admin/CheckoutFieldsNotice.php:348
 msgid "Required for international shipping and carrier selection."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:342
+#: src/Admin/CheckoutFieldsNotice.php:361
 msgid "Street address"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:343
+#: src/Admin/CheckoutFieldsNotice.php:362
 msgid "Required for door-to-door deliveries. Office/locker shipments are not affected."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:368
+#: src/Admin/CheckoutFieldsNotice.php:387
 msgid "Set to optional — customers may skip it. All carriers need a phone number."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:369
+#: src/Admin/CheckoutFieldsNotice.php:388
 msgid "Hidden — customers cannot enter a phone number. Shipment creation will fail."
+msgstr ""
+
+#: src/Admin/DismissibleNotices.php:114
+msgid "Close & don't show again"
+msgstr ""
+
+#: src/Admin/DismissibleNotices.php:181
+#: src/Admin/ShippingCalculationNotice.php:128
+#: src/Admin/ShippingZoneSetup.php:162
+#: src/Admin/ShippingZoneSetup.php:233
+#: src/API/Endpoints/TrackingRefreshEndpoint.php:90
+#: src/Frontend/TrackingDisplay.php:189
+msgid "Permission denied."
+msgstr ""
+
+#: src/Admin/DismissibleNotices.php:187
+msgid "Missing notice id."
 msgstr ""
 
 #: src/Admin/OrderBulkActions.php:47
@@ -2301,40 +2318,32 @@ msgstr ""
 msgid "Register at postone.eu and generate API credentials from api.postone.eu."
 msgstr ""
 
-#: src/Admin/ShippingCalculationNotice.php:69
+#: src/Admin/ShippingCalculationNotice.php:76
 msgid "Enabling…"
 msgstr ""
 
-#: src/Admin/ShippingCalculationNotice.php:88
+#: src/Admin/ShippingCalculationNotice.php:95
 msgid "ShipBG: Shipping rates may show a wrong default location at checkout"
 msgstr ""
 
-#: src/Admin/ShippingCalculationNotice.php:91
+#: src/Admin/ShippingCalculationNotice.php:98
 msgid "WooCommerce calculates shipping as soon as the cart loads — even before the customer has entered an address. ShipBG then queries carriers (Econt, Speedy…) against your store's default location, so customers may briefly see a pickup office in the wrong city."
 msgstr ""
 
-#: src/Admin/ShippingCalculationNotice.php:94
+#: src/Admin/ShippingCalculationNotice.php:101
 msgid "Recommended: enable \"Hide shipping costs until an address is entered\" in WooCommerce → Settings → Shipping → Shipping options."
 msgstr ""
 
-#: src/Admin/ShippingCalculationNotice.php:98
+#: src/Admin/ShippingCalculationNotice.php:105
 msgid "Enable for me"
 msgstr ""
 
-#: src/Admin/ShippingCalculationNotice.php:101
+#: src/Admin/ShippingCalculationNotice.php:108
 msgid "Or open shipping options"
 msgstr ""
 
-#: src/Admin/ShippingCalculationNotice.php:105
+#: src/Admin/ShippingCalculationNotice.php:113
 msgid "Affects Classic Checkout only — Blocks Checkout always calculates on load."
-msgstr ""
-
-#: src/Admin/ShippingCalculationNotice.php:120
-#: src/Admin/ShippingZoneSetup.php:162
-#: src/Admin/ShippingZoneSetup.php:233
-#: src/API/Endpoints/TrackingRefreshEndpoint.php:90
-#: src/Frontend/TrackingDisplay.php:189
-msgid "Permission denied."
 msgstr ""
 
 #: src/Admin/ShippingZoneSetup.php:100
@@ -2878,31 +2887,31 @@ msgstr ""
 msgid "ShipBG for WooCommerce requires WooCommerce 8.0 or higher."
 msgstr ""
 
-#: src/Core/Plugin.php:136
+#: src/Core/Plugin.php:137
 msgid "ShipBG for WooCommerce requires WooCommerce to be installed and activated."
 msgstr ""
 
-#: src/Core/Plugin.php:760
-#: src/Core/Plugin.php:804
+#: src/Core/Plugin.php:774
+#: src/Core/Plugin.php:819
 msgid "ShipBG:"
 msgstr ""
 
 #. translators: %s: comma-separated list of missing sender fields
-#: src/Core/Plugin.php:764
+#: src/Core/Plugin.php:778
 #, php-format
 msgid "Sender address is incomplete (missing: %s). Rate calculation and shipment creation will fail until this is fixed."
 msgstr ""
 
-#: src/Core/Plugin.php:769
+#: src/Core/Plugin.php:783
 msgid "Configure sender address"
 msgstr ""
 
-#: src/Core/Plugin.php:805
+#: src/Core/Plugin.php:820
 msgid "The ShipBG API is unreachable. Shipment creation and tracking refresh will fail until it recovers."
 msgstr ""
 
 #. translators: %s: human-readable time elapsed since the last health probe (e.g. "5 minutes").
-#: src/Core/Plugin.php:810
+#: src/Core/Plugin.php:825
 #, php-format
 msgid "last checked %s ago"
 msgstr ""

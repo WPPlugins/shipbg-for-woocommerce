@@ -32,6 +32,7 @@ class ShippingCalculationNotice {
 
 	const WC_OPTION_KEY = 'woocommerce_shipping_cost_requires_address';
 	const AJAX_ACTION   = 'shipbg_enable_shipping_cost_requires_address';
+	const NOTICE_ID     = 'shipping_calc';
 
 	/**
 	 * Register WordPress hooks.
@@ -54,6 +55,12 @@ class ShippingCalculationNotice {
 		}
 
 		if ( 'yes' === get_option( self::WC_OPTION_KEY, 'no' ) ) {
+			return;
+		}
+
+		// Some merchants deliberately keep the WC option off and don't want to
+		// be nagged. Honour a persistent dismissal.
+		if ( DismissibleNotices::is_dismissed( self::NOTICE_ID ) ) {
 			return;
 		}
 
@@ -83,7 +90,7 @@ class ShippingCalculationNotice {
 		wp_add_inline_script( $handle, $script );
 
 		?>
-		<div class="notice notice-warning">
+		<div class="notice notice-warning" <?php echo wp_kses_post( DismissibleNotices::container_attrs( self::NOTICE_ID ) ); ?>>
 			<p>
 				<strong><?php esc_html_e( 'ShipBG: Shipping rates may show a wrong default location at checkout', 'shipbg-for-woocommerce' ); ?></strong>
 			</p>
@@ -100,6 +107,7 @@ class ShippingCalculationNotice {
 				<a href="<?php echo esc_url( $settings_url ); ?>" class="button button-secondary">
 					<?php esc_html_e( 'Or open shipping options', 'shipbg-for-woocommerce' ); ?>
 				</a>
+				<?php echo wp_kses_post( DismissibleNotices::dismiss_button() ); ?>
 			</p>
 			<p class="description">
 				<?php esc_html_e( 'Affects Classic Checkout only — Blocks Checkout always calculates on load.', 'shipbg-for-woocommerce' ); ?>

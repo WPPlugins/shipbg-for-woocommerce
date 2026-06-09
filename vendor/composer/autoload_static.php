@@ -60,6 +60,7 @@ class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
         'ShipBG\\WooCommerce\\Admin\\CarrierRoutingPage' => __DIR__ . '/../..' . '/src/Admin/CarrierRoutingPage.php',
         'ShipBG\\WooCommerce\\Admin\\CarrierSettings' => __DIR__ . '/../..' . '/src/Admin/CarrierSettings.php',
         'ShipBG\\WooCommerce\\Admin\\CheckoutFieldsNotice' => __DIR__ . '/../..' . '/src/Admin/CheckoutFieldsNotice.php',
+        'ShipBG\\WooCommerce\\Admin\\DismissibleNotices' => __DIR__ . '/../..' . '/src/Admin/DismissibleNotices.php',
         'ShipBG\\WooCommerce\\Admin\\MetaboxField' => __DIR__ . '/../..' . '/src/Admin/MetaboxField.php',
         'ShipBG\\WooCommerce\\Admin\\OrderBulkActions' => __DIR__ . '/../..' . '/src/Admin/OrderBulkActions.php',
         'ShipBG\\WooCommerce\\Admin\\OrderMetaBox' => __DIR__ . '/../..' . '/src/Admin/OrderMetaBox.php',
