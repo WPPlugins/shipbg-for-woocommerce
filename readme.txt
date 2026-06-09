@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, bulgaria, courier, shipbg
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -88,6 +88,9 @@ ShipBG supports multiple Bulgarian courier services including Speedy, Econt, Sam
 Yes, the plugin fully supports both the classic WooCommerce checkout and the newer Blocks-based checkout.
 
 == Changelog ==
+
+= 1.6.1 =
+* Fixed: the order delivery-type label now reflects your per-carrier "Send From" setting. Merchants who drop parcels at a carrier office (Send From = Office) previously saw orders labelled "Door to Office"; they now correctly show "Office to Office" (or "Office to Door"). The sender side follows your carrier configuration instead of a hardcoded "Door". This was a label-only issue — the actual sender office was already used when creating the shipment.
 
 = 1.6.0 =
 * Persistent "Close & don't show again" on advisory admin notices: the wrong-location shipping-calc banner, the checkout-fields health notice, and the sender-address-incomplete notice can now be dismissed for good instead of reappearing on every admin page.

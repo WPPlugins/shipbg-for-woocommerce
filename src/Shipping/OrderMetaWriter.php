@@ -77,7 +77,7 @@ class OrderMetaWriter {
 		$carrier_account_id = $this->resolve_carrier_account_id( $item, $chosen_option );
 		$service_type       = $this->resolve_service_type( $item, $chosen_option, $pickup_id );
 
-		$is_fallback_office = ( 'door_to_office' === $service_type ) && '' === trim( $pickup_id ) && '' !== trim( $pickup_name );
+		$is_fallback_office = in_array( $service_type, array( 'door_to_office', 'office_to_office' ), true ) && '' === trim( $pickup_id ) && '' !== trim( $pickup_name );
 
 		$item->update_meta_data( '_shipbg_pickup_point_id', $pickup_id );
 		$item->update_meta_data( '_shipbg_pickup_point_name', $pickup_name );
@@ -160,6 +160,10 @@ class OrderMetaWriter {
 	 * available; otherwise falls back to the item's existing meta; finally
 	 * inferred from the presence of a pickup_point_id.
 	 *
+	 * The composite (including the office-vs-door sender side) is owned by the
+	 * backend and carried on each option's `service_type`; the plugin stores it
+	 * verbatim — see {@see ServiceType}.
+	 *
 	 * @param  \WC_Order_Item_Shipping   $item           Shipping item.
 	 * @param  array<string, mixed>|null $chosen_option  Looked-up option.
 	 * @param  string                    $pickup_id      Pickup point id from the item meta.
@@ -167,15 +171,16 @@ class OrderMetaWriter {
 	 */
 	private function resolve_service_type( $item, ?array $chosen_option, string $pickup_id ): string {
 		if ( null !== $chosen_option && isset( $chosen_option['delivery_type'] ) && '' !== (string) $chosen_option['delivery_type'] ) {
-			return $this->is_pickup_delivery_type( (string) $chosen_option['delivery_type'] )
-				? 'door_to_office'
-				: 'door_to_door';
+			return ServiceType::from_option(
+				isset( $chosen_option['service_type'] ) ? (string) $chosen_option['service_type'] : '',
+				$this->is_pickup_delivery_type( (string) $chosen_option['delivery_type'] )
+			);
 		}
 		$existing = (string) $item->get_meta( '_shipbg_service_type', true );
 		if ( '' !== $existing ) {
 			return $existing;
 		}
-		return '' !== $pickup_id ? 'door_to_office' : 'door_to_door';
+		return ServiceType::from_option( '', '' !== $pickup_id );
 	}
 
 	/**

@@ -19,6 +19,7 @@ use ShipBG\WooCommerce\API\Exceptions\RateLimitException;
 use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Core\Plugin;
+use ShipBG\WooCommerce\Shipping\ServiceType;
 
 /**
  * Order shipment service.
@@ -336,7 +337,7 @@ class OrderShipmentService {
 				$order->update_meta_data( '_shipbg_carrier_account_id', $account_id );
 				$order->update_meta_data( '_shipbg_service_type', $service_type_meta );
 				$order->update_meta_data( '_shipbg_service_code', $svc_code );
-				$order->update_meta_data( '_shipbg_delivery_type', ( 'pickup' === $rate_type ) ? 'door_to_office' : 'door_to_door' );
+				$order->update_meta_data( '_shipbg_delivery_type', ServiceType::with_recipient( $service_type_meta, 'pickup' === $rate_type ) );
 				$order->update_meta_data( '_shipbg_pickup_point_id', 'pickup' === $rate_type ? $pickup_point_id : '' );
 				$order->update_meta_data( '_shipbg_pickup_point_name', 'pickup' === $rate_type ? $pickup_point_name : '' );
 				$order->update_meta_data( '_shipbg_metabox_settings', $metabox_settings );

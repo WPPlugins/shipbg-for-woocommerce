@@ -480,9 +480,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$home_price              = is_array( $home_pick ) && isset( $home_pick['price'] ) && is_array( $home_pick['price'] ) ? $home_pick['price'] : array();
 			$home_rate_amount        = isset( $home_price['amount'] ) && is_numeric( $home_price['amount'] ) ? (string) (int) $home_price['amount'] : '';
 			$home_rate_currency      = isset( $home_price['currency'] ) ? (string) $home_price['currency'] : $currency;
+			$home_service_type       = ServiceType::from_option(
+				is_array( $home_pick ) && isset( $home_pick['service_type'] ) ? (string) $home_pick['service_type'] : '',
+				false
+			);
 			$home_meta               = array(
 				'carrier'                    => $home_carrier,
-				'service_type'               => 'door_to_door',
+				'service_type'               => $home_service_type,
 				'service_code'               => $home_service_code,
 				'carrier_account_id'         => $home_carrier_account_id,
 				'estimated_days'             => is_array( $home_pick ) && isset( $home_pick['estimated_days'] ) ? (int) $home_pick['estimated_days'] : 0,
@@ -490,7 +494,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'_shipbg_pickup_point_name'  => '',
 				'_shipbg_carrier'            => $home_carrier,
 				'_shipbg_service_code'       => $home_service_code,
-				'_shipbg_service_type'       => 'door_to_door',
+				'_shipbg_service_type'       => $home_service_type,
 				'_shipbg_carrier_account_id' => $home_carrier_account_id,
 				'_shipbg_rate_amount'        => $home_rate_amount,
 				'_shipbg_rate_currency'      => $home_rate_currency,
@@ -531,9 +535,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$tpl_price              = is_array( $pickup_template ) && isset( $pickup_template['price'] ) && is_array( $pickup_template['price'] ) ? $pickup_template['price'] : array();
 			$tpl_rate_amount        = isset( $tpl_price['amount'] ) && is_numeric( $tpl_price['amount'] ) ? (string) (int) $tpl_price['amount'] : '';
 			$tpl_rate_currency      = isset( $tpl_price['currency'] ) ? (string) $tpl_price['currency'] : $currency;
+			$pickup_service_type    = ServiceType::from_option(
+				is_array( $pickup_template ) && isset( $pickup_template['service_type'] ) ? (string) $pickup_template['service_type'] : '',
+				true
+			);
 			$pickup_meta            = array(
 				'carrier'                    => $tpl_carrier,
-				'service_type'               => 'door_to_office',
+				'service_type'               => $pickup_service_type,
 				'service_code'               => $tpl_service_code,
 				'carrier_account_id'         => $tpl_carrier_account_id,
 				'estimated_days'             => is_array( $pickup_template ) && isset( $pickup_template['estimated_days'] ) ? (int) $pickup_template['estimated_days'] : 0,
@@ -541,7 +549,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'_shipbg_pickup_point_name'  => $pickup_point_name,
 				'_shipbg_carrier'            => $tpl_carrier,
 				'_shipbg_service_code'       => $tpl_service_code,
-				'_shipbg_service_type'       => 'door_to_office',
+				'_shipbg_service_type'       => $pickup_service_type,
 				'_shipbg_carrier_account_id' => $tpl_carrier_account_id,
 				'_shipbg_rate_amount'        => $tpl_rate_amount,
 				'_shipbg_rate_currency'      => $tpl_rate_currency,
@@ -601,7 +609,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			if ( ! is_array( $option ) ) {
 				continue;
 			}
-			$rate = $this->build_granular_rate( $option, 'door_to_door', $currency, $package );
+			$rate = $this->build_granular_rate( $option, $currency, $package );
 			if ( null !== $rate ) {
 				$this->add_rate( $rate );
 				$meta_map[ $rate['id'] ] = $rate['meta_data'];
@@ -625,7 +633,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				}
 				$seen_kinds[ $kind ] = true;
 
-				$rate = $this->build_granular_rate( $option, 'door_to_office', $currency, $package );
+				$rate = $this->build_granular_rate( $option, $currency, $package );
 				if ( null !== $rate ) {
 						$this->add_rate( $rate );
 					$meta_map[ $rate['id'] ] = $rate['meta_data'];
@@ -645,13 +653,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	/**
 	 * Build a granular WC rate from a single backend option.
 	 *
+	 * The service_type composite is derived from the carrier's `send_from`
+	 * config (office drop-off vs courier pickup) and the recipient delivery
+	 * type — not a hardcoded `door` sender. See {@see ServiceType}.
+	 *
 	 * @param  array<string, mixed> $option        Backend option.
-	 * @param  string               $service_type  'door_to_door' | 'door_to_office'.
 	 * @param  string               $currency      Currency code.
 	 * @param  array<string, mixed> $package       Shipping package.
 	 * @return array<string, mixed>|null
 	 */
-	private function build_granular_rate( array $option, string $service_type, string $currency, array $package ): ?array {
+	private function build_granular_rate( array $option, string $currency, array $package ): ?array {
 
 		$carrier       = isset( $option['carrier'] ) ? self::wp_sanitize_title( (string) $option['carrier'] ) : '';
 		$delivery_type = isset( $option['delivery_type'] ) ? self::wp_sanitize_title( (string) $option['delivery_type'] ) : '';
@@ -659,6 +670,11 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		if ( '' === $carrier || '' === $delivery_type ) {
 			return null;
 		}
+
+		$service_type = ServiceType::from_option(
+			isset( $option['service_type'] ) ? (string) $option['service_type'] : '',
+			ServiceType::is_pickup( $delivery_type )
+		);
 
 		$service_code       = isset( $option['service_code'] ) ? (string) $option['service_code'] : '';
 		$carrier_account_id = isset( $option['carrier_account_id'] ) ? (string) $option['carrier_account_id'] : '';

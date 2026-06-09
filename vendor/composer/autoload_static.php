@@ -108,6 +108,7 @@ class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
         'ShipBG\\WooCommerce\\Shipping\\OrderMetaWriter' => __DIR__ . '/../..' . '/src/Shipping/OrderMetaWriter.php',
         'ShipBG\\WooCommerce\\Shipping\\RateRowRenderer' => __DIR__ . '/../..' . '/src/Shipping/RateRowRenderer.php',
         'ShipBG\\WooCommerce\\Shipping\\SelectionSyncService' => __DIR__ . '/../..' . '/src/Shipping/SelectionSyncService.php',
+        'ShipBG\\WooCommerce\\Shipping\\ServiceType' => __DIR__ . '/../..' . '/src/Shipping/ServiceType.php',
         'ShipBG\\WooCommerce\\Shipping\\ShipBGShippingMethod' => __DIR__ . '/../..' . '/src/Shipping/ShipBGShippingMethod.php',
         'ShipBG\\WooCommerce\\Webhooks\\Handlers\\CODHandler' => __DIR__ . '/../..' . '/src/Webhooks/Handlers/CODHandler.php',
         'ShipBG\\WooCommerce\\Webhooks\\Handlers\\LabelHandler' => __DIR__ . '/../..' . '/src/Webhooks/Handlers/LabelHandler.php',

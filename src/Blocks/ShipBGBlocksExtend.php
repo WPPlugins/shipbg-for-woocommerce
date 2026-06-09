@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Blocks;
 
+use ShipBG\WooCommerce\Shipping\ServiceType;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -264,8 +266,15 @@ class ShipBGBlocksExtend {
 		// store_rate_meta_on_order() writes _shipbg_service_type from the WC
 		// chosen-rate session metadata (cheapest rate for the method). When the
 		// user switches between address and pickup, the WC chosen method may
-		// not reflect their choice, causing a stale service_type.
-		$service_type = 'pickup_point' === $delivery_type ? 'door_to_office' : 'door_to_door';
+		// not reflect their choice, causing a stale recipient side.
+		//
+		// The sender side is owned by the backend (derived from the merchant's
+		// per-carrier send_from config and carried in the stored composite);
+		// only the recipient side is corrected to the customer's live choice.
+		$service_type = ServiceType::with_recipient(
+			(string) $order->get_meta( '_shipbg_service_type' ),
+			'pickup_point' === $delivery_type
+		);
 		$order->update_meta_data( '_shipbg_service_type', $service_type );
 	}
 

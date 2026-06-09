@@ -93,6 +93,7 @@ return array(
     'ShipBG\\WooCommerce\\Shipping\\OrderMetaWriter' => $baseDir . '/src/Shipping/OrderMetaWriter.php',
     'ShipBG\\WooCommerce\\Shipping\\RateRowRenderer' => $baseDir . '/src/Shipping/RateRowRenderer.php',
     'ShipBG\\WooCommerce\\Shipping\\SelectionSyncService' => $baseDir . '/src/Shipping/SelectionSyncService.php',
+    'ShipBG\\WooCommerce\\Shipping\\ServiceType' => $baseDir . '/src/Shipping/ServiceType.php',
     'ShipBG\\WooCommerce\\Shipping\\ShipBGShippingMethod' => $baseDir . '/src/Shipping/ShipBGShippingMethod.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\CODHandler' => $baseDir . '/src/Webhooks/Handlers/CODHandler.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\LabelHandler' => $baseDir . '/src/Webhooks/Handlers/LabelHandler.php',
