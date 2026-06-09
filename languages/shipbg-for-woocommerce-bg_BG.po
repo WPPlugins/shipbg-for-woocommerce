@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: ShipBG for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-"
 "woocommerce\n"
-"POT-Creation-Date: 2026-06-07T20:08:44+00:00\n"
+"POT-Creation-Date: 2026-06-09T09:45:39+00:00\n"
 "PO-Revision-Date: 2026-05-31 00:00:00+0000\n"
 "Last-Translator: ShipBG Team <info@shipbg.com>\n"
 "Language-Team: Bulgarian <info@shipbg.com>\n"
@@ -1365,17 +1365,17 @@ msgid "Print Label"
 msgstr "Отпечатване на етикет"
 
 #: src/Admin/OrderMetaBox.php:369 src/Admin/Settings.php:217
-#: src/Admin/Settings.php:870
+#: src/Admin/Settings.php:874
 msgid "Speedy"
 msgstr "Speedy"
 
 #: src/Admin/OrderMetaBox.php:370 src/Admin/Settings.php:218
-#: src/Admin/Settings.php:871
+#: src/Admin/Settings.php:875
 msgid "Econt"
 msgstr "Econt"
 
 #: src/Admin/OrderMetaBox.php:371 src/Admin/Settings.php:221
-#: src/Admin/Settings.php:874
+#: src/Admin/Settings.php:878
 msgid "PostOne"
 msgstr "PostOne"
 
@@ -1384,12 +1384,12 @@ msgid "BG Post"
 msgstr "Български пощи"
 
 #: src/Admin/OrderMetaBox.php:373 src/Admin/Settings.php:219
-#: src/Admin/Settings.php:872
+#: src/Admin/Settings.php:876
 msgid "Sameday"
 msgstr "Sameday"
 
 #: src/Admin/OrderMetaBox.php:374 src/Admin/Settings.php:220
-#: src/Admin/Settings.php:873
+#: src/Admin/Settings.php:877
 msgid "BoxNow"
 msgstr "BoxNow"
 
@@ -1794,7 +1794,7 @@ msgid "Sender Address"
 msgstr "Адрес на изпращача"
 
 #: src/Admin/Settings.php:170 src/Admin/Settings.php:234
-#: src/Admin/Settings.php:879
+#: src/Admin/Settings.php:883
 msgid "Fallback Rates"
 msgstr "Резервни тарифи"
 
@@ -1810,7 +1810,7 @@ msgstr "Маршрутизиране на куриери"
 msgid "Address Normalization"
 msgstr "Нормализация на адреси"
 
-#: src/Admin/Settings.php:237 src/Admin/Settings.php:881
+#: src/Admin/Settings.php:237 src/Admin/Settings.php:885
 msgid ""
 "Guaranteed rate to offer when the live rate calculation fails for all "
 "carriers. When any fallback below is enabled AND the backend returns no "
@@ -1831,7 +1831,7 @@ msgstr ""
 msgid "Enable %s fallback"
 msgstr "Включи резервен вариант за %s"
 
-#: src/Admin/Settings.php:257 src/Admin/Settings.php:962
+#: src/Admin/Settings.php:257 src/Admin/Settings.php:966
 msgid "Price"
 msgstr "Цена"
 
@@ -1843,7 +1843,7 @@ msgstr "Цена при вземане"
 msgid "Pickup enabled"
 msgstr "Вземането е активирано"
 
-#: src/Admin/Settings.php:285 src/Admin/Settings.php:907
+#: src/Admin/Settings.php:285 src/Admin/Settings.php:911
 msgid "Currency"
 msgstr "Валута"
 
@@ -1877,7 +1877,7 @@ msgstr ""
 "Име на метода за доставка, показвано при приключване на поръчката за "
 "доставка до врата."
 
-#: src/Admin/Settings.php:359 src/Admin/Settings.php:924
+#: src/Admin/Settings.php:359 src/Admin/Settings.php:928
 #: src/Admin/SetupWizard.php:312 src/Blocks/ShipBGBlocksIntegration.php:194
 #: src/Shipping/ShipBGShippingMethod.php:500
 #: src/Shipping/ShipBGShippingMethod.php:1141
@@ -1894,7 +1894,7 @@ msgstr ""
 "Име на метода за доставка, показвано при приключване на поръчката за "
 "доставка до пункт за вземане."
 
-#: src/Admin/Settings.php:367 src/Admin/Settings.php:932
+#: src/Admin/Settings.php:367 src/Admin/Settings.php:936
 #: src/Admin/SetupWizard.php:313 src/Blocks/ShipBGBlocksIntegration.php:198
 #: src/Shipping/ShipBGShippingMethod.php:551
 #: src/Shipping/ShipBGShippingMethod.php:1097
@@ -2147,12 +2147,12 @@ msgstr ""
 msgid "Connection cancelled."
 msgstr "Връзката е отменена."
 
-#: src/Admin/Settings.php:783 src/Admin/SetupWizard.php:331
+#: src/Admin/Settings.php:787 src/Admin/SetupWizard.php:331
 #: src/Services/CarrierService.php:792
 msgid "Coming soon"
 msgstr "Очаквайте скоро"
 
-#: src/Admin/Settings.php:785
+#: src/Admin/Settings.php:789
 msgid ""
 "Address Normalization is temporarily disabled in this plugin version and "
 "will return in a future release."
@@ -2160,22 +2160,22 @@ msgstr ""
 "Нормализацията на адреси временно е изключена в тази версия на плъгина и ще "
 "се върне в бъдеща версия."
 
-#: src/Admin/Settings.php:802
+#: src/Admin/Settings.php:806
 msgid ""
 "Please connect your store to ShipBG before configuring carrier accounts."
 msgstr ""
 "Моля, свържете вашия магазин с ShipBG преди да конфигурирате акаунти за "
 "куриери."
 
-#: src/Admin/Settings.php:925
+#: src/Admin/Settings.php:929
 msgid "Door-to-door delivery"
 msgstr "Доставка до адрес"
 
-#: src/Admin/Settings.php:933
+#: src/Admin/Settings.php:937
 msgid "Office or locker"
 msgstr "Офис или автомат"
 
-#: src/Admin/Settings.php:981
+#: src/Admin/Settings.php:985
 msgid "Bulgaria"
 msgstr "България"
 
@@ -3022,18 +3022,18 @@ msgstr ""
 msgid "ShipBG for WooCommerce requires WooCommerce 8.0 or higher."
 msgstr "ShipBG за WooCommerce изисква WooCommerce 8.0 или по-висока версия."
 
-#: src/Core/Plugin.php:134
+#: src/Core/Plugin.php:136
 msgid ""
 "ShipBG for WooCommerce requires WooCommerce to be installed and activated."
 msgstr ""
 "ShipBG за WooCommerce изисква WooCommerce да бъде инсталиран и активиран."
 
-#: src/Core/Plugin.php:703 src/Core/Plugin.php:747
+#: src/Core/Plugin.php:760 src/Core/Plugin.php:804
 msgid "ShipBG:"
 msgstr "ShipBG:"
 
 #. translators: %s: comma-separated list of missing sender fields
-#: src/Core/Plugin.php:707
+#: src/Core/Plugin.php:764
 #, php-format
 msgid ""
 "Sender address is incomplete (missing: %s). Rate calculation and shipment "
@@ -3042,11 +3042,11 @@ msgstr ""
 "Адресът на изпращача е непълен (липсва: %s). Изчислението на тарифи и "
 "създаването на пратки ще се проваля, докато това не бъде поправено."
 
-#: src/Core/Plugin.php:712
+#: src/Core/Plugin.php:769
 msgid "Configure sender address"
 msgstr "Конфигурирай адрес на изпращача"
 
-#: src/Core/Plugin.php:748
+#: src/Core/Plugin.php:805
 msgid ""
 "The ShipBG API is unreachable. Shipment creation and tracking refresh will "
 "fail until it recovers."
@@ -3055,7 +3055,7 @@ msgstr ""
 "проследяване ще се проваля, докато услугата не се възстанови."
 
 #. translators: %s: human-readable time elapsed since the last health probe (e.g. "5 minutes").
-#: src/Core/Plugin.php:753
+#: src/Core/Plugin.php:810
 #, php-format
 msgid "last checked %s ago"
 msgstr "последно проверено преди %s"
@@ -3635,15 +3635,19 @@ msgstr ""
 msgid "ShipBG: Shipment has been returned to sender."
 msgstr "ShipBG: Пратката е върната на изпращача."
 
-#: src/Services/WebhookService.php:174
-msgid "Invalid webhook registration response: missing webhook ID."
-msgstr "Невалиден отговор при регистрация на webhook: липсва webhook ID."
+#: src/Services/WebhookService.php:175
+msgid "Invalid webhook registration response: missing subscription ID."
+msgstr "Невалиден отговор при регистрация на webhook: липсва идентификатор на абонамент."
 
-#: src/Settings/CheckoutModeSetting.php:103
+#: src/Services/WebhookService.php:184
+msgid "Invalid webhook registration response: missing signing secret."
+msgstr "Невалиден отговор при регистрация на webhook: липсва таен ключ за подпис."
+
+#: src/Settings/CheckoutModeSetting.php:112
 msgid "Checkout experience"
 msgstr "Изживяване при плащане"
 
-#: src/Settings/CheckoutModeSetting.php:104
+#: src/Settings/CheckoutModeSetting.php:113
 msgid ""
 "Optimized checkout is coming soon — stay tuned. Your store currently uses "
 "the Classic overlay picker."
@@ -3651,7 +3655,7 @@ msgstr ""
 "Оптимизираната каса предстои скоро — очаквайте. Вашият магазин в момента "
 "използва класическия избор чрез изскачащ прозорец."
 
-#: src/Settings/CheckoutModeSetting.php:112
+#: src/Settings/CheckoutModeSetting.php:121
 msgid "Classic — overlay picker (active)"
 msgstr "Класически — избор чрез изскачащ прозорец (активен)"
 
@@ -3917,82 +3921,82 @@ msgid "Flat-rate pickup"
 msgstr "Вземане на фиксирана цена"
 
 #. translators: %s: COD amount.
-#: src/Webhooks/Handlers/CODHandler.php:117
+#: src/Webhooks/Handlers/CODHandler.php:111
 #, php-format
 msgid "ShipBG: COD payment collected (%s)."
 msgstr "ShipBG: Наложен платеж събран (%s)."
 
-#: src/Webhooks/Handlers/CODHandler.php:122
+#: src/Webhooks/Handlers/CODHandler.php:116
 msgid "ShipBG: COD payment collected."
 msgstr "ShipBG: Наложен платеж събран."
 
 #. translators: %s: COD amount.
-#: src/Webhooks/Handlers/CODHandler.php:129
+#: src/Webhooks/Handlers/CODHandler.php:123
 #, php-format
 msgid "ShipBG: COD payment transferred to merchant (%s)."
 msgstr "ShipBG: Наложен платеж преведен на търговеца (%s)."
 
-#: src/Webhooks/Handlers/CODHandler.php:134
+#: src/Webhooks/Handlers/CODHandler.php:128
 msgid "ShipBG: COD payment transferred to merchant."
 msgstr "ShipBG: Наложен платеж преведен на търговеца."
 
 #. translators: %s: COD status.
-#: src/Webhooks/Handlers/CODHandler.php:139
+#: src/Webhooks/Handlers/CODHandler.php:133
 #, php-format
 msgid "ShipBG: COD status updated to %s."
 msgstr "ShipBG: Статусът на наложения платеж е обновен на %s."
 
-#: src/Webhooks/Handlers/LabelHandler.php:81
+#: src/Webhooks/Handlers/LabelHandler.php:75
 msgid "ShipBG: Shipping label is ready for download."
 msgstr "ShipBG: Етикетът за доставка е готов за изтегляне."
 
 #. translators: %s: Carrier name.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:159
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:169
 #, php-format
 msgid "ShipBG: Shipment delivered (%s)."
 msgstr "ShipBG: Пратката е доставена (%s)."
 
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:160
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:168
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:170
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:178
 msgid "unknown carrier"
 msgstr "неизвестен куриер"
 
 #. translators: %s: Carrier name.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:167
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:177
 #, php-format
 msgid "ShipBG: Shipment delivery failed (%s)."
 msgstr "ShipBG: Доставката на пратката неуспешна (%s)."
 
 #. translators: %1$s: Status, %2$s: Carrier name.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:175
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:185
 #, php-format
 msgid "ShipBG: Shipment status changed to %1$s (%2$s)."
 msgstr "ShipBG: Статусът на пратката е променен на %1$s (%2$s)."
 
 #. translators: %s: Status.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:184
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:194
 #, php-format
 msgid "ShipBG: Shipment status changed to %s."
 msgstr "ShipBG: Статусът на пратката е променен на %s."
 
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:189
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:199
 msgid "ShipBG: Shipment status updated via webhook."
 msgstr "ShipBG: Статусът на пратката е обновен чрез webhook."
 
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:218
+#: src/Webhooks/Handlers/ShipmentStatusHandler.php:228
 msgid "Order auto-completed: shipment delivered (ShipBG webhook)."
 msgstr ""
 "Поръчката е автоматично завършена: пратката е доставена (ShipBG webhook)."
 
-#: src/Webhooks/WebhookEndpoint.php:108
+#: src/Webhooks/WebhookEndpoint.php:118
 msgid "Webhook endpoint is not configured."
 msgstr "Webhook endpoint не е конфигуриран."
 
-#: src/Webhooks/WebhookEndpoint.php:118
+#: src/Webhooks/WebhookEndpoint.php:128
 msgid "Missing webhook signature."
 msgstr "Липсва webhook подпис."
 
-#: src/Webhooks/WebhookEndpoint.php:126
+#: src/Webhooks/WebhookEndpoint.php:136
 msgid "Invalid webhook signature."
 msgstr "Невалиден webhook подпис."
 
@@ -4951,6 +4955,9 @@ msgstr "Търсене…"
 #: assets/js/blocks/checkout-block.js:312
 msgid "No pickup points found."
 msgstr "Не са намерени пунктове за вземане."
+
+#~ msgid "Invalid webhook registration response: missing webhook ID."
+#~ msgstr "Невалиден отговор при регистрация на webhook: липсва webhook ID."
 
 #~ msgid "Pickup"
 #~ msgstr "Вземане"

@@ -74,6 +74,16 @@ class WebhookEndpoint extends RestController {
 	private const LOG_LIMIT = 50;
 
 	/**
+	 * Maximum age (seconds) tolerated between the signature timestamp and now.
+	 *
+	 * Bounds the replay window for a captured-and-resent webhook. Matches the
+	 * Stripe-style `t=<unix>,v1=<hmac>` scheme the backend signs with.
+	 *
+	 * @var int
+	 */
+	private const SIGNATURE_TOLERANCE = 300;
+
+	/**
 	 * Register webhook route.
 	 *
 	 * @return void
@@ -275,15 +285,65 @@ class WebhookEndpoint extends RestController {
 	/**
 	 * Verify incoming webhook HMAC signature.
 	 *
+	 * The backend signs deliveries with `X-ShipBG-Signature: t=<unix>,v1=<hmac>`,
+	 * where the HMAC-SHA256 covers `"{timestamp}.{raw_body}"` (Stripe-style).
+	 * A bare body HMAC is no longer accepted — the timestamp is part of the
+	 * signed material and is also checked against a freshness window to bound
+	 * replay.
+	 *
 	 * @param string $payload   Raw request body.
-	 * @param string $signature Signature from header.
+	 * @param string $signature Signature header value (`t=…,v1=…`).
 	 * @param string $secret    Shared webhook secret.
 	 * @return bool
 	 */
 	private function is_valid_signature( $payload, $signature, $secret ) {
-		$expected_signature = hash_hmac( 'sha256', $payload, $secret );
+		$parsed = $this->parse_signature_header( $signature );
 
-		return hash_equals( $expected_signature, $signature );
+		if ( null === $parsed ) {
+			return false;
+		}
+
+		if ( abs( time() - $parsed['timestamp'] ) > self::SIGNATURE_TOLERANCE ) {
+			return false;
+		}
+
+		$expected_signature = hash_hmac( 'sha256', $parsed['timestamp'] . '.' . $payload, $secret );
+
+		return hash_equals( $expected_signature, $parsed['v1'] );
+	}
+
+	/**
+	 * Parse a `t=<unix>,v1=<hmac>` signature header into its components.
+	 *
+	 * @param string $signature Raw signature header value.
+	 * @return array{timestamp:int,v1:string}|null Parsed parts, or null if malformed.
+	 */
+	private function parse_signature_header( $signature ) {
+		$timestamp = '';
+		$v1        = '';
+
+		foreach ( explode( ',', $signature ) as $part ) {
+			$pair = explode( '=', trim( $part ), 2 );
+
+			if ( 2 !== count( $pair ) ) {
+				continue;
+			}
+
+			if ( 't' === $pair[0] ) {
+				$timestamp = $pair[1];
+			} elseif ( 'v1' === $pair[0] ) {
+				$v1 = $pair[1];
+			}
+		}
+
+		if ( '' === $v1 || '' === $timestamp || ! ctype_digit( $timestamp ) ) {
+			return null;
+		}
+
+		return array(
+			'timestamp' => (int) $timestamp,
+			'v1'        => $v1,
+		);
 	}
 
 	/**

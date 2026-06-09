@@ -65,7 +65,9 @@ use ShipBG\WooCommerce\Services\OrderAddressService;
 use ShipBG\WooCommerce\Services\OrderShipmentService;
 use ShipBG\WooCommerce\Services\ShipmentService;
 use ShipBG\WooCommerce\Services\TrackingService;
+use ShipBG\WooCommerce\Services\WebhookService;
 use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
+use ShipBG\WooCommerce\Webhooks\WebhookProcessor;
 use ShipBG\WooCommerce\Shipping\ClassicCheckoutHandler;
 use ShipBG\WooCommerce\Shipping\CODHandler;
 use ShipBG\WooCommerce\Shipping\OptimizedAssetsLoader;
@@ -270,6 +272,18 @@ class Plugin {
 			$tracking_display = new TrackingDisplay( $tracking_service );
 			$tracking_display->init();
 		}
+
+		// Inbound webhook receiver: attach the event handlers so backend pushes
+		// (tracking.updated, shipment.status_changed, label.ready, …) actually
+		// mutate the matching WooCommerce order. Wired on every request because
+		// the receiver route is a public POST, not an admin screen. The tracking
+		// handler needs an API client to pull fresh events; the others don't.
+		$webhook_tracking_service = $client ? new TrackingService( $client ) : null;
+		( new WebhookProcessor( $webhook_tracking_service ) )->init();
+
+		// Auto-provision the backend→store webhook subscription the moment the
+		// merchant connects (no manual step), and tear it down on disconnect.
+		add_action( 'shipbg_connected', array( $this, 'register_webhook_subscription' ) );
 
 		// Frontend shipping details display (carrier, pickup point, tracking code).
 		$shipping_details_display = new ShippingDetailsDisplay();
@@ -605,6 +619,8 @@ class Plugin {
 			'shipbg_carrier_list',
 			'shipbg_econt_settings',
 			'shipbg_webhook_secret',
+			'shipbg_webhook_id',
+			'shipbg_webhook_site_url',
 		);
 
 		foreach ( $account_tied_options as $option ) {
@@ -613,6 +629,36 @@ class Plugin {
 
 		// Health probe is account-scoped (it uses the merchant's token).
 		delete_transient( 'shipbg_api_health' );
+	}
+
+	/**
+	 * Auto-provision the inbound webhook subscription on connect.
+	 *
+	 * Fires on the `shipbg_connected` action. AuthService stores the token
+	 * before firing it, so by now a fresh API client authenticates — this is
+	 * what makes registration land on the *first* connect without a second
+	 * page load. WebhookService::on_connected() handles the "already
+	 * registered" and "site URL changed" cases and swallows API failures, so a
+	 * connect never breaks if the backend webhook call hiccups.
+	 *
+	 * Disconnect teardown is handled by on_disconnected() (which clears the
+	 * local webhook options): the auth token is already revoked by the time
+	 * `shipbg_disconnected` fires, so a remote delete can't authenticate — the
+	 * next connect reconciles any orphaned backend subscription by URL.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param mixed $result Connection result payload from AuthService.
+	 * @return void
+	 */
+	public function register_webhook_subscription( $result = null ): void {
+		$client = $this->get_api_client();
+
+		if ( ! $client ) {
+			return;
+		}
+
+		( new WebhookService( $client ) )->on_connected( $result );
 	}
 
 	/**

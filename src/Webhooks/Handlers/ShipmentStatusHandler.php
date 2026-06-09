@@ -26,6 +26,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class ShipmentStatusHandler {
 
+	use ResolvesWebhookOrder;
+
 	/**
 	 * Order meta key for tracking status.
 	 *
@@ -36,9 +38,9 @@ class ShipmentStatusHandler {
 	/**
 	 * Handle a shipment status webhook event.
 	 *
-	 * Extracts order_ref from the payload, finds the corresponding
-	 * WooCommerce order, updates tracking status meta, adds an order
-	 * note, and fires the `shipbg_tracking_status_changed` action.
+	 * Resolves the order from `data.shipment_id`, updates tracking status
+	 * meta, adds an order note, and fires the `shipbg_tracking_status_changed`
+	 * action. The backend sends the new status as `new_status`.
 	 *
 	 * @since 1.0.0
 	 *
@@ -55,24 +57,32 @@ class ShipmentStatusHandler {
 			return;
 		}
 
-		$order_ref = isset( $data['order_ref'] ) ? (string) $data['order_ref'] : '';
-
-		if ( '' === $order_ref ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'ShipBG Webhook: Shipment status event missing order_ref.' );
-			return;
-		}
-
-		$order = $this->find_order_by_ref( $order_ref );
+		$order = $this->resolve_order_from_data( $data );
 
 		if ( ! $order ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'ShipBG Webhook: Order not found for order_ref: ' . $order_ref );
+			error_log( 'ShipBG Webhook: Order not found for shipment_id: ' . ( isset( $data['shipment_id'] ) ? (string) $data['shipment_id'] : '(missing)' ) );
 			return;
 		}
 
-		$new_status = isset( $data['status'] ) ? sanitize_text_field( (string) $data['status'] ) : '';
+		// Backend payload field is `new_status`; accept `status` as a fallback.
+		$new_status = '';
+		if ( isset( $data['new_status'] ) ) {
+			$new_status = sanitize_text_field( (string) $data['new_status'] );
+		} elseif ( isset( $data['status'] ) ) {
+			$new_status = sanitize_text_field( (string) $data['status'] );
+		}
+
 		$event_type = isset( $payload['event'] ) ? (string) $payload['event'] : 'shipment.status_changed';
+
+		// The backend status payload omits the carrier slug; enrich the note
+		// from the order meta written at shipment creation.
+		if ( ! isset( $data['carrier'] ) ) {
+			$carrier_meta = $order->get_meta( '_shipbg_carrier' );
+			if ( is_string( $carrier_meta ) && '' !== $carrier_meta ) {
+				$data['carrier'] = $carrier_meta;
+			}
+		}
 
 		$this->update_tracking_status( $order, $new_status, $event_type, $data );
 	}
@@ -218,51 +228,5 @@ class ShipmentStatusHandler {
 				__( 'Order auto-completed: shipment delivered (ShipBG webhook).', 'shipbg-for-woocommerce' )
 			);
 		}
-	}
-
-	/**
-	 * Extract the data object from a webhook payload.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param array<string, mixed> $payload Full webhook payload.
-	 *
-	 * @return array<string, mixed> Event data array, or empty array on failure.
-	 */
-	private function extract_data( $payload ) {
-		if ( ! is_array( $payload ) ) {
-			return array();
-		}
-
-		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
-			return $payload['data'];
-		}
-
-		return $payload;
-	}
-
-	/**
-	 * Find a WooCommerce order by its ShipBG order reference.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string $order_ref The order reference from the webhook payload.
-	 *
-	 * @return \WC_Order|null The order instance, or null if not found.
-	 */
-	private function find_order_by_ref( $order_ref ) {
-		$orders = wc_get_orders(
-			array(
-				'meta_key'   => '_shipbg_order_ref', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				'meta_value' => $order_ref, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-				'limit'      => 1,
-			)
-		);
-
-		if ( ! empty( $orders ) && is_array( $orders ) ) {
-			return $orders[0];
-		}
-
-		return null;
 	}
 }

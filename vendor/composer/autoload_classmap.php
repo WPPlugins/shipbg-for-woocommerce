@@ -95,6 +95,7 @@ return array(
     'ShipBG\\WooCommerce\\Shipping\\ShipBGShippingMethod' => $baseDir . '/src/Shipping/ShipBGShippingMethod.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\CODHandler' => $baseDir . '/src/Webhooks/Handlers/CODHandler.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\LabelHandler' => $baseDir . '/src/Webhooks/Handlers/LabelHandler.php',
+    'ShipBG\\WooCommerce\\Webhooks\\Handlers\\ResolvesWebhookOrder' => $baseDir . '/src/Webhooks/Handlers/ResolvesWebhookOrder.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\ShipmentStatusHandler' => $baseDir . '/src/Webhooks/Handlers/ShipmentStatusHandler.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\TrackingHandler' => $baseDir . '/src/Webhooks/Handlers/TrackingHandler.php',
     'ShipBG\\WooCommerce\\Webhooks\\WebhookEndpoint' => $baseDir . '/src/Webhooks/WebhookEndpoint.php',

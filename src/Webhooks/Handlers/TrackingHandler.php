@@ -28,6 +28,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class TrackingHandler {
 
+	use ResolvesWebhookOrder;
+
 	/**
 	 * Tracking service instance.
 	 *
@@ -64,31 +66,19 @@ class TrackingHandler {
 			return;
 		}
 
-		$order_ref = isset( $data['order_ref'] ) ? (string) $data['order_ref'] : '';
-
-		if ( '' === $order_ref ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'ShipBG Webhook: tracking.updated event missing order_ref.' );
-			return;
-		}
-
-		$order = $this->find_order_by_ref( $order_ref );
-
-		if ( ! $order ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'ShipBG Webhook: Order not found for order_ref: ' . $order_ref );
-			return;
-		}
-
 		$shipment_id = isset( $data['shipment_id'] ) ? (string) $data['shipment_id'] : '';
 
 		if ( '' === $shipment_id ) {
-			$shipment_id = $order->get_meta( '_shipbg_shipment_id' );
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( 'ShipBG Webhook: tracking.updated event missing shipment_id.' );
+			return;
 		}
 
-		if ( ! is_string( $shipment_id ) || '' === $shipment_id ) {
+		$order = $this->find_order_by_shipment_id( $shipment_id );
+
+		if ( ! $order ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'ShipBG Webhook: No shipment ID available for order_ref: ' . $order_ref );
+			error_log( 'ShipBG Webhook: Order not found for shipment_id: ' . $shipment_id );
 			return;
 		}
 
@@ -119,51 +109,5 @@ class TrackingHandler {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			error_log( 'ShipBG Webhook: Failed to fetch tracking for ' . $shipment_id . ': ' . $exception->getMessage() );
 		}
-	}
-
-	/**
-	 * Extract the data object from a webhook payload.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param array<string, mixed> $payload Full webhook payload.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function extract_data( $payload ) {
-		if ( ! is_array( $payload ) ) {
-			return array();
-		}
-
-		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
-			return $payload['data'];
-		}
-
-		return $payload;
-	}
-
-	/**
-	 * Find a WooCommerce order by its ShipBG order reference.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string $order_ref The order reference from the webhook payload.
-	 *
-	 * @return \WC_Order|null
-	 */
-	private function find_order_by_ref( $order_ref ) {
-		$orders = wc_get_orders(
-			array(
-				'meta_key'   => '_shipbg_order_ref', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				'meta_value' => $order_ref, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-				'limit'      => 1,
-			)
-		);
-
-		if ( ! empty( $orders ) && is_array( $orders ) ) {
-			return $orders[0];
-		}
-
-		return null;
 	}
 }

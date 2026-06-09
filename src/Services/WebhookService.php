@@ -90,8 +90,6 @@ class WebhookService {
 		'shipment.delivered',
 		'shipment.failed',
 		'tracking.updated',
-		'cod.collected',
-		'cod.transferred',
 		'label.ready',
 	);
 
@@ -131,21 +129,24 @@ class WebhookService {
 	}
 
 	/**
-	 * Register a webhook with the ShipBG API.
+	 * Register a webhook subscription with the ShipBG API.
 	 *
-	 * Creates a new webhook subscription for all supported events.
-	 * Generates a cryptographically secure secret for HMAC-SHA256
-	 * signature verification, encrypts it, and stores both the
-	 * webhook ID and encrypted secret in WordPress options.
+	 * Creates a subscription for all supported events. The **backend** is the
+	 * source of truth for the signing secret — it generates a 64-char secret
+	 * and returns it once in the creation response. We encrypt and store that
+	 * returned secret (used by WebhookEndpoint to verify inbound HMAC), not a
+	 * locally-generated one, so both ends share the same key.
 	 *
-	 * If a webhook is already registered, it will be unregistered
-	 * first to prevent duplicate registrations.
+	 * Any prior local registration is torn down first, and any backend
+	 * subscription still pointing at this site URL (e.g. orphaned by a
+	 * disconnect that could not authenticate a remote delete) is reconciled
+	 * away, so re-connecting never accumulates duplicates.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @return array<string, mixed> Created webhook data from the API.
+	 * @return array<string, mixed> Created subscription data from the API.
 	 *
-	 * @throws ApiException If the API request fails.
+	 * @throws ApiException If the API request fails or the response is malformed.
 	 */
 	public function register(): array {
 		// Prevent duplicate registrations.
@@ -153,17 +154,17 @@ class WebhookService {
 			$this->unregister();
 		}
 
-		$secret = wp_generate_password( 32, true, true );
 		$url    = $this->get_webhook_url();
 		$events = $this->get_events();
 
+		// Reconcile any backend subscription already bound to this URL.
+		$this->delete_remote_subscriptions_for_url( $url );
+
 		$response = $this->client->post(
-			'/webhooks',
+			'/webhook-subscriptions',
 			array(
-				'url'       => $url,
-				'events'    => $events,
-				'secret'    => $secret,
-				'is_active' => true,
+				'url'    => $url,
+				'events' => $events,
 			)
 		);
 
@@ -171,14 +172,23 @@ class WebhookService {
 
 		if ( empty( $webhook['id'] ) ) {
 			throw new ApiException(
-				esc_html__( 'Invalid webhook registration response: missing webhook ID.', 'shipbg-for-woocommerce' ),
+				esc_html__( 'Invalid webhook registration response: missing subscription ID.', 'shipbg-for-woocommerce' ),
+				0
+			);
+		}
+
+		$secret = isset( $webhook['secret'] ) && is_string( $webhook['secret'] ) ? $webhook['secret'] : '';
+
+		if ( '' === $secret ) {
+			throw new ApiException(
+				esc_html__( 'Invalid webhook registration response: missing signing secret.', 'shipbg-for-woocommerce' ),
 				0
 			);
 		}
 
 		$webhook_id = sanitize_text_field( (string) $webhook['id'] );
 
-		// Store webhook data locally with encryption for the secret.
+		// Store webhook data locally; encrypt the backend-issued secret at rest.
 		update_option( self::OPTION_WEBHOOK_ID, $webhook_id, false );
 		update_option( self::OPTION_WEBHOOK_SECRET, $this->encrypt_secret( $secret ), false );
 		update_option( self::OPTION_SITE_URL, get_site_url(), false );
@@ -188,11 +198,51 @@ class WebhookService {
 		 *
 		 * @since 1.0.0
 		 *
-		 * @param string $webhook_id The registered webhook UUID.
+		 * @param string $webhook_id The registered subscription UUID.
 		 */
 		do_action( 'shipbg_webhook_registered', $webhook_id );
 
 		return $webhook;
+	}
+
+	/**
+	 * Delete any backend subscriptions currently bound to a given URL.
+	 *
+	 * Best-effort reconciliation: failures are swallowed so a transient API
+	 * error never blocks a fresh registration.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $url The callback URL to reconcile.
+	 * @return void
+	 */
+	private function delete_remote_subscriptions_for_url( string $url ): void {
+		try {
+			$response = $this->client->get( '/webhook-subscriptions' );
+		} catch ( \Exception $e ) {
+			return;
+		}
+
+		if ( ! is_array( $response ) ) {
+			return;
+		}
+
+		foreach ( $response as $subscription ) {
+			if ( ! is_array( $subscription ) || empty( $subscription['id'] ) ) {
+				continue;
+			}
+
+			if ( ! isset( $subscription['url'] ) || (string) $subscription['url'] !== $url ) {
+				continue;
+			}
+
+			try {
+				$this->client->delete( '/webhook-subscriptions/' . sanitize_text_field( (string) $subscription['id'] ) );
+			} catch ( \Exception $e ) {
+				// Intentionally swallowed: reconciliation is best-effort.
+				unset( $e );
+			}
+		}
 	}
 
 	/**
@@ -216,7 +266,7 @@ class WebhookService {
 
 		// Best-effort API deletion — always clear local data regardless.
 		try {
-			$this->client->delete( '/webhooks/' . $webhook_id );
+			$this->client->delete( '/webhook-subscriptions/' . $webhook_id );
 		} catch ( \Exception $e ) {
 			// Intentionally caught: local cleanup must always succeed.
 			unset( $e );
@@ -255,8 +305,8 @@ class WebhookService {
 	/**
 	 * Verify the registered webhook exists and is active in the ShipBG API.
 	 *
-	 * Calls GET /webhooks to list all webhooks and checks if the locally
-	 * stored webhook ID is present and has is_active set to true.
+	 * Calls GET /webhook-subscriptions to list all subscriptions and checks if
+	 * the locally stored subscription ID is present with is_active set to true.
 	 *
 	 * @since 1.0.0
 	 *
@@ -270,7 +320,7 @@ class WebhookService {
 		}
 
 		try {
-			$response = $this->client->get( '/webhooks' );
+			$response = $this->client->get( '/webhook-subscriptions' );
 		} catch ( \Exception $e ) {
 			return false;
 		}

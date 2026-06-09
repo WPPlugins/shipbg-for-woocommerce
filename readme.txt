@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, bulgaria, courier, shipbg
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -88,6 +88,11 @@ ShipBG supports multiple Bulgarian courier services including Speedy, Econt, Sam
 Yes, the plugin fully supports both the classic WooCommerce checkout and the newer Blocks-based checkout.
 
 == Changelog ==
+
+= 1.5.0 =
+* Real-time tracking webhooks: the plugin now auto-registers a webhook subscription with ShipBG on connect (no manual step) and receives pushed shipment/tracking updates instead of relying on polling.
+* Order updates on delivery events: shipment status, tracking timeline, and order notes are written from the pushed events; the order is matched by its ShipBG shipment id.
+* Hardened inbound webhook verification: signatures are validated with a timestamped HMAC scheme and a replay window.
 
 = 1.4.0 =
 * Headless / custom-theme checkout support: two filters (`shipbg_checkout_mode`, `shipbg_render_checkout_ui`) let a theme consume ShipBG as a pure data layer without rendering the plugin's own checkout UI.
