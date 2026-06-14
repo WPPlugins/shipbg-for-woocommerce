@@ -635,7 +635,8 @@
 		const pointName = data.name || labelText;
 		const pointAddress = data.pointAddress || address;
 		return (
-			'<div class="shipbg-search-result-item"' +
+			'<button type="button" class="shipbg-search-result-item"' +
+			' data-testid="shipbg-pickup-result"' +
 			' data-point-id="' + esc( data.pointId ) + '"' +
 			' data-carrier="' + esc( carrier ) + '"' +
 			' data-type="' + esc( data.type || '' ) + '"' +
@@ -652,7 +653,7 @@
 			( carrier ? ' · ' + esc( carrier ) : '' ) +
 			'</div>' +
 			'</div>' +
-			'</div>'
+			'</button>'
 		);
 	}
 

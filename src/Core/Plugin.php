@@ -52,8 +52,8 @@ use ShipBG\WooCommerce\API\Endpoints\CheckoutFieldsEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ShippingZoneEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\TrackingEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\TrackingRefreshEndpoint;
-use ShipBG\WooCommerce\API\Endpoints\WebhookEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\WizardEndpoint;
+use ShipBG\WooCommerce\Webhooks\WebhookEndpoint;
 use ShipBG\WooCommerce\Blocks\ShipBGBlocksExtend;
 use ShipBG\WooCommerce\Blocks\ShipBGBlocksIntegration;
 use ShipBG\WooCommerce\Frontend\AddressNormalizerEnqueue;
@@ -81,6 +81,26 @@ use ShipBG\WooCommerce\Shipping\ShipBGShippingMethod;
  * Plugin singleton class.
  */
 class Plugin {
+
+	/**
+	 * Maximum age (seconds) of a session-cached shipping rate before WooCommerce
+	 * is forced to re-quote. Bounds how long an externally-changed price (a
+	 * backend pricing rule, a carrier reprice) can stay stale for a customer who
+	 * sits on checkout without changing anything. Any cart/address/payment/pickup
+	 * change re-quotes immediately regardless.
+	 *
+	 * @var int
+	 */
+	private const RATE_CACHE_TTL_SECONDS = 30;
+
+	/**
+	 * Per-request token that, when set, forces the next shipping calculation to
+	 * bypass the rate cache. Set at order placement so the charged price is a
+	 * live quote. Stable within the request so a single placement re-quotes once.
+	 *
+	 * @var string
+	 */
+	private static $force_fresh_token = '';
 
 	/**
 	 * Instance
@@ -179,6 +199,16 @@ class Plugin {
 		// Without this, cached rates persist and carriers that forbid COD still appear.
 		add_filter( 'woocommerce_cart_shipping_packages', array( $this, 'add_payment_method_to_packages' ) );
 
+		// Hard freshness guarantee at order placement: the shipping cost the
+		// customer is actually CHARGED must be a live quote, never a cached one.
+		// These hooks fire at the start of order processing (classic + Blocks /
+		// Store API) BEFORE the final totals are recalculated, so flagging a
+		// forced re-quote here makes that placement-time calculation bypass the
+		// TTL cache. Covers an admin pricing-rule change or a carrier reprice
+		// landing in the seconds between the last quote and checkout submit.
+		add_action( 'woocommerce_checkout_process', array( $this, 'force_fresh_rates_for_checkout' ) );
+		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( $this, 'force_fresh_rates_for_checkout' ) );
+
 		// REST API routes are registered regardless of WooCommerce availability
 		// because rest_api_init fires after plugins_loaded when WC is already loaded.
 		add_filter( 'woocommerce_get_settings_pages', array( $this, 'register_settings_page' ) );
@@ -209,12 +239,21 @@ class Plugin {
 		// Register Store API extension (update callback + endpoint data) on every request.
 		// This must happen on woocommerce_blocks_loaded (not only during checkout block rendering)
 		// so the 'shipbg' namespace exists when extensionCartUpdate POSTs to /wc/store/v1/cart/extensions.
-		add_action(
-			'woocommerce_blocks_loaded',
-			static function () {
-				( new ShipBGBlocksExtend() )->register();
-			}
-		);
+		//
+		// WooCommerce fires `woocommerce_blocks_loaded` from its Blocks package on
+		// `plugins_loaded` priority 10 (Packages::on_init), but this plugin boots on
+		// `plugins_loaded` priority 20 — so by the time we get here the action has
+		// ALREADY fired and a plain add_action() would never run. Register inline when
+		// it has already fired; otherwise hook it for the (CLI/edge) case where it hasn't.
+		$register_store_api_extension = static function () {
+			( new ShipBGBlocksExtend() )->register();
+		};
+
+		if ( did_action( 'woocommerce_blocks_loaded' ) ) {
+			$register_store_api_extension();
+		} else {
+			add_action( 'woocommerce_blocks_loaded', $register_store_api_extension );
+		}
 
 		// Register the blocks checkout integration only after WooCommerce Blocks has loaded.
 		// Using add_action defers autoloading until the hook fires, avoiding a fatal error
@@ -460,32 +499,108 @@ class Plugin {
 	}
 
 	/**
-	 * Add the chosen payment method to each shipping package.
+	 * Fold ShipBG's checkout-selection state into each shipping package.
 	 *
-	 * WooCommerce caches shipping rates keyed by a hash of the package contents.
-	 * By including the payment method in the package, the hash changes when the
-	 * customer switches payment methods (e.g. to/from COD). This forces a fresh
-	 * rate calculation so the backend can exclude carriers that forbid COD.
+	 * WooCommerce caches shipping rates keyed by a hash of the package, and
+	 * re-runs `calculate_shipping()` only when that hash changes. The package
+	 * does NOT include the things that must trigger a fresh ShipBG quote — the
+	 * chosen payment method (COD vs not) and the customer's pickup-point /
+	 * delivery-type selection — all of which live in the WC session.
+	 *
+	 * We previously stamped `microtime()` to defeat the cache entirely. That
+	 * forced a backend quote on EVERY package build (twice per checkout update,
+	 * plus on every render/fragment-refresh context), which both hammered the
+	 * carrier APIs and, because those extra contexts carry the default/stale
+	 * payment method, occasionally produced a noCOD quote that flickered Econt
+	 * back in while COD was selected.
+	 *
+	 * Instead we derive a DETERMINISTIC state token from exactly the session
+	 * values that should bust the cache. The hash changes only when the customer
+	 * genuinely changes payment or pickup selection, so WC re-quotes once per
+	 * real change and serves cached rates for redundant builds (cart contents +
+	 * destination are already in the package hash, so address/quantity/COD-amount
+	 * changes still bust it natively).
 	 *
 	 * @param  array<int, array<string, mixed>> $packages  Shipping packages.
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function add_payment_method_to_packages( array $packages ): array {
-		$payment_method = '';
+		$payment_method  = '';
+		$selection_state = '';
 
 		if ( function_exists( 'WC' ) ) {
 			$wc = WC();
 			if ( isset( $wc->session ) ) {
-				$payment_method = (string) $wc->session->get( 'chosen_payment_method', '' );
+				$payment_method  = (string) $wc->session->get( 'chosen_payment_method', '' );
+				$selection_state = self::checkout_selection_state( $wc->session );
 			}
 		}
 
+		// Freshness bound. The selection state alone would let a session-cached
+		// rate go stale if pricing changes OUTSIDE WooCommerce's knowledge — an
+		// admin adds a ShipBG pricing rule, or the carrier reprices — because WC
+		// only re-quotes when the package hash changes. A coarse time bucket
+		// forces a re-quote at most RATE_CACHE_TTL_SECONDS after the last one, so
+		// an external price change surfaces within that bound (immediately for a
+		// fresh session, and instantly whenever the customer changes cart /
+		// address / payment / pickup, which bust the hash natively). Unlike the
+		// old microtime() stamp this is STABLE within the window, so a single
+		// checkout update still triggers exactly one quote, not one per build.
+		// At order placement we force a live quote (see force_fresh_rates_for_checkout);
+		// otherwise the rate is cached up to RATE_CACHE_TTL_SECONDS.
+		$rate_bucket = '' !== self::$force_fresh_token
+			? self::$force_fresh_token
+			: (string) (int) floor( time() / self::RATE_CACHE_TTL_SECONDS );
+
 		foreach ( $packages as &$package ) {
-			$package['shipbg_payment_method'] = $payment_method;
-			$package['shipbg_nocache']        = microtime( true );
+			$package['shipbg_payment_method']  = $payment_method;
+			$package['shipbg_selection_state'] = $selection_state;
+			$package['shipbg_rate_bucket']     = $rate_bucket;
 		}
 
 		return $packages;
+	}
+
+	/**
+	 * Flag the current request so the next shipping calculation bypasses the
+	 * rate cache and re-quotes live. Hooked at order placement (classic + Store
+	 * API) so the charged shipping cost is never a stale cached value. The token
+	 * is generated once per request and stays stable, so the placement's totals
+	 * recalculation triggers exactly one fresh quote.
+	 *
+	 * @return void
+	 */
+	public function force_fresh_rates_for_checkout(): void {
+		if ( '' === self::$force_fresh_token ) {
+			self::$force_fresh_token = uniqid( 'shipbg_fresh_', true );
+		}
+	}
+
+	/**
+	 * Build a deterministic token from the session selection state that should
+	 * trigger a fresh shipping quote (chosen payment method, the picked
+	 * pickup-point id for both classic + blocks checkout, and the delivery
+	 * type). Same selection => same token => WC serves cached rates instead of
+	 * re-quoting the carrier APIs on every package build.
+	 *
+	 * @param  object $session  WooCommerce session (anything exposing get()).
+	 * @return string
+	 */
+	private static function checkout_selection_state( $session ): string {
+		$parts = array();
+
+		foreach ( array( 'chosen_payment_method', 'shipbg_selected_option_id', 'shipbg_carrier_point_id', 'shipbg_delivery_type' ) as $key ) {
+			$value   = $session->get( $key, '' );
+			$parts[] = $key . '=' . ( is_scalar( $value ) ? (string) $value : (string) wp_json_encode( $value ) );
+		}
+
+		// Blocks checkout stores the picked point as an array under a different key.
+		$blocks_point = $session->get( 'shipbg_selected_pickup_point', null );
+		if ( is_array( $blocks_point ) ) {
+			$parts[] = 'blocks_point=' . ( isset( $blocks_point['carrier_point_id'] ) ? (string) $blocks_point['carrier_point_id'] : '' );
+		}
+
+		return md5( implode( '|', $parts ) );
 	}
 
 	/**

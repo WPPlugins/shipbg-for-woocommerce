@@ -62,8 +62,20 @@ class CarrierService {
 	const UNAVAILABLE_CARRIERS = array(
 		'bgpost' => 'coming_soon',
 		'a1post' => 'coming_soon',
-		'pigeon' => 'coming_soon',
 	);
+
+	/**
+	 * Transient TTL (seconds) for slow-changing carrier reference reads.
+	 *
+	 * The order metabox renders these (manifest, accounts, defaults) on every
+	 * admin pageview. Without caching, each render makes synchronous backend
+	 * round-trips that block an Apache worker — and stall hard whenever the
+	 * backend is busy. They change only when the merchant edits carrier
+	 * settings, so a short TTL plus explicit busting on mutation is safe.
+	 *
+	 * @var int
+	 */
+	private const CACHE_TTL = 300;
 
 	/**
 	 * API client instance.
@@ -100,9 +112,19 @@ class CarrierService {
 	 * @throws ApiException If the API request fails.
 	 */
 	public function list_accounts(): array {
-		$response = $this->client->get( '/carrier-accounts' );
+		$cached = get_transient( 'shipbg_cc_accounts' );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
 
-		return is_array( $response ) ? $response : array();
+		$response = $this->client->get( '/carrier-accounts' );
+		if ( ! is_array( $response ) ) {
+			return array();
+		}
+
+		set_transient( 'shipbg_cc_accounts', $response, self::CACHE_TTL );
+
+		return $response;
 	}
 
 	/**
@@ -119,10 +141,21 @@ class CarrierService {
 	 * @throws ApiException If the API request fails.
 	 */
 	public function get_defaults( string $environment = 'live' ): array {
+		$cache_key = 'shipbg_cc_defaults_' . $environment;
+		$cached    = get_transient( $cache_key );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
 		$response = $this->client->get( '/carrier-accounts/defaults', array( 'environment' => $environment ) );
 		$data     = $response['data'] ?? $response;
+		if ( ! is_array( $data ) ) {
+			return array();
+		}
 
-		return is_array( $data ) ? $data : array();
+		set_transient( $cache_key, $data, self::CACHE_TTL );
+
+		return $data;
 	}
 
 	/**
@@ -141,6 +174,13 @@ class CarrierService {
 			return $this->carrier_manifest;
 		}
 
+		$cached = get_transient( 'shipbg_cc_manifest' );
+		if ( is_array( $cached ) ) {
+			$this->carrier_manifest = $cached;
+
+			return $cached;
+		}
+
 		try {
 			$response = $this->client->get( '/carriers' );
 			$data     = $response['data'] ?? $response;
@@ -157,6 +197,7 @@ class CarrierService {
 				}
 			}
 
+			set_transient( 'shipbg_cc_manifest', $by_slug, self::CACHE_TTL );
 			$this->carrier_manifest = $by_slug;
 
 			return $this->carrier_manifest;
@@ -191,6 +232,23 @@ class CarrierService {
 		}
 
 		return true === ( $entry['supports_sandbox'] ?? false );
+	}
+
+	/**
+	 * Invalidate the cached carrier reference reads.
+	 *
+	 * Called whenever an account is created, updated or deleted so the metabox
+	 * and settings UI reflect the change on the next render instead of waiting
+	 * out the TTL.
+	 *
+	 * @since 1.7.0
+	 */
+	public function flush_caches(): void {
+		delete_transient( 'shipbg_cc_accounts' );
+		delete_transient( 'shipbg_cc_manifest' );
+		delete_transient( 'shipbg_cc_defaults_live' );
+		delete_transient( 'shipbg_cc_defaults_test' );
+		$this->carrier_manifest = null;
 	}
 
 	/**
@@ -252,6 +310,8 @@ class CarrierService {
 		 * @param  string  $carrier  The carrier slug.
 		 * @param  bool  $is_test  Whether this is a test/sandbox account.
 		 */
+		$this->flush_caches();
+
 		do_action( 'shipbg_carrier_account_created', $account, $carrier, $is_test );
 
 		return $account;
@@ -281,6 +341,8 @@ class CarrierService {
 		 * @param  string  $id  The carrier account UUID.
 		 * @param  array<string, mixed>  $data  The data that was sent for update.
 		 */
+		$this->flush_caches();
+
 		do_action( 'shipbg_carrier_account_updated', $account, $id, $data );
 
 		return $account;
@@ -437,6 +499,8 @@ class CarrierService {
 	 */
 	public function delete_account( string $id ): bool {
 		$this->client->delete( '/carrier-accounts/' . $id );
+
+		$this->flush_caches();
 
 		return true;
 	}
@@ -671,7 +735,7 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'pickup_point_id' => array(
-					'label'          => __( 'Pickup Point (Warehouse)', 'shipbg-for-woocommerce' ),
+					'label'          => __( 'Send From (Warehouse)', 'shipbg-for-woocommerce' ),
 					'type'           => 'select',
 					'secret'         => false,
 					'dynamic_source' => 'pickup_points',
@@ -743,6 +807,17 @@ class CarrierService {
 						'SLC' => __( 'SLC - ONE SELECT', 'shipbg-for-woocommerce' ),
 					),
 					'default' => array( 'TRC', 'BSC', 'PRM', 'EXP', 'RTN', 'LTR', 'PAC', 'SLC' ),
+				),
+			),
+			'pigeon'  => array(
+				'api_key'    => array(
+					'label'  => __( 'API Key', 'shipbg-for-woocommerce' ),
+					'type'   => 'text',
+					'secret' => false,
+				),
+				'api_secret' => array(
+					'label' => __( 'API Secret', 'shipbg-for-woocommerce' ),
+					'type'  => 'password',
 				),
 			),
 		);
@@ -852,6 +927,7 @@ class CarrierService {
 			'bgpost'  => array( 'address', 'office' ),
 			'a1post'  => array(),
 			'postone' => array( 'address' ),
+			'pigeon'  => array( 'address', 'office' ),
 		);
 
 		$supported = $carrier_methods[ $carrier ] ?? array();

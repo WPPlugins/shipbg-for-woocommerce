@@ -573,10 +573,22 @@ class OrderMetaBox {
 
 		$service_type = $order->get_meta( '_shipbg_service_type' );
 
+		$manifest        = $this->carrier_service->get_carrier_manifest();
+		$carrier_entries = array();
+		foreach ( array( 'speedy', 'econt', 'pigeon', 'postone' ) as $manifest_slug ) {
+			$carrier_entries[ $manifest_slug ] = isset( $manifest[ $manifest_slug ] ) && is_array( $manifest[ $manifest_slug ] )
+				? $manifest[ $manifest_slug ]
+				: array();
+		}
+
+		$defaults = $this->get_shipment_defaults( $order );
+		$this->register_custom_field_partials( $defaults );
+
 		$template_args = array(
 			'order'                => $order,
 			'state'                => $state,
-			'defaults'             => $this->get_shipment_defaults( $order ),
+			'defaults'             => $defaults,
+			'carrier_entries'      => $carrier_entries,
 			'carriers'             => $this->get_carriers(),
 			'carrier_account_info' => $this->get_carrier_account_info(),
 			'upgrade_notice'       => $this->get_upgrade_notice(),
@@ -621,6 +633,48 @@ class OrderMetaBox {
 		 * @param string    $state Current shipment state (create, draft, label_generated, cancelled).
 		 */
 		do_action( 'shipbg_after_metabox_render', $order, $state );
+	}
+
+	/**
+	 * Register the PHP partials that fill manifest-driven 'custom' carrier
+	 * fields (CarrierFieldRenderer fires
+	 * `shipbg_render_carrier_field_<render_id>` inside each container).
+	 *
+	 * Registered just-in-time from render() so the closures can capture the
+	 * per-order defaults the partials seed from.
+	 *
+	 * @since 1.8.0
+	 *
+	 * @param array<string, mixed> $defaults Pre-filled form default values.
+	 *
+	 * @return void
+	 */
+	private function register_custom_field_partials( array $defaults ): void {
+		$pigeon_defaults = isset( $defaults['pigeon_defaults'] ) && is_array( $defaults['pigeon_defaults'] )
+			? $defaults['pigeon_defaults']
+			: array();
+
+		add_action(
+			'shipbg_render_carrier_field_speedy_parcels',
+			static function ( $field, $value, $is_create ) {
+				unset( $field, $value ); // Markup is static; rows are built by JS.
+				$is_create = (bool) $is_create; // Consumed by the included partial.
+				include SHIPBG_PLUGIN_DIR . 'templates/admin/partials/speedy-parcels.php';
+			},
+			10,
+			3
+		);
+
+		add_action(
+			'shipbg_render_carrier_field_pigeon_service_codes',
+			static function ( $field, $value, $is_create ) use ( $pigeon_defaults ) {
+				unset( $field, $value ); // Seeds come from the flat defaults bag.
+				$is_create = (bool) $is_create; // Consumed by the included partial.
+				include SHIPBG_PLUGIN_DIR . 'templates/admin/partials/pigeon-service-codes.php';
+			},
+			10,
+			3
+		);
 	}
 
 	/**
@@ -770,6 +824,28 @@ class OrderMetaBox {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Build a PostOne customs content description from the order's product names.
+	 *
+	 * PostOne requires a non-empty `content` (goods description) at shipment
+	 * creation. Their API docs do not specify a length limit, so we cap at a
+	 * conservative 120 characters (customs descriptions are short) with an
+	 * ellipsis when truncated.
+	 *
+	 * @param array<int, string> $product_names Order line-item names.
+	 * @return string
+	 */
+	private function build_content_default( array $product_names ): string {
+		$names  = array_filter( array_map( 'trim', $product_names ) );
+		$joined = wp_strip_all_tags( implode( ', ', $names ) );
+
+		if ( mb_strlen( $joined ) > 120 ) {
+			$joined = rtrim( mb_substr( $joined, 0, 117 ) ) . '...';
+		}
+
+		return $joined;
 	}
 
 	/**
@@ -946,42 +1022,52 @@ class OrderMetaBox {
 		$econt_defaults   = isset( $all_defaults['econt'] ) && is_array( $all_defaults['econt'] ) ? $all_defaults['econt'] : array();
 		$postone_defaults = isset( $all_defaults['postone'] ) && is_array( $all_defaults['postone'] ) ? $all_defaults['postone'] : array();
 
-		$speedy_saved_keys = array( 'payer', 'cod_payer', 'declared_value_payer', 'cod_processing_type', 'obp_option', 'package_type', 'saturday_delivery', 'send_from', 'sender_office_id' );
-		foreach ( $speedy_saved_keys as $sk ) {
-			if ( isset( $saved[ $sk ] ) && ( '' !== $saved[ $sk ] || empty( $speedy_defaults[ $sk ] ) ) ) {
-				$speedy_defaults[ $sk ] = $saved[ $sk ];
-			}
-		}
-
-		$econt_saved_keys = array( 'payment_side', 'payment_method', 'sms_notification', 'pay_after', 'send_from', 'sender_office_code', 'cod_agreement_num', 'include_shipping_in_cod', 'delivery_to_floor', 'holiday_delivery_day' );
-		foreach ( $econt_saved_keys as $ek ) {
-			if ( isset( $saved[ $ek ] ) && ( '' !== $saved[ $ek ] || empty( $econt_defaults[ $ek ] ) || 'cod_agreement_num' === $ek ) ) {
-				$econt_defaults[ $ek ] = $saved[ $ek ];
-			}
-		}
-
-		$postone_saved_keys = array( 'receiver_vat_number', 'hs_code', 'origin_country', 'unit_value', 'currency', 'quantity', 'goods_type', 'terms_of_delivery', 'regulated_goods', 'notify_receiver', 'local_vat_number', 'external_shipping_cost' );
-		foreach ( $postone_saved_keys as $pk ) {
-			if ( isset( $saved[ $pk ] ) && ( '' !== $saved[ $pk ] || empty( $postone_defaults[ $pk ] ) ) ) {
-				$postone_defaults[ $pk ] = $saved[ $pk ];
-			}
-		}
-
-		// Default the PostOne content description to the order's products (max 60 chars).
+		// PostOne requires a customs goods description ('content'). When the
+		// merchant has not configured a default, derive it from the order's
+		// product names so a normal create succeeds with the real goods
+		// description instead of a 400 "requires content".
 		if ( empty( $postone_defaults['default_content'] ) && ! empty( $product_names ) ) {
-			$postone_defaults['default_content'] = mb_substr( implode( ', ', $product_names ), 0, 60 );
+			$postone_defaults['default_content'] = $this->build_content_default( $product_names );
 		}
 
-		// Pigeon: start from the carrier-settings defaults, then apply any
-		// per-order overrides saved on the last recalc. Without this the
-		// metabox re-renders Pigeon option fields from blank fallbacks after
-		// the recalc reload, silently discarding the merchant's selections.
-		$pigeon_defaults = isset( $all_defaults['pigeon'] ) && is_array( $all_defaults['pigeon'] ) ? $all_defaults['pigeon'] : array();
-		foreach ( array( 'who_pays', 'pay_after', 'return_at_my_expense' ) as $pk ) {
-			if ( array_key_exists( $pk, $saved ) ) {
-				$pigeon_defaults[ $pk ] = $saved[ $pk ];
+		/*
+		 * Generic per-order override reseed (replaces the old per-carrier
+		 * saved-key whitelists, which silently dropped any field they forgot —
+		 * e.g. a mutated label_type reverting to the account default after a
+		 * recalculate reload). The saved metabox settings only ever contain the
+		 * ACTIVE carrier's fields (collectFormData skips disabled sections), so
+		 * every scalar saved value wins over the account default for that
+		 * carrier's bag. Structural/general keys are seeded explicitly above.
+		 */
+		$pigeon_defaults  = isset( $all_defaults['pigeon'] ) && is_array( $all_defaults['pigeon'] ) ? $all_defaults['pigeon'] : array();
+		$sameday_defaults = isset( $all_defaults['sameday'] ) && is_array( $all_defaults['sameday'] ) ? $all_defaults['sameday'] : array();
+		$structural_keys  = array( 'courier', 'service_type', 'service_code', 'pickup_point_id', 'pickup_point_name', 'weight', 'length', 'width', 'height', 'count', 'cod_amount', 'declared_value', 'fragile', 'note' );
+		$carrier_bags     = array(
+			'speedy'  => &$speedy_defaults,
+			'econt'   => &$econt_defaults,
+			'postone' => &$postone_defaults,
+			'pigeon'  => &$pigeon_defaults,
+			'sameday' => &$sameday_defaults,
+		);
+		$saved_carrier    = sanitize_title( (string) ( $saved['courier'] ?? '' ) );
+		$saved_overrides  = array();
+		if ( isset( $carrier_bags[ $saved_carrier ] ) ) {
+			foreach ( $saved as $sk => $sv ) {
+				if ( is_scalar( $sv ) && ! in_array( $sk, $structural_keys, true ) ) {
+					$carrier_bags[ $saved_carrier ][ $sk ] = $sv;
+					$saved_overrides[ $sk ]                = $sv;
+				}
 			}
 		}
+
+		// Sameday's bespoke order.* inputs post as dotted keys; the template
+		// reads them flat ('observation', 'client_internal_reference', ...).
+		foreach ( $sameday_defaults as $sd_key => $sd_val ) {
+			if ( is_string( $sd_key ) && 0 === strpos( $sd_key, 'order.' ) ) {
+				$sameday_defaults[ substr( $sd_key, 6 ) ] = $sd_val;
+			}
+		}
+
 		// Pigeon's checkbox service codes post as dotted keys
 		// (service_codes.<code>); project them onto the flat keys the template
 		// reads.
@@ -995,6 +1081,11 @@ class OrderMetaBox {
 		$defaults['econt_defaults']   = $econt_defaults;
 		$defaults['postone_defaults'] = $postone_defaults;
 		$defaults['pigeon_defaults']  = $pigeon_defaults;
+		$defaults['sameday_defaults'] = $sameday_defaults;
+		$defaults['metabox_saved']    = array(
+			'carrier' => $saved_carrier,
+			'values'  => $saved_overrides,
+		);
 
 		if ( ! isset( $saved['fragile'] ) && ! empty( $speedy_defaults['fragile_enabled'] ) ) {
 			$defaults['fragile'] = true;
@@ -1162,31 +1253,7 @@ class OrderMetaBox {
 		return $cached;
 	}
 
-	/**
-	 * Get Speedy carrier defaults from the API account settings.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return array<string, string> Speedy defaults, or empty array if not configured.
-	 */
-	private function get_speedy_carrier_defaults(): array {
-		$defaults = $this->get_all_carrier_defaults();
 
-		return isset( $defaults['speedy'] ) && is_array( $defaults['speedy'] ) ? $defaults['speedy'] : array();
-	}
-
-	/**
-	 * Get Econt carrier defaults from the API account settings.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return array<string, string> Econt defaults, or empty array if not configured.
-	 */
-	private function get_econt_carrier_defaults(): array {
-		$defaults = $this->get_all_carrier_defaults();
-
-		return isset( $defaults['econt'] ) && is_array( $defaults['econt'] ) ? $defaults['econt'] : array();
-	}
 
 	/**
 	 * Get the effective shipment status from order meta.

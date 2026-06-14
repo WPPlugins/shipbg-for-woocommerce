@@ -65,6 +65,7 @@ class TrackingService {
 	 */
 	const STATUS_LABELS_EN = array(
 		'pending'          => 'Pending',
+		'registered'       => 'Registered with carrier',
 		'accepted'         => 'Accepted by carrier',
 		'picked_up'        => 'Picked up',
 		'in_transit'       => 'In transit',
@@ -82,6 +83,7 @@ class TrackingService {
 	 */
 	const STATUS_LABELS_BG = array(
 		'pending'          => 'Изчакване',
+		'registered'       => 'Регистрирана при куриера',
 		'accepted'         => 'Приета от куриер',
 		'picked_up'        => 'Взета',
 		'in_transit'       => 'В транзит',

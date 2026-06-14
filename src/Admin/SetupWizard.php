@@ -423,37 +423,6 @@ class SetupWizard {
 	}
 
 	/**
-	 * Check whether at least one production carrier account is configured.
-	 *
-	 * @return bool
-	 */
-	private function has_configured_carriers(): bool {
-		$auth  = new AuthService();
-		$token = $auth->get_token();
-
-		if ( empty( $token ) ) {
-			return false;
-		}
-
-		try {
-			$api_url  = Plugin::get_api_url();
-			$client   = new Client( $api_url, $token );
-			$service  = new CarrierService( $client );
-			$accounts = $service->list_accounts();
-
-			foreach ( $accounts as $account ) {
-				if ( ! empty( $account['has_credentials'] ) && empty( $account['is_test'] ) ) {
-					return true;
-				}
-			}
-		} catch ( \Exception $e ) {
-			return false;
-		}
-
-		return false;
-	}
-
-	/**
 	 * Get help text for a carrier explaining how to obtain credentials.
 	 *
 	 * @param string $carrier Carrier slug.

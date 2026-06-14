@@ -566,7 +566,10 @@
 	function unifiedToOffice( item ) {
 		var fullAddress = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
 		return {
-			id: String( item.carrier_point_id || item.id || '' ),
+			// Prefer the carrier-native office code (Econt validates offices by
+			// code, e.g. 9048 — NOT by internal carrier_point_id, e.g. 34673).
+			// Carriers without a native code (Speedy) fall back to the id.
+			id: String( item.code || item.carrier_point_id || item.id || '' ),
 			name: String( item.name || '' ),
 			address: fullAddress.trim().replace( /^,\s*/, '' ),
 		};
@@ -587,15 +590,8 @@
 			var $sendFrom = $form.find( '.shipbg-speedy-send-from' );
 			var officeRowId = String( $officeSelect.attr( 'id' ) || '' ).replace( 'speedy-default-office', 'speedy-office-row' );
 			var $officeRow = $( '#' + officeRowId );
-			var $obpSelect = $form.find( 'select[id$="speedy-obp-option"]' );
-			var obpSubId = String( $obpSelect.attr( 'id' ) || '' ).replace( 'speedy-obp-option', 'speedy-obp-sub-fields' );
-			var $obpSub = $( '#' + obpSubId );
 			var accountId = $form.data( 'account-id' ) || '';
 			var storedDefault = String( $officeSelect.data( 'selected-office' ) || '' );
-
-			var toggleObpSub = function() {
-				$obpSub.toggle( String( $obpSelect.val() || '' ) !== '' );
-			};
 
 			var toggleOfficeRow = function() {
 				if ( String( $sendFrom.val() || '' ) === 'office' ) {
@@ -607,9 +603,7 @@
 				$officeSelect.val( null ).trigger( 'change' );
 			};
 
-			$obpSelect.on( 'change', toggleObpSub );
 			$sendFrom.on( 'change', toggleOfficeRow );
-			toggleObpSub();
 			toggleOfficeRow();
 
 			if ( ! selectEnhance( $officeSelect, {
@@ -695,7 +689,7 @@
 			toggleOfficeRow();
 
 			if ( ! selectEnhance( $select, {
-				placeholder: i18n.noSenderOffice || '— No sender office (use address) —',
+				placeholder: i18n.noSenderOffice || 'Select an office…',
 				allowClear: true,
 				minimumInputLength: 2,
 				ajax: {
@@ -718,7 +712,7 @@
 							return { id: office.id, text: officeLabel( office ) };
 						} );
 
-						results.unshift( { id: '', text: i18n.noSenderOffice || '— No sender office (use address) —' } );
+						results.unshift( { id: '', text: i18n.noSenderOffice || 'Select an office…' } );
 
 						return { results: results };
 					},
@@ -756,6 +750,44 @@
 		} );
 	}
 
+	// Build the option label shown in the select. `num` alone is undecidable
+	// when a profile has several agreements, and Econt requires the sender name
+	// to match the holder — so surface num + holder + payout method.
+	function agreementLabel( agreement ) {
+		var parts = [ agreement.num ];
+		if ( agreement.name ) {
+			parts.push( agreement.name );
+		}
+		if ( agreement.method ) {
+			parts.push( agreement.method );
+		}
+		return parts.join( ' — ' );
+	}
+
+	// Full payout detail for the currently-selected agreement, rendered below
+	// the field. Values come straight from Econt (not translated), built with
+	// jQuery text nodes so the carrier data can never inject markup.
+	function renderAgreementDetail( $detail, agreement ) {
+		$detail.empty();
+		if ( ! agreement ) {
+			return;
+		}
+		if ( agreement.name ) {
+			$detail.append( $( '<div>' ).append( $( '<strong>' ).text( agreement.name ) ) );
+		}
+		var payout = '';
+		if ( 'bank' === agreement.method && agreement.iban ) {
+			payout = 'bank: ' + agreement.iban + ( agreement.currency ? ' (' + agreement.currency + ')' : '' );
+		} else if ( 'office' === agreement.method && agreement.office_code ) {
+			payout = 'office: #' + agreement.office_code;
+		} else if ( agreement.method ) {
+			payout = agreement.method;
+		}
+		if ( payout ) {
+			$detail.append( $( '<div>' ).text( payout ) );
+		}
+	}
+
 	function initEcontAgreements() {
 		$( '.shipbg-econt-cod-agreement' ).each( function() {
 			var $select = $( this );
@@ -764,6 +796,13 @@
 			var $error = $form.find( '.shipbg-econt-agreements-error' );
 			var accountId = $form.data( 'account-id' ) || '';
 			var saved = String( $hidden.val() || '' );
+			var byNum = {};
+
+			var $detail = $select.siblings( '.shipbg-econt-agreement-detail' );
+			if ( ! $detail.length ) {
+				$detail = $( '<div>' ).addClass( 'shipbg-econt-agreement-detail' ).css( { marginTop: '6px', fontSize: '12px', color: '#646970', lineHeight: '1.5' } );
+				$select.after( $detail );
+			}
 
 			window.ShipBGRestClient.get( 'carriers/lookup/econt-agreements', { account_id: accountId } ).then( function( response ) {
 				$select.empty();
@@ -771,8 +810,8 @@
 
 				if ( response.success && response.data.agreements && response.data.agreements.length ) {
 					$.each( response.data.agreements, function( index, agreement ) {
-						var label = agreement.num + ( agreement.method ? ' (' + agreement.method + ')' : '' );
-						$select.append( $( '<option>' ).val( agreement.num ).text( label ) );
+						byNum[ agreement.num ] = agreement;
+						$select.append( $( '<option>' ).val( agreement.num ).text( agreementLabel( agreement ) ) );
 					} );
 				}
 
@@ -792,12 +831,58 @@
 			} );
 
 			$select.on( 'change', function() {
-				$hidden.val( $( this ).val() || '' );
+				var num = $( this ).val() || '';
+				$hidden.val( num );
+				renderAgreementDetail( $detail, byNum[ num ] );
 			} );
 		} );
 	}
 
 
+
+	// Generic manifest-driven conditional visibility: rows rendered with a
+	// data-shipbg-applies-when JSON attribute ({"dep_key": "expected", ...})
+	// show only while every dependency field in the same env form holds the
+	// expected value. The dedicated office-row toggles above additionally clear
+	// the office value on hide; this handler only covers show/hide for any
+	// other applies_when the manifest ships.
+	function initAppliesWhen() {
+		// applies_when dep keys are manifest wire keys, and controlling inputs
+		// render data-setting = wire key, so a dep key is looked up directly.
+		$( '.shipbg-carrier-config-form' ).each( function() {
+			var $form = $( this );
+			var $conditional = $form.find( '[data-shipbg-applies-when]' );
+
+			if ( ! $conditional.length ) {
+				return;
+			}
+
+			var evaluate = function() {
+				$conditional.each( function() {
+					var $el = $( this );
+					var rules = $el.data( 'shipbg-applies-when' );
+
+					if ( ! rules || typeof rules !== 'object' || $.isEmptyObject( rules ) ) {
+						return;
+					}
+
+					var visible = true;
+					$.each( rules, function( dep, expected ) {
+						var $dep = $form.find( '.shipbg-setting-field[data-setting="' + dep + '"]' );
+						if ( ! $dep.length || String( $dep.val() || '' ) !== String( expected ) ) {
+							visible = false;
+							return false;
+						}
+					} );
+
+					$el.toggle( visible );
+				} );
+			};
+
+			$form.on( 'change', '.shipbg-setting-field', evaluate );
+			evaluate();
+		} );
+	}
 
 	function restoreLastSavedExpansion() {
 		var raw;
@@ -848,6 +933,7 @@
 		initSpeedyDefaults();
 		initEcontOffices();
 		initEcontAgreements();
+		initAppliesWhen();
 		restoreLastSavedExpansion();
 	} );
 }( jQuery ) );

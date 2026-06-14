@@ -1,18 +1,20 @@
 === ShipBG for WooCommerce ===
 Contributors: sksoft
-Tags: shipping, woocommerce, bulgaria, courier, shipbg
+Tags: shipping, woocommerce, courier, delivery, bulgaria
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.6.1
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Shipping integration for WooCommerce with ShipBG — Bulgaria's leading multi-carrier shipping platform.
+Multi-carrier shipping for WooCommerce — Speedy, Econt, BoxNow, Sameday & PostOne with live rates, labels and tracking.
 
 == Description ==
 
 ShipBG for WooCommerce integrates your WooCommerce store with the ShipBG shipping platform, providing access to multiple Bulgarian courier services through a single plugin.
+
+Connect Speedy (Спиди), Econt (Еконт), BoxNow, Sameday and PostOne to your store and offer real-time shipping rates (доставка), automatic waybills (товарителници), pickup-point and locker selection, and shipment tracking — all from one WooCommerce plugin.
 
 **Features:**
 

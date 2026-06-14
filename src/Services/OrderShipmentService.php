@@ -157,7 +157,7 @@ class OrderShipmentService {
 				}
 
 				if ( isset( $posted_options['declared_value'] ) && is_numeric( $posted_options['declared_value'] ) ) {
-					$options['declared_value'] = (float) $posted_options['declared_value'];
+					$options['declared_value'] = (int) round( (float) $posted_options['declared_value'] * 100 );
 				}
 
 				if ( isset( $posted_options['fragile'] ) ) {
@@ -176,7 +176,7 @@ class OrderShipmentService {
 			if ( ! isset( $options['declared_value'] ) ) {
 				$subtotal = (float) $order->get_subtotal();
 				if ( $subtotal > 0 ) {
-					$options['declared_value'] = round( $subtotal, 2 );
+					$options['declared_value'] = (int) round( $subtotal * 100 );
 				}
 			}
 
@@ -194,6 +194,22 @@ class OrderShipmentService {
 			}
 
 			$carrier_options = self::normalize_carrier_options_for_rates( $carrier_options );
+
+			// The Speedy declared-value (insurance) toggle is settings-page-only
+			// (no metabox control), so the metabox form never echoes it back.
+			// Inject it from the merchant's saved carrier defaults so the
+			// recalculated quote gates insurance exactly like checkout and
+			// shipment creation do.
+			if ( in_array( $carrier_meta, array( 'speedy', 'sameday' ), true ) && ! isset( $carrier_options[ $carrier_meta ]['declared_value_enabled'] ) ) {
+				$declared_value_enabled = $this->get_declared_value_enabled_default( $carrier_meta, $token );
+				if ( null !== $declared_value_enabled ) {
+					$carrier_options[ $carrier_meta ] = isset( $carrier_options[ $carrier_meta ] ) && is_array( $carrier_options[ $carrier_meta ] )
+						? $carrier_options[ $carrier_meta ]
+						: array();
+
+					$carrier_options[ $carrier_meta ]['declared_value_enabled'] = $declared_value_enabled;
+				}
+			}
 
 			$categories = array();
 			foreach ( $order->get_items() as $item ) {
@@ -783,7 +799,9 @@ class OrderShipmentService {
 			$overrides['cod_amount'] = (float) $options['cod_amount'];
 		}
 		if ( isset( $options['declared_value'] ) && is_numeric( $options['declared_value'] ) ) {
-			$overrides['declared_value'] = (float) $options['declared_value'];
+			// Backend reads options.declared_value as integer cents (the rate +
+			// create paths both divide by 100). The metabox posts major BGN.
+			$overrides['declared_value'] = (int) round( (float) $options['declared_value'] * 100 );
 		}
 		if ( ! empty( $options['fragile'] ) ) {
 			$overrides['fragile'] = true;
@@ -1013,6 +1031,39 @@ class OrderShipmentService {
 		}
 
 		return $carrier_options;
+	}
+
+	/**
+	 * Read the merchant's Speedy declared-value (insurance) toggle from the
+	 * saved carrier defaults (`courier_account.settings.speedy_defaults`).
+	 *
+	 * Returns null when no defaults are available for the carrier (no account,
+	 * or the defaults endpoint failed) so the caller leaves the option unset
+	 * and the backend keeps its default (insurance off).
+	 *
+	 * @since 1.7.0
+	 *
+	 * @param string $carrier Carrier slug (speedy, sameday).
+	 * @param string $token   API token for the defaults request.
+	 * @return bool|null True/false when the merchant has defaults, null when unknown.
+	 */
+	private function get_declared_value_enabled_default( string $carrier, string $token ) {
+		try {
+			$client          = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
+			$carrier_service = new CarrierService( $client );
+			$defaults        = array_merge( $carrier_service->get_defaults( 'live' ), $carrier_service->get_defaults( 'test' ) );
+		} catch ( \Throwable $e ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- surfacing a defaults-fetch failure for admins; no WC context here.
+			error_log( sprintf( 'ShipBG: Failed to load %s carrier defaults: %s', $carrier, $e->getMessage() ) );
+
+			return null;
+		}
+
+		if ( ! isset( $defaults[ $carrier ] ) || ! is_array( $defaults[ $carrier ] ) ) {
+			return null;
+		}
+
+		return ! empty( $defaults[ $carrier ]['declared_value_enabled'] );
 	}
 
 	/**

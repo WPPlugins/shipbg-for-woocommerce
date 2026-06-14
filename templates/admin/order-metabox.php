@@ -37,6 +37,7 @@ $status_colors = array(
 	'in_transit'       => 'blue',
 	'out_for_delivery' => 'blue',
 	'picked_up'        => 'blue',
+	'registered'       => 'yellow',
 	'pending'          => 'yellow',
 	'draft'            => 'yellow',
 	'rated'            => 'yellow',
@@ -47,14 +48,20 @@ $status_colors = array(
 	'failed_delivery'  => 'red',
 );
 
-// Statuses that allow cancellation.
-$cancellable_statuses = array( 'draft', 'rated', 'label_generated' );
+/*
+ * Terminal tracking states where the carrier no longer permits cancellation.
+ * For every non-terminal state we show the Cancel link and let `deleteLabels`
+ * be the authority: if the carrier rejects (e.g. already picked up), the
+ * CancelEndpoint surfaces the real error rather than us guessing the exact
+ * boundary. The cancel link is already gated to the draft/label_generated
+ * states below, so a shipment must exist; 'cancelled' is its own state.
+ */
+$non_cancellable_statuses = array( 'delivered', 'returned_to_sender', 'failed' );
 
 // Effective tracking status.
 $effective_status = ! empty( $tracking['status'] ) ? $tracking['status'] : ( ! empty( $shipment['status'] ) ? $shipment['status'] : '' );
 $status_color     = isset( $status_colors[ $effective_status ] ) ? $status_colors[ $effective_status ] : 'yellow';
-$is_cancellable   = in_array( $effective_status, $cancellable_statuses, true )
-|| ( '' === $effective_status && in_array( $state, array( 'draft', 'label_generated' ), true ) );
+$is_cancellable   = ! in_array( $effective_status, $non_cancellable_statuses, true );
 $is_delivered     = 'delivered' === $effective_status;
 $has_return       = ! empty( $return['id'] );
 $current_shipping = 0;
@@ -446,416 +453,285 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				<?php endif; ?>
 			</div>
 
-			<!-- PostOne Receiver Details (shown when PostOne carrier selected) -->
-			<div id="shipbg-recipient-postone-section" class="options_group" style="display:none;">
-				<?php
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-receiver-vat-number',
-						'name'              => 'shipbg_receiver_vat_number',
-						'label'             => esc_html__( 'Receiver VAT Number', 'shipbg-for-woocommerce' ),
-						'placeholder'       => 'BG205037136',
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'receiver_vat_number', $is_create, array( 'data-shipbg-no-recalc' => '1' ) ),
-					)
-				);
-				?>
-			</div>
+			<?php // PostOne receiver_vat_number moved to the manifest-driven PostOne section below (Carrier Options tab). ?>
 		</div>
 
 		<!-- Carrier Options Panel -->
 		<div id="shipbg_carrier_options" class="panel woocommerce_options_panel hidden">
 
-		<!-- Speedy Options (shown when Speedy carrier selected) -->
-		<div id="shipbg-speedy-section" class="options_group" style="display:none;">
-			<?php $speedy_defaults = isset( $defaults['speedy_defaults'] ) && is_array( $defaults['speedy_defaults'] ) ? $defaults['speedy_defaults'] : array(); ?>
-				<?php
-				$is_office_service = in_array( $defaults['service_type'] ?? '', array( 'office_to_office', 'office_to_door' ), true );
-				?>
-				<p class="form-field shipbg-sender-office-wrap" style="<?php echo esc_attr( $is_office_service ? '' : 'display:none;' ); ?>">
-					<label for="shipbg-speedy-sender-office-override"><?php esc_html_e( 'Sender Office', 'shipbg-for-woocommerce' ); ?></label>
-					<select id="shipbg-speedy-sender-office-override" name="shipbg_speedy_sender_office_id" class="short" data-shipbg-scope="carrier:speedy" data-shipbg-key="sender_office_id" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
-						<?php if ( ! empty( $speedy_defaults['sender_office_id'] ) ) : ?>
-							<option value="<?php echo esc_attr( $speedy_defaults['sender_office_id'] ); ?>" selected>
-								<?php echo esc_html( sprintf( /* translators: %s: office ID number */ __( 'Office #%s (default)', 'shipbg-for-woocommerce' ), $speedy_defaults['sender_office_id'] ) ); ?>
-							</option>
-						<?php endif; ?>
-					</select>
-				</p>
-				<?php
-				$speedy_payer_options = array(
-					''          => __( '— Default —', 'shipbg-for-woocommerce' ),
-					'SENDER'    => __( 'Sender', 'shipbg-for-woocommerce' ),
-					'RECIPIENT' => __( 'Recipient', 'shipbg-for-woocommerce' ),
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-speedy-payer',
-						'name'              => 'shipbg_speedy_payer',
-						'label'             => esc_html__( 'Courier Service Payer', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $speedy_defaults['payer'] ?? '' ),
-						'options'           => $speedy_payer_options,
-						'class'             => 'short',
-						'description'       => esc_html__( 'Who pays the shipping fee.', 'shipbg-for-woocommerce' ),
-						'desc_tip'          => false,
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'payer', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-speedy-cod-payer',
-						'name'              => 'shipbg_speedy_cod_payer',
-						'label'             => esc_html__( 'COD Fee Payer', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $speedy_defaults['cod_payer'] ?? '' ),
-						'options'           => $speedy_payer_options,
-						'class'             => 'short',
-						'description'       => esc_html__( 'Who pays the cash-on-delivery commission.', 'shipbg-for-woocommerce' ),
-						'desc_tip'          => false,
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'cod_payer', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-speedy-declared-value-payer',
-						'name'              => 'shipbg_speedy_declared_value_payer',
-						'label'             => esc_html__( 'Insurance Payer', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $speedy_defaults['declared_value_payer'] ?? '' ),
-						'options'           => $speedy_payer_options,
-						'class'             => 'short',
-						'description'       => esc_html__( 'Who pays the declared-value insurance premium.', 'shipbg-for-woocommerce' ),
-						'desc_tip'          => false,
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'declared_value_payer', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-speedy-cod-type',
-						'name'              => 'shipbg_speedy_cod_processing_type',
-						'label'             => esc_html__( 'COD Processing', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $speedy_defaults['cod_processing_type'] ?? '' ),
-						'options'           => array(
-							''                      => __( '— Default —', 'shipbg-for-woocommerce' ),
-							'CASH'                  => 'CASH',
-							'POSTAL_MONEY_TRANSFER' => 'POSTAL_MONEY_TRANSFER',
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'cod_processing_type', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-speedy-obp',
-						'name'              => 'shipbg_speedy_obp_option',
-						'label'             => esc_html__( 'Open Before Pay', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $speedy_defaults['obp_option'] ?? '' ),
-						'options'           => array(
-							''     => __( '— Default —', 'shipbg-for-woocommerce' ),
-							'OPEN' => 'OPEN',
-							'TEST' => 'TEST',
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'obp_option', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-speedy-package',
-						'name'              => 'shipbg_speedy_package_type',
-						'label'             => esc_html__( 'Package Type', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $speedy_defaults['default_package_type'] ?? '' ),
-						'options'           => array(
-							''         => __( '— Default —', 'shipbg-for-woocommerce' ),
-							'BOX'      => __( 'Box', 'shipbg-for-woocommerce' ),
-							'ENVELOPE' => __( 'Envelope', 'shipbg-for-woocommerce' ),
-							'PALLET'   => __( 'Pallet', 'shipbg-for-woocommerce' ),
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'package_type', $is_create ),
-					)
-				);
-				?>
-				<?php
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg-speedy-saturday',
-						'name'              => 'shipbg_speedy_saturday_delivery',
-						'label'             => esc_html__( 'Saturday Delivery', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $speedy_defaults['saturday_delivery'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'saturday_delivery', $is_create ),
-					)
-				);
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-speedy-ref1',
-						'label'             => esc_html__( 'Order Reference (ref1)', 'shipbg-for-woocommerce' ),
-						'value'             => (string) $order->get_order_number(),
-						'class'             => 'widefat',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'ref1', $is_create ),
-					)
-				);
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg-speedy-include-shipping-price',
-						'label'             => esc_html__( 'Include shipping price in COD', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $speedy_defaults['include_shipping_price'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'include_shipping_price', $is_create ),
-					)
-				);
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg-speedy-card-payment-forbidden',
-						'label'             => esc_html__( 'Forbid card payment', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $speedy_defaults['card_payment_forbidden'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'card_payment_forbidden', $is_create ),
-					)
-				);
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg-speedy-delivery-to-floor',
-						'label'             => esc_html__( 'Delivery to floor', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $speedy_defaults['delivery_to_floor'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'delivery_to_floor', $is_create ),
-					)
-				);
-				$ftd_raw  = $speedy_defaults['default_fixed_time_delivery'] ?? '';
-				$ftd_hhmm = '';
-				if ( '' !== $ftd_raw && is_numeric( $ftd_raw ) ) {
-					$ftd_int = (int) $ftd_raw;
-					if ( $ftd_int > 0 && $ftd_int <= 2359 ) {
-						$ftd_hhmm = sprintf( '%02d:%02d', intdiv( $ftd_int, 100 ), $ftd_int % 100 );
-					}
-				}
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-speedy-fixed-time-delivery',
-						'type'              => 'time',
-						'label'             => esc_html__( 'Fixed time delivery', 'shipbg-for-woocommerce' ),
-						'value'             => $ftd_hhmm,
-						'class'             => 'short',
-						'description'       => esc_html__( 'Optional. Leave empty for no fixed delivery time.', 'shipbg-for-woocommerce' ),
-						'desc_tip'          => false,
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'fixed_time_delivery', $is_create ),
-					)
-				);
-				?>
-				<p class="form-field shipbg-speedy-parcels-header">
-					<label><?php esc_html_e( 'Multi-parcel breakdown', 'shipbg-for-woocommerce' ); ?></label>
-					<button type="button" class="button" id="shipbg-speedy-add-parcel" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
-						+ <?php esc_html_e( 'Add parcel', 'shipbg-for-woocommerce' ); ?>
-					</button>
-					<span class="description"><?php esc_html_e( 'Leave empty for a single parcel using the totals above.', 'shipbg-for-woocommerce' ); ?></span>
-				</p>
-				<div id="shipbg-speedy-parcels" class="shipbg-speedy-parcels-list"></div>
-			</div>
+		<?php
+		/*
+		 * Manifest-driven carrier sections (speedy, econt, pigeon, postone).
+		 *
+		 * Every field is rendered from the backend /carriers manifest entry via
+		 * CarrierFieldRegistry::for_surface() + CarrierFieldRenderer — no
+		 * hand-written field blocks. Per-carrier config keys:
+		 *
+		 * - section_id  : legacy DOM id JS targets (postone keeps the historical
+		 *                 'shipbg-customs-section').
+		 * - defaults    : the carrier's defaults bag, keyed by wire key (the same
+		 *                 key the settings page and shipment wire body use).
+		 * - skip        : wire keys deliberately NOT rendered by the loop (they
+		 *                 are rendered bespoke below, or owned by another input).
+		 * - values      : explicit value overrides (e.g. Speedy ref1 = order
+		 *                 number; fixed_time_delivery int → HH:MM).
+		 * - key_aliases : wire key → DOM data-shipbg-key alias. Speedy's
+		 *                 open_before_payment select posts the legacy flat
+		 *                 'obp_option' key, which ShipmentService transforms to
+		 *                 the nested open_before_payment.option wire structure —
+		 *                 the final wire body is unchanged.
+		 * - wrap        : wire key → wrapper div class/style, for fields whose
+		 *                 visibility is driven outside applies_when (the Speedy
+		 *                 sender office follows the service-type toggle in JS via
+		 *                 .shipbg-sender-office-wrap).
+		 * - no_recalc   : mark every loop field as not rate-affecting (PostOne
+		 *                 customs are pure wire-body shapers).
+		 */
+		$speedy_defaults  = isset( $defaults['speedy_defaults'] ) && is_array( $defaults['speedy_defaults'] ) ? $defaults['speedy_defaults'] : array();
+		$econt_defaults   = isset( $defaults['econt_defaults'] ) && is_array( $defaults['econt_defaults'] ) ? $defaults['econt_defaults'] : array();
+		$pigeon_defaults  = isset( $defaults['pigeon_defaults'] ) && is_array( $defaults['pigeon_defaults'] ) ? $defaults['pigeon_defaults'] : array();
+		$postone_defaults = isset( $defaults['postone_defaults'] ) && is_array( $defaults['postone_defaults'] ) ? $defaults['postone_defaults'] : array();
+		$carrier_entries  = isset( $carrier_entries ) && is_array( $carrier_entries ) ? $carrier_entries : array();
 
-		<!-- Econt Options (shown when Econt carrier selected) -->
-		<div id="shipbg-econt-section" class="options_group" style="display:none;">
-			<?php $econt_defaults = isset( $defaults['econt_defaults'] ) && is_array( $defaults['econt_defaults'] ) ? $defaults['econt_defaults'] : array(); ?>
+		// Speedy fixed-time-delivery is stored as an int HHMM (e.g. 1430); the time input needs "14:30".
+		$ftd_raw  = $speedy_defaults['fixed_time_delivery'] ?? ( $speedy_defaults['default_fixed_time_delivery'] ?? '' );
+		$ftd_hhmm = '';
+		if ( '' !== $ftd_raw && is_numeric( $ftd_raw ) ) {
+			$ftd_int = (int) $ftd_raw;
+			if ( $ftd_int > 0 && $ftd_int <= 2359 ) {
+				$ftd_hhmm = sprintf( '%02d:%02d', intdiv( $ftd_int, 100 ), $ftd_int % 100 );
+			}
+		}
+
+		// The Speedy sender-office override is only relevant when the sender side is an office.
+		$sender_office_visible = in_array( $defaults['service_type'] ?? '', array( 'office_to_office', 'office_to_door' ), true );
+
+		$metabox_saved    = isset( $defaults['metabox_saved'] ) && is_array( $defaults['metabox_saved'] ) ? $defaults['metabox_saved'] : array();
+		$carrier_sections = array(
+			'speedy'  => array(
+				'section_id'  => 'shipbg-speedy-section',
+				'defaults'    => $speedy_defaults,
+				// 'fragile' is owned by the shipment-level Fragile checkbox on the
+				// General tab (seeded from Speedy's fragile_enabled default);
+				// rendering it here too would post a second, conflicting flag.
+				'skip'        => array( 'fragile' ),
+				'values'      => array(
+					'ref1'                => (string) $order->get_order_number(),
+					'fixed_time_delivery' => $ftd_hhmm,
+				),
+				'key_aliases' => array( 'open_before_payment' => 'obp_option' ),
+				'wrap'        => array(
+					'sender_office_id' => array(
+						'class' => 'shipbg-sender-office-wrap',
+						'style' => $sender_office_visible ? '' : 'display:none;',
+					),
+				),
+			),
+			'econt'   => array(
+				'section_id' => 'shipbg-econt-section',
+				'defaults'   => $econt_defaults,
+			),
+			'pigeon'  => array(
+				'section_id' => 'shipbg-pigeon-section',
+				'defaults'   => $pigeon_defaults,
+			),
+			'postone' => array(
+				'section_id' => 'shipbg-customs-section',
+				'defaults'   => $postone_defaults,
+				// 'content' and 'insurance' stay bespoke below: content is
+				// prefilled from order items, insurance options load via the
+				// carrier-account JS bound to #shipbg-postone-insurance.
+				'skip'       => array( 'content', 'insurance' ),
+				'no_recalc'  => true,
+			),
+		);
+
+		foreach ( $carrier_sections as $section_slug => $section_cfg ) :
+			$section_entry    = isset( $carrier_entries[ $section_slug ] ) && is_array( $carrier_entries[ $section_slug ] ) ? $carrier_entries[ $section_slug ] : array();
+			$section_bag      = $section_cfg['defaults'];
+			$section_renderer = new \ShipBG\WooCommerce\Admin\CarrierFieldRenderer( $section_slug );
+			?>
+		<div id="<?php echo esc_attr( $section_cfg['section_id'] ); ?>" class="options_group shipbg-carrier-section" data-carrier="<?php echo esc_attr( $section_slug ); ?>" style="display:none;">
 			<?php
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg_econt_payment_side',
-						'name'              => 'shipbg_econt_payment_side',
-						'label'             => esc_html__( 'Payment Side', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $econt_defaults['payment_side'] ?? '' ),
-						'options'           => array(
-							''         => __( '— Default —', 'shipbg-for-woocommerce' ),
-							'SENDER'   => __( 'Sender pays', 'shipbg-for-woocommerce' ),
-							'RECEIVER' => __( 'Receiver pays', 'shipbg-for-woocommerce' ),
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'payment_side', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg_econt_payment_method',
-						'name'              => 'shipbg_econt_payment_method',
-						'label'             => esc_html__( 'Payment Method', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $econt_defaults['payment_method'] ?? '' ),
-						'options'           => array(
-							''        => __( '— Default —', 'shipbg-for-woocommerce' ),
-							'cash'    => __( 'Cash', 'shipbg-for-woocommerce' ),
-							'credit'  => __( 'Credit', 'shipbg-for-woocommerce' ),
-							'voucher' => __( 'Voucher (sender only)', 'shipbg-for-woocommerce' ),
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'payment_method', $is_create ),
-					)
-				);
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg_econt_sms_notification',
-						'name'              => 'shipbg_econt_sms_notification',
-						'label'             => esc_html__( 'SMS notification to receiver', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $econt_defaults['sms_notification'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'sms_notification', $is_create ),
-					)
-				);
+			foreach ( \ShipBG\WooCommerce\Admin\CarrierFieldRegistry::for_surface( $section_entry, 'metabox' ) as $section_field ) {
+				$wire = (string) ( $section_field['wire_key'] ?? $section_field['key'] );
+				if ( in_array( $wire, $section_cfg['skip'] ?? array(), true ) ) {
+					continue;
+				}
+
+				// Value precedence: per-order SAVED override > order-context seed
+				// ('values') > account default (bag, wire-keyed) > schema default.
+				// Saved must beat the order-context seed or a merchant's
+				// recalculated edits (e.g. ref1) silently revert on reload.
+				$saved_bag = ( ( $metabox_saved['carrier'] ?? '' ) === $section_slug ) ? ( $metabox_saved['values'] ?? array() ) : array();
+				if ( array_key_exists( $wire, $saved_bag ) ) {
+					$value = (string) $saved_bag[ $wire ];
+				} elseif ( array_key_exists( $wire, $section_cfg['values'] ?? array() ) ) {
+					$value = (string) $section_cfg['values'][ $wire ];
+				} elseif ( array_key_exists( $wire, $section_bag ) ) {
+					$value = (string) $section_bag[ $wire ];
+				} elseif ( null !== ( $section_field['default'] ?? null ) ) {
+					$value = is_bool( $section_field['default'] ) ? ( $section_field['default'] ? '1' : '' ) : (string) $section_field['default'];
+				} else {
+					$value = '';
+				}
+
+				if ( ! empty( $section_cfg['no_recalc'] ) ) {
+					$section_field['no_recalc'] = true;
+				}
+				if ( isset( $section_cfg['key_aliases'][ $wire ] ) ) {
+					$section_field['wire_key'] = (string) $section_cfg['key_aliases'][ $wire ];
+				}
+
+				$field_html = $section_renderer->render( $section_field, 'metabox', $value, $is_create );
+				if ( isset( $section_cfg['wrap'][ $wire ] ) ) {
+					$field_html = sprintf(
+						'<div class="%s" style="%s">%s</div>',
+						esc_attr( (string) $section_cfg['wrap'][ $wire ]['class'] ),
+						esc_attr( (string) $section_cfg['wrap'][ $wire ]['style'] ),
+						$field_html
+					);
+				}
+				echo $field_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- renderer escapes internally
+			}
+
+			if ( 'postone' === $section_slug ) :
+				/*
+				 * BESPOKE (deliberately hand-rendered, do not fold into the loop):
+				 * per-order-item customs inputs. 'content' is prefilled from the
+				 * order's product names, 'insurance' options load per carrier
+				 * account via JS, and hs_code / origin_country / unit_value /
+				 * quantity / external_shipping_cost are internal (per-item) fields
+				 * that are not part of the rendered manifest by design.
+				 */
+				$pt = $postone_defaults;
 				woocommerce_wp_text_input(
 					array(
-						'id'                => 'shipbg_econt_delivery_time',
-						'name'              => 'shipbg_econt_delivery_time',
-						'type'              => 'datetime-local',
-						'label'             => esc_html__( 'Delivery Time Window', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $econt_defaults['delivery_time'] ?? '' ),
+						'id'                => 'shipbg-postone-content',
+						'name'              => 'shipbg_postone_content',
+						'label'             => esc_html__( 'Shipment Content Description', 'shipbg-for-woocommerce' ),
+						'placeholder'       => 'e.g. Cosmetic Products',
+						'value'             => (string) ( $pt['content'] ?? $pt['default_content'] ?? '' ),
 						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'delivery_time', $is_create ),
-					)
-				);
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg_econt_partial_delivery',
-						'name'              => 'shipbg_econt_partial_delivery',
-						'label'             => esc_html__( 'Allow partial delivery', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $econt_defaults['partial_delivery'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'partial_delivery', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg_econt_pay_after',
-						'name'              => 'shipbg_econt_pay_after',
-						'label'             => esc_html__( 'Pay After', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $econt_defaults['pay_after'] ?? '' ),
-						'options'           => array(
-							''       => __( 'None', 'shipbg-for-woocommerce' ),
-							'accept' => __( 'Inspect before paying', 'shipbg-for-woocommerce' ),
-							'test'   => __( 'Test before paying', 'shipbg-for-woocommerce' ),
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'pay_after', $is_create ),
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'content', $is_create, array( 'data-shipbg-no-recalc' => '1' ) ),
 					)
 				);
 				?>
-				<p class="form-field shipbg-sender-office-wrap" style="<?php echo esc_attr( $is_office_service ? '' : 'display:none;' ); ?>">
-					<label for="shipbg_econt_sender_office_code"><?php esc_html_e( 'Sender Office Code', 'shipbg-for-woocommerce' ); ?></label>
-					<select id="shipbg_econt_sender_office_code" name="shipbg_econt_sender_office_code" class="short" data-shipbg-scope="carrier:econt" data-shipbg-key="sender_office_code" <?php echo 'create' !== $state ? 'disabled' : ''; ?>></select>
+				<p class="form-field">
+					<label for="shipbg-postone-insurance"><?php esc_html_e( 'Insurance', 'shipbg-for-woocommerce' ); ?></label>
+					<select id="shipbg-postone-insurance" name="shipbg_postone_insurance" class="short shipbg-postone-insurance-select" data-shipbg-scope="carrier:postone" data-shipbg-key="insurance" data-shipbg-saved-value="<?php echo esc_attr( $pt['insurance'] ?? ( $pt['default_insurance'] ?? '' ) ); ?>" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
+						<option value=""><?php esc_html_e( '— No insurance —', 'shipbg-for-woocommerce' ); ?></option>
+					</select>
 				</p>
 				<p class="form-field">
-					<label for="shipbg_econt_cod_agreement_num"><?php esc_html_e( 'COD Agreement Number', 'shipbg-for-woocommerce' ); ?></label>
-					<select id="shipbg_econt_cod_agreement_num" name="shipbg_econt_cod_agreement_num" class="short" data-shipbg-scope="carrier:econt" data-shipbg-key="cod_agreement_num" data-selected-value="<?php echo esc_attr( $econt_defaults['cod_agreement_num'] ?? '' ); ?>" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
-						<option value=""><?php esc_html_e( 'None', 'shipbg-for-woocommerce' ); ?></option>
-					</select>
+					<label for="shipbg-hs-code"><?php esc_html_e( 'HS Tariff Code', 'shipbg-for-woocommerce' ); ?></label>
+					<select
+						id="shipbg-hs-code"
+						name="shipbg_hs_code"
+						class="wc-enhanced-select"
+						data-shipbg-scope="carrier:postone"
+						data-shipbg-key="hs_code"
+						data-shipbg-no-recalc="1"
+						style="min-width:300px;"
+						<?php echo 'create' !== $state ? 'disabled' : ''; ?>
+					></select>
 				</p>
 				<?php
-				woocommerce_wp_checkbox(
+				$postone_no_recalc = array( 'data-shipbg-no-recalc' => '1' );
+				woocommerce_wp_text_input(
 					array(
-						'id'                => 'shipbg_econt_include_shipping_in_cod',
-						'name'              => 'shipbg_econt_include_shipping_in_cod',
-						'label'             => esc_html__( 'Include shipping cost in COD amount', 'shipbg-for-woocommerce' ),
-						'value'             => ( ! isset( $econt_defaults['include_shipping_in_cod'] ) || ! empty( $econt_defaults['include_shipping_in_cod'] ) ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'include_shipping_in_cod', $is_create ),
-					)
-				);
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg_econt_delivery_to_floor',
-						'name'              => 'shipbg_econt_delivery_to_floor',
-						'label'             => esc_html__( 'Delivery to floor', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $econt_defaults['delivery_to_floor'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'delivery_to_floor', $is_create ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg_econt_holiday_delivery_day',
-						'name'              => 'shipbg_econt_holiday_delivery_day',
-						'label'             => esc_html__( 'Holiday Delivery', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $econt_defaults['holiday_delivery_day'] ?? 'workday' ),
-						'options'           => array(
-							'workday' => __( 'Workday', 'shipbg-for-woocommerce' ),
-							'halfday' => __( 'Half-workday', 'shipbg-for-woocommerce' ),
-							'holiday' => __( 'Holiday', 'shipbg-for-woocommerce' ),
-						),
+						'id'                => 'shipbg-origin-country',
+						'name'              => 'shipbg_origin_country',
+						'label'             => esc_html__( 'Country of Origin', 'shipbg-for-woocommerce' ),
+						'placeholder'       => 'BG',
+						'value'             => (string) ( $pt['origin_country'] ?? '' ),
 						'class'             => 'short',
-						'description'       => esc_html__( 'Which kind of day the recipient prefers for delivery.', 'shipbg-for-woocommerce' ),
-						'desc_tip'          => false,
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:econt', 'holiday_delivery_day', $is_create ),
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:postone',
+							'origin_country',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'maxlength'             => '2',
+							)
+						),
 					)
 				);
-				?>
-			</div>
-
-		<!-- Pigeon Options (shown when Pigeon carrier selected) -->
-		<?php $pigeon_defaults = isset( $defaults['pigeon_defaults'] ) && is_array( $defaults['pigeon_defaults'] ) ? $defaults['pigeon_defaults'] : array(); ?>
-		<div id="shipbg-pigeon-section" class="options_group" style="display:none;">
-			<?php
-			woocommerce_wp_select(
-				array(
-					'id'                => 'shipbg_pigeon_who_pays',
-					'name'              => 'shipbg_pigeon_who_pays',
-					'label'             => esc_html__( 'Who Pays', 'shipbg-for-woocommerce' ),
-					'value'             => (string) ( $pigeon_defaults['who_pays'] ?? 'sender' ),
-					'options'           => array(
-						'sender'   => __( 'Sender', 'shipbg-for-woocommerce' ),
-						'receiver' => __( 'Receiver', 'shipbg-for-woocommerce' ),
-					),
-					'class'             => 'short',
-					'description'       => esc_html__( 'Who pays the courier service fee.', 'shipbg-for-woocommerce' ),
-					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'who_pays', $is_create ),
-				)
-			);
-			woocommerce_wp_select(
-				array(
-					'id'                => 'shipbg_pigeon_pay_after',
-					'name'              => 'shipbg_pigeon_pay_after',
-					'label'             => esc_html__( 'Pay After', 'shipbg-for-woocommerce' ),
-					'value'             => (string) ( $pigeon_defaults['pay_after'] ?? '' ),
-					'options'           => array(
-						''       => __( 'None', 'shipbg-for-woocommerce' ),
-						'accept' => __( 'Inspect before paying', 'shipbg-for-woocommerce' ),
-						'test'   => __( 'Test before paying', 'shipbg-for-woocommerce' ),
-					),
-					'class'             => 'short',
-					'description'       => esc_html__( 'Let the recipient inspect or test the parcel before paying (open before payment).', 'shipbg-for-woocommerce' ),
-					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'pay_after', $is_create ),
-				)
-			);
-			woocommerce_wp_checkbox(
-				array(
-					'id'                => 'shipbg_pigeon_cod_card_fee',
-					'name'              => 'shipbg_pigeon_cod_card_fee',
-					'label'             => esc_html__( 'Allow COD card payment', 'shipbg-for-woocommerce' ),
-					'value'             => ! empty( $pigeon_defaults['cod_card_fee'] ) ? '1' : '',
-					'cbvalue'           => '1',
-					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'service_codes.cod_card_fee', $is_create ),
-				)
-			);
-			woocommerce_wp_checkbox(
-				array(
-					'id'                => 'shipbg_pigeon_return_receipt',
-					'name'              => 'shipbg_pigeon_return_receipt',
-					'label'             => esc_html__( 'Return receipt (electronic)', 'shipbg-for-woocommerce' ),
-					'value'             => ! empty( $pigeon_defaults['return_receipt'] ) ? '1' : '',
-					'cbvalue'           => '1',
-					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'service_codes.return_receipt', $is_create ),
-				)
-			);
-			woocommerce_wp_checkbox(
-				array(
-					'id'                => 'shipbg_pigeon_return_at_my_expense',
-					'name'              => 'shipbg_pigeon_return_at_my_expense',
-					'label'             => esc_html__( 'Return at my expense', 'shipbg-for-woocommerce' ),
-					'value'             => ! empty( $pigeon_defaults['return_at_my_expense'] ) ? '1' : '',
-					'cbvalue'           => '1',
-					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:pigeon', 'return_at_my_expense', $is_create ),
-				)
-			);
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-unit-value',
+						'name'              => 'shipbg_unit_value',
+						'type'              => 'number',
+						'label'             => esc_html__( 'Unit Value', 'shipbg-for-woocommerce' ),
+						'value'             => (string) ( $pt['unit_value'] ?? '' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:postone',
+							'unit_value',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'step'                  => '0.01',
+							)
+						),
+					)
+				);
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-customs-quantity',
+						'name'              => 'shipbg_customs_quantity',
+						'type'              => 'number',
+						'label'             => esc_html__( 'Quantity', 'shipbg-for-woocommerce' ),
+						'value'             => (string) ( $pt['quantity'] ?? '1' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:postone',
+							'quantity',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'min'                   => '1',
+							)
+						),
+					)
+				);
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-external-shipping-cost',
+						'name'              => 'shipbg_external_shipping_cost',
+						'type'              => 'number',
+						'label'             => esc_html__( 'External Shipping Cost', 'shipbg-for-woocommerce' ),
+						'value'             => (string) ( $pt['external_shipping_cost'] ?? '' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:postone',
+							'external_shipping_cost',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'step'                  => '0.01',
+								'min'                   => '0',
+							)
+						),
+					)
+				);
+			endif;
 			?>
 		</div>
+			<?php
+		endforeach;
+		?>
 
-		<!-- Sameday Options (shown when Sameday carrier selected) -->
+		<!--
+			Sameday Options — BESPOKE (deliberately hand-rendered).
+			All six inputs are nested per-shipment `order.*` fields that the
+			backend schema marks `internal` (the Sameday manifest exposes no
+			rendered metabox fields), so there is no manifest duplication to
+			replace. Do NOT delete or fold into the manifest loop — that would
+			drop six real merchant inputs.
+		-->
 		<?php $sameday_defaults = isset( $defaults['sameday_defaults'] ) && is_array( $defaults['sameday_defaults'] ) ? $defaults['sameday_defaults'] : array(); ?>
-		<div id="shipbg-sameday-section" class="options_group" style="display:none;">
+		<div id="shipbg-sameday-section" class="options_group shipbg-carrier-section" data-carrier="sameday" style="display:none;">
 			<?php
 			woocommerce_wp_text_input(
 				array(
@@ -941,233 +817,6 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 			);
 			?>
 		</div>
-
-		<!-- PostOne / Customs Options (shown when PostOne carrier selected) -->
-		<?php $pt = $defaults['postone_defaults'] ?? array(); ?>
-		<div id="shipbg-customs-section" class="options_group" style="display:none;">
-			<?php
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-postone-content',
-						'name'              => 'shipbg_postone_content',
-						'label'             => esc_html__( 'Shipment Content Description', 'shipbg-for-woocommerce' ),
-						'placeholder'       => 'e.g. Cosmetic Products',
-						'value'             => (string) ( $pt['default_content'] ?? '' ),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'content', $is_create, array( 'data-shipbg-no-recalc' => '1' ) ),
-					)
-				);
-				?>
-				<p class="form-field">
-					<label for="shipbg-postone-insurance"><?php esc_html_e( 'Insurance', 'shipbg-for-woocommerce' ); ?></label>
-					<select id="shipbg-postone-insurance" name="shipbg_postone_insurance" class="short shipbg-postone-insurance-select" data-shipbg-scope="carrier:postone" data-shipbg-key="insurance" data-shipbg-saved-value="<?php echo esc_attr( $pt['insurance'] ?? ( $pt['default_insurance'] ?? '' ) ); ?>" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
-						<option value=""><?php esc_html_e( '— No insurance —', 'shipbg-for-woocommerce' ); ?></option>
-					</select>
-				</p>
-				<p class="form-field">
-					<label for="shipbg-hs-code"><?php esc_html_e( 'HS Tariff Code', 'shipbg-for-woocommerce' ); ?></label>
-					<select
-						id="shipbg-hs-code"
-						name="shipbg_hs_code"
-						class="wc-enhanced-select"
-						data-shipbg-scope="carrier:postone"
-						data-shipbg-key="hs_code"
-						data-shipbg-no-recalc="1"
-						style="min-width:300px;"
-						<?php echo 'create' !== $state ? 'disabled' : ''; ?>
-					></select>
-				</p>
-			<?php
-				$postone_no_recalc = array( 'data-shipbg-no-recalc' => '1' );
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-receiver-vat',
-						'name'              => 'shipbg_receiver_vat_number',
-						'label'             => esc_html__( 'Receiver VAT Number', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['receiver_vat_number'] ?? '' ),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'receiver_vat_number', $is_create, $postone_no_recalc ),
-					)
-				);
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-origin-country',
-						'name'              => 'shipbg_origin_country',
-						'label'             => esc_html__( 'Country of Origin', 'shipbg-for-woocommerce' ),
-						'placeholder'       => 'BG',
-						'value'             => (string) ( $pt['origin_country'] ?? '' ),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
-							'carrier:postone',
-							'origin_country',
-							$is_create,
-							array(
-								'data-shipbg-no-recalc' => '1',
-								'maxlength'             => '2',
-							)
-						),
-					)
-				);
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-unit-value',
-						'name'              => 'shipbg_unit_value',
-						'type'              => 'number',
-						'label'             => esc_html__( 'Unit Value', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['unit_value'] ?? '' ),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
-							'carrier:postone',
-							'unit_value',
-							$is_create,
-							array(
-								'data-shipbg-no-recalc' => '1',
-								'step'                  => '0.01',
-							)
-						),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-currency',
-						'name'              => 'shipbg_currency',
-						'label'             => esc_html__( 'Unit Value Currency', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['currency'] ?? '' ),
-						'options'           => array(
-							''    => __( '— Default (EUR) —', 'shipbg-for-woocommerce' ),
-							'EUR' => 'EUR',
-							'BGN' => 'BGN',
-							'USD' => 'USD',
-							'GBP' => 'GBP',
-							'CHF' => 'CHF',
-							'JPY' => 'JPY',
-							'RUB' => 'RUB',
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'currency', $is_create, $postone_no_recalc ),
-					)
-				);
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-customs-quantity',
-						'name'              => 'shipbg_customs_quantity',
-						'type'              => 'number',
-						'label'             => esc_html__( 'Quantity', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['quantity'] ?? '1' ),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
-							'carrier:postone',
-							'quantity',
-							$is_create,
-							array(
-								'data-shipbg-no-recalc' => '1',
-								'min'                   => '1',
-							)
-						),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-goods-type',
-						'name'              => 'shipbg_goods_type',
-						'label'             => esc_html__( 'Goods Type', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['goods_type'] ?? '' ),
-						'options'           => array(
-							''          => __( '— Default —', 'shipbg-for-woocommerce' ),
-							'GOODS'     => __( 'Goods', 'shipbg-for-woocommerce' ),
-							'SAMPLE'    => __( 'Sample', 'shipbg-for-woocommerce' ),
-							'DOCUMENTS' => __( 'Documents', 'shipbg-for-woocommerce' ),
-							'GIFT'      => __( 'Gift', 'shipbg-for-woocommerce' ),
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'goods_type', $is_create, $postone_no_recalc ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-incoterm',
-						'name'              => 'shipbg_incoterm',
-						'label'             => esc_html__( 'Terms of Delivery', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['terms_of_delivery'] ?? '' ),
-						'options'           => array(
-							''    => __( '— Default —', 'shipbg-for-woocommerce' ),
-							'DAP' => __( 'DAP (Delivered at Place)', 'shipbg-for-woocommerce' ),
-							'DDP' => __( 'DDP (Delivered Duty Paid)', 'shipbg-for-woocommerce' ),
-							'EXW' => __( 'EXW (Ex Works)', 'shipbg-for-woocommerce' ),
-							'FCA' => __( 'FCA (Free Carrier)', 'shipbg-for-woocommerce' ),
-							'FAS' => __( 'FAS (Free Alongside Ship)', 'shipbg-for-woocommerce' ),
-							'FOB' => __( 'FOB (Free on Board)', 'shipbg-for-woocommerce' ),
-							'CFR' => __( 'CFR (Cost and Freight)', 'shipbg-for-woocommerce' ),
-							'CIF' => __( 'CIF (Cost, Insurance & Freight)', 'shipbg-for-woocommerce' ),
-							'CPT' => __( 'CPT (Carriage Paid To)', 'shipbg-for-woocommerce' ),
-							'CIP' => __( 'CIP (Carriage & Insurance Paid)', 'shipbg-for-woocommerce' ),
-							'DAT' => __( 'DAT (Delivered at Terminal)', 'shipbg-for-woocommerce' ),
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'terms_of_delivery', $is_create, $postone_no_recalc ),
-					)
-				);
-				woocommerce_wp_select(
-					array(
-						'id'                => 'shipbg-regulated-goods',
-						'name'              => 'shipbg_regulated_goods',
-						'label'             => esc_html__( 'Regulated Goods', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['regulated_goods'] ?? '' ),
-						'options'           => array(
-							''   => __( '— None —', 'shipbg-for-woocommerce' ),
-							'LQ' => __( 'LQ — Liquids & Gels (non-flammable)', 'shipbg-for-woocommerce' ),
-							'FL' => __( 'FL — Flammable liquids', 'shipbg-for-woocommerce' ),
-							'BN' => __( 'BN — Batteries (non-lithium)', 'shipbg-for-woocommerce' ),
-							'BL' => __( 'BL — Batteries (lithium)', 'shipbg-for-woocommerce' ),
-							'AE' => __( 'AE — Aerosols', 'shipbg-for-woocommerce' ),
-						),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'regulated_goods', $is_create, $postone_no_recalc ),
-					)
-				);
-				woocommerce_wp_checkbox(
-					array(
-						'id'                => 'shipbg-notify-receiver',
-						'name'              => 'shipbg_notify_receiver',
-						'label'             => esc_html__( 'Notify Receiver', 'shipbg-for-woocommerce' ),
-						'value'             => ! empty( $pt['notify_receiver'] ) ? '1' : '',
-						'cbvalue'           => '1',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'notify_receiver', $is_create, $postone_no_recalc ),
-					)
-				);
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-local-vat-number',
-						'name'              => 'shipbg_local_vat_number',
-						'label'             => esc_html__( 'Local VAT Number', 'shipbg-for-woocommerce' ),
-						'placeholder'       => 'GB123456789',
-						'value'             => (string) ( $pt['local_vat_number'] ?? '' ),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'local_vat_number', $is_create, $postone_no_recalc ),
-					)
-				);
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-external-shipping-cost',
-						'name'              => 'shipbg_external_shipping_cost',
-						'type'              => 'number',
-						'label'             => esc_html__( 'External Shipping Cost', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['external_shipping_cost'] ?? '' ),
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
-							'carrier:postone',
-							'external_shipping_cost',
-							$is_create,
-							array(
-								'data-shipbg-no-recalc' => '1',
-								'step'                  => '0.01',
-								'min'                   => '0',
-							)
-						),
-					)
-				);
-				?>
-			</div>
 
 		</div>
 
@@ -1259,6 +908,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							'out_for_delivery' => 'car',
 							'in_transit'       => 'arrow-right-alt2',
 							'picked_up'        => 'archive',
+							'registered'       => 'marker',
 							'accepted'         => 'marker',
 							'failed_delivery'  => 'warning',
 							'returned'         => 'undo',

@@ -15,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\Blocks\BlockCheckoutContext;
+use ShipBG\WooCommerce\Blocks\ShipBGBlocksExtend;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\AuthService;
@@ -70,13 +72,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @var CarrierService
 	 */
 	private CarrierService $carrier_service;
-
-	/**
-	 * Calculation request token used to detect stale async responses.
-	 *
-	 * @var string
-	 */
-	private string $calc_request_token = '';
 
 	/**
 	 * Initialize the shipping method instance.
@@ -169,10 +164,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @return void
 	 */
 	private function do_calculate_shipping( array $package ): void {
-		$this->calc_request_token = (string) \microtime( true ) . '_' . self::wp_rand();
-		$transient_key            = $this->get_calc_sequence_key();
-		\set_transient( $transient_key, $this->calc_request_token, 120 );
-
 		$destination = isset( $package['destination'] ) && is_array( $package['destination'] ) ? $package['destination'] : array();
 
 		$sender    = $this->build_sender_payload();
@@ -398,30 +389,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	}
 
 	/**
-	 * Get the transient key for per-customer shipping calculation sequence.
-	 *
-	 * @return string
-	 */
-	private function get_calc_sequence_key(): string {
-		$customer_id = 'guest';
-		$wc          = self::wc();
-		if ( null !== $wc && isset( $wc->session ) ) {
-			$customer_id = (string) $wc->session->get_customer_id();
-		}
-
-		return 'shipbg_calc_seq_' . $customer_id;
-	}
-
-	/**
-	 * Check whether the current calculation request is the latest one.
-	 *
-	 * @return bool
-	 */
-	private function is_latest_calc_request(): bool {
-		return \get_transient( $this->get_calc_sequence_key() ) === $this->calc_request_token;
-	}
-
-	/**
 	 * Process delivery options response into WooCommerce shipping rates.
 	 *
 	 * @param  array<string, mixed> $delivery_options  Delivery options API response.
@@ -430,6 +397,17 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @return void
 	 */
 	private function process_delivery_options( array $delivery_options, array $package, array $destination ): void {
+
+		// Block (Gutenberg) checkout uses Option A: native per-carrier rate radios,
+		// filtered to the single delivery type the customer toggled (address vs
+		// pickup_point). This is a separate emission path so the binary/optimized
+		// emitters below — shared with classic checkout, which never sets
+		// `shipbg_delivery_type` — keep emitting both delivery types and never
+		// lose their pickup rates.
+		if ( $this->is_block_checkout_request() ) {
+			$this->emit_block_rates( $delivery_options, $package, $destination );
+			return;
+		}
 
 		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
 			$this->emit_granular_rates( $delivery_options, $package, $destination );
@@ -651,6 +629,137 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	}
 
 	/**
+	 * True when rate calc is being performed for the block (Gutenberg) checkout.
+	 *
+	 * Three signals, any of which means "the block checkout is the surface":
+	 *
+	 *  1. A WooCommerce Store API request — every block extensionCartUpdate /
+	 *     cart fetch (the re-quote path).
+	 *  2. The store's configured Checkout page is the checkout block — the
+	 *     canonical production case; needed because the initial page render
+	 *     preloads the cart in a NON-Store-API context (`is_store_api_request()`
+	 *     is false during `rest_preload_api_request`), so without this the first
+	 *     paint would fall back to the binary emitter.
+	 *  3. The page currently being rendered contains the checkout block — covers
+	 *     a checkout block placed on a non-default page.
+	 *
+	 * Classic-checkout stores match none of these (their checkout POST is not a
+	 * Store API request and their pages carry no checkout block), so the shared
+	 * binary/optimized emitters are never affected.
+	 */
+	private function is_block_checkout_request(): bool {
+		return BlockCheckoutContext::is_block_request();
+	}
+
+	/**
+	 * Block-checkout rate emission: per-carrier rates for the single delivery
+	 * type the customer toggled (Option A).
+	 *
+	 * The Store API extension ({@see ShipBGBlocksExtend}) stores the chosen
+	 * delivery type in the `shipbg_delivery_type` session key (`address` |
+	 * `pickup_point`, default `address`). This emitter renders the native WC
+	 * rate radios for ONLY that delivery type — one rate per carrier — so the
+	 * toggle swaps the whole radio set. The specific pickup office is carried in
+	 * the session by the extension and written to order meta at placement
+	 * (`update_order_from_request`); the rate itself only needs to carry the
+	 * carrier / service_code / service_type / account so `store_rate_meta_on_order`
+	 * can copy them onto the order.
+	 *
+	 * Rate ids follow the granular convention `shipbg_<carrier>_<delivery_type>`.
+	 *
+	 * @param  array<string, mixed> $delivery_options  Delivery options API response.
+	 * @param  array<string, mixed> $package           Shipping package.
+	 * @param  array<string, mixed> $destination       Destination data.
+	 * @return void
+	 */
+	private function emit_block_rates( array $delivery_options, array $package, array $destination ): void {
+
+		$currency            = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
+		$home_options        = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
+		$pickup_options      = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
+		$destination_country = isset( $destination['country'] ) ? \strtoupper( (string) $destination['country'] ) : '';
+		$meta_map            = array();
+
+		$delivery_type = 'address';
+		$wc            = self::wc();
+		if ( null !== $wc && isset( $wc->session ) ) {
+			$stored        = (string) $wc->session->get( ShipBGBlocksExtend::DELIVERY_TYPE_KEY, 'address' );
+			$delivery_type = \in_array( $stored, array( 'address', 'pickup_point' ), true ) ? $stored : 'address';
+		}
+
+		if ( 'pickup_point' === $delivery_type && $this->is_pickup_point_allowed_for_country( $destination_country ) ) {
+			// One pickup rate per carrier. The backend pre-sorts pickup options by
+			// distance, so the first option per carrier is the nearest. When the
+			// customer has explicitly picked an office (via the finder / map), that
+			// office wins its carrier's slot so the label (office name) and the
+			// priced rate are the SAME office — mirrors classic build_recommendations.
+			$picked_carrier = '';
+			$picked_point   = $this->resolve_carrier_point_id();
+			$selected       = ( null !== $wc && isset( $wc->session ) )
+				? $wc->session->get( ShipBGBlocksExtend::PICKUP_POINT_KEY, null )
+				: null;
+			if ( is_array( $selected ) && isset( $selected['carrier'] ) ) {
+				$picked_carrier = (string) $selected['carrier'];
+			}
+
+			$by_carrier = array();
+			foreach ( $pickup_options as $option ) {
+				if ( ! is_array( $option ) ) {
+					continue;
+				}
+				$carrier = (string) ( $option['carrier'] ?? '' );
+				if ( '' === $carrier ) {
+					continue;
+				}
+				$is_picked_office = (
+					$carrier === $picked_carrier
+					&& '' !== $picked_point
+					&& (string) ( $option['pickup_point_id'] ?? '' ) === $picked_point
+				);
+				if ( $is_picked_office ) {
+					$by_carrier[ $carrier ] = $option; // Picked office overrides closest.
+				} elseif ( ! isset( $by_carrier[ $carrier ] ) ) {
+					$by_carrier[ $carrier ] = $option; // Else first seen = nearest.
+				}
+			}
+
+			foreach ( $by_carrier as $option ) {
+				$rate = $this->build_granular_rate( $option, $currency, $package, 'block' );
+				if ( null !== $rate ) {
+					$this->add_rate( $rate );
+					$meta_map[ $rate['id'] ] = $rate['meta_data'];
+				}
+			}
+		} else {
+			// Address delivery: one home rate per carrier.
+			$seen_carriers = array();
+			foreach ( $home_options as $option ) {
+				if ( ! is_array( $option ) ) {
+					continue;
+				}
+				$carrier = (string) ( $option['carrier'] ?? '' );
+				if ( '' === $carrier || isset( $seen_carriers[ $carrier ] ) ) {
+					continue;
+				}
+				$seen_carriers[ $carrier ] = true;
+
+				$rate = $this->build_granular_rate( $option, $currency, $package, 'block' );
+				if ( null !== $rate ) {
+					$this->add_rate( $rate );
+					$meta_map[ $rate['id'] ] = $rate['meta_data'];
+				}
+			}
+		}
+
+		$this->store_rate_metadata_in_session( $package, $meta_map );
+
+		if ( null !== $wc && isset( $wc->session ) ) {
+			$delivery_options['_schema_version'] = SHIPBG_VERSION;
+			$wc->session->set( 'shipbg_delivery_options', $delivery_options );
+		}
+	}
+
+	/**
 	 * Build a granular WC rate from a single backend option.
 	 *
 	 * The service_type composite is derived from the carrier's `send_from`
@@ -660,9 +769,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @param  array<string, mixed> $option        Backend option.
 	 * @param  string               $currency      Currency code.
 	 * @param  array<string, mixed> $package       Shipping package.
+	 * @param  string               $mode          Emission mode tag stored on the rate (`optimized` | `block`).
 	 * @return array<string, mixed>|null
 	 */
-	private function build_granular_rate( array $option, string $currency, array $package ): ?array {
+	private function build_granular_rate( array $option, string $currency, array $package, string $mode = 'optimized' ): ?array {
 
 		$carrier       = isset( $option['carrier'] ) ? self::wp_sanitize_title( (string) $option['carrier'] ) : '';
 		$delivery_type = isset( $option['delivery_type'] ) ? self::wp_sanitize_title( (string) $option['delivery_type'] ) : '';
@@ -684,7 +794,15 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$pickup_point_id    = isset( $option['pickup_point_id'] ) ? (string) $option['pickup_point_id'] : '';
 		$location_name      = isset( $option['location_name'] ) ? (string) $option['location_name'] : '';
 
-		$label = $this->build_granular_label( $carrier, $delivery_type );
+		// Block pickup rates are labeled with the real office name (location_name)
+		// so the native WC radio reads "easybox OMB Варна Св. Ирина" instead of
+		// "Sameday — Locker". Zero-fallback: fall back to the carrier — type label
+		// only when the backend returns no office name (a real absence), never a
+		// fabricated office. Address rates and the classic/optimized modes keep the
+		// carrier — type label.
+		$label = ( 'block' === $mode && ServiceType::is_pickup( $delivery_type ) && '' !== $location_name )
+			? $location_name
+			: $this->build_granular_label( $carrier, $delivery_type );
 		$cost  = (string) ( $rate_amount_cents / 100 );
 
 		$meta = array(
@@ -703,7 +821,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			'_shipbg_rate_amount'        => (string) $rate_amount_cents,
 			'_shipbg_rate_currency'      => $rate_currency,
 			'_shipbg_rate_snapshot'      => $this->build_rate_snapshot( $option, (string) $rate_amount_cents, $rate_currency ),
-			'_shipbg_mode'               => 'optimized',
+			'_shipbg_mode'               => $mode,
 		);
 
 		return array(
@@ -1019,42 +1137,26 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		return $options;
-	}
-
-	/**
-	 * Normalize one WooCommerce rate.
-	 *
-	 * @param  array<string, mixed> $rate  Source rate.
-	 * @return array<string, mixed>|null
-	 *
-	 * @phpstan-ignore method.unused
-	 */
-	private function prepare_wc_rate( array $rate ): ?array {
-		$carrier      = self::wp_sanitize_title( (string) ( $rate['carrier'] ?? '' ) );
-		$service_type = self::wp_sanitize_title( (string) ( $rate['service_type'] ?? '' ) );
-
-		if ( '' === $carrier || '' === $service_type ) {
-			return null;
+		// Speedy declared-value (insurance) toggle: when the merchant enables
+		// it, checkout quotes must carry the same goods value the order
+		// metabox auto-seeds (order subtotal), so the customer-facing price
+		// already includes the insurance premium the label will be priced
+		// with. With the toggle off no declared value is sent and the backend
+		// gates the insurance service off on both paths.
+		if ( null !== $wc && isset( $wc->cart ) ) {
+			$carrier_defaults = $this->build_checkout_carrier_options();
+			if ( ! empty( $carrier_defaults['speedy']['declared_value_enabled'] ) || ! empty( $carrier_defaults['sameday']['declared_value_enabled'] ) ) {
+				$declared_value = (float) $wc->cart->get_subtotal();
+				if ( $declared_value > 0 ) {
+					// Backend reads options.declared_value as integer cents (rate
+					// + create both divide by 100). Send cents so a whole-BGN cart
+					// (e.g. 150.00) isn't mis-read as 150 cents by the normalizer.
+					$options['declared_value'] = (int) round( $declared_value * 100 );
+				}
+			}
 		}
 
-		$label = isset( $rate['name'] ) && '' !== (string) $rate['name']
-			? (string) $rate['name']
-			: ucfirst( $carrier ) . ' - ' . str_replace( '_', ' ', $service_type );
-
-		$label = (string) self::wp_apply_filters( 'shipbg_shipping_rate_label', $label, $rate );
-
-		return array(
-			'id'        => 'shipbg_' . $carrier . '_' . $service_type,
-			'label'     => $label,
-			'cost'      => max( 0.0, (float) ( $rate['rate_amount'] ?? 0.0 ) ),
-			'meta_data' => array(
-				'carrier'            => $carrier,
-				'service_type'       => $service_type,
-				'carrier_account_id' => isset( $rate['carrier_account_id'] ) ? (string) $rate['carrier_account_id'] : '',
-				'estimated_days'     => isset( $rate['estimated_days'] ) ? (int) $rate['estimated_days'] : 0,
-			),
-		);
+		return $options;
 	}
 
 	/**
@@ -1079,95 +1181,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		return \in_array( \strtoupper( $country_code ), $allowed, true );
-	}
-
-	/**
-	 * Create pickup-point meta rate.
-	 *
-	 * @param  array<int, array<string, mixed>> $rates  Rate list.
-	 * @return array<string, mixed>|null
-	 */
-	private function build_pickup_point_meta_rate( array $rates ): ?array {
-		if ( empty( $rates ) ) {
-			return null;
-		}
-
-		$to_office_types = array( 'office_to_office', 'door_to_office' );
-		$office_rates    = array_values(
-			array_filter(
-				$rates,
-				static function ( $rate ) use ( $to_office_types ) {
-					return is_array( $rate )
-						&& isset( $rate['service_type'] )
-						&& in_array( $rate['service_type'], $to_office_types, true );
-				}
-			)
-		);
-
-		$best = $this->rate_service->get_cheapest_rate( $office_rates );
-		if ( null === $best ) {
-			$best = $rates[0];
-		}
-
-		$label = self::wp_get_option( 'shipbg_pickup_point_label', '' );
-		$label = '' !== $label ? $label : \__( 'To pickup point', 'shipbg-for-woocommerce' );
-
-		return array(
-			'id'        => 'shipbg_pickup_point',
-			'label'     => $label,
-			'cost'      => max( 0.0, (float) ( $best['rate_amount'] ?? 0.0 ) ),
-			'meta_data' => array(
-				'carrier'            => isset( $best['carrier'] ) ? self::wp_sanitize_title( (string) $best['carrier'] ) : '',
-				'service_type'       => isset( $best['service_type'] ) ? self::wp_sanitize_title( (string) $best['service_type'] ) : '',
-				'service_code'       => isset( $best['service_code'] ) ? (string) $best['service_code'] : '',
-				'carrier_account_id' => isset( $best['carrier_account_id'] ) ? (string) $best['carrier_account_id'] : '',
-				'estimated_days'     => isset( $best['estimated_days'] ) ? (int) $best['estimated_days'] : 0,
-			),
-		);
-	}
-
-	/**
-	 * Create cheapest door-to-door delivery rate.
-	 *
-	 * Filters out office_to_office rates, then picks the cheapest remaining
-	 * rate to present as a single "To address" shipping option.
-	 *
-	 * @param  array<int, array<string, mixed>> $rates  Rate list.
-	 * @return array<string, mixed>|null
-	 */
-	private function build_address_delivery_rate( array $rates ): ?array {
-		$to_office_types = array( 'office_to_office', 'door_to_office' );
-		$door_rates      = array_values(
-			array_filter(
-				$rates,
-				static function ( $rate ) use ( $to_office_types ) {
-					return is_array( $rate )
-						&& ( ! isset( $rate['service_type'] ) || ! in_array( $rate['service_type'], $to_office_types, true ) );
-				}
-			)
-		);
-
-		$best = $this->rate_service->get_cheapest_rate( $door_rates );
-
-		if ( null === $best ) {
-			return null;
-		}
-
-		$label = self::wp_get_option( 'shipbg_address_delivery_label', '' );
-		$label = '' !== $label ? $label : \__( 'To address', 'shipbg-for-woocommerce' );
-
-		return array(
-			'id'        => 'shipbg_to_address',
-			'label'     => $label,
-			'cost'      => max( 0.0, (float) ( $best['rate_amount'] ?? 0.0 ) ),
-			'meta_data' => array(
-				'carrier'            => isset( $best['carrier'] ) ? self::wp_sanitize_title( (string) $best['carrier'] ) : '',
-				'service_type'       => isset( $best['service_type'] ) ? self::wp_sanitize_title( (string) $best['service_type'] ) : '',
-				'service_code'       => isset( $best['service_code'] ) ? (string) $best['service_code'] : '',
-				'carrier_account_id' => isset( $best['carrier_account_id'] ) ? (string) $best['carrier_account_id'] : '',
-				'estimated_days'     => isset( $best['estimated_days'] ) ? (int) $best['estimated_days'] : 0,
-			),
-		);
 	}
 
 	/**
@@ -1314,7 +1327,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	/**
 	 * Resolve the carrier slug encoded in the customer's selected option id.
 	 *
-	 * The composite id has the format `<carrier>:<service>:<type>:<pointId>`.
 	 * Used to thread the user's pickup-point choice into the correct
 	 * `carrier_options[carrier].pickup_point_id` slot on the next
 	 * `/checkout/options` call.
@@ -1332,13 +1344,51 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		$selected = (string) $wc->session->get( 'shipbg_selected_option_id', '' );
-		if ( '' === $selected || false === strpos( $selected, ':' ) ) {
+
+		return self::carrier_slug_from_option_id( $selected );
+	}
+
+	/**
+	 * Extract the canonical carrier slug from a selected-option id.
+	 *
+	 * Two formats reach this method depending on checkout mode:
+	 *
+	 * - Optimized / custom-theme checkout emits the WC rate id, optionally
+	 *   suffixed with the chosen pickup point: `shipbg_<carrier>_<type>` or
+	 *   `shipbg_<carrier>_<type>:<pointId>` (e.g. `shipbg_econt_office:39816`).
+	 *   The carrier is the second underscore-delimited segment, matching the
+	 *   rate-id parsing in RateRowRenderer and OptimizedSubFormRenderer.
+	 * - Standard checkout emits the backend delivery-option id
+	 *   `<carrier>:<service>:<type>:<pointId>` (e.g. `econt:1:office:39816`).
+	 *   The carrier is the first colon-delimited segment.
+	 *
+	 * Returning the rate id verbatim (the old `strtok($id, ':')` behaviour)
+	 * threaded the chosen pickup_point_id under a bogus
+	 * `carrier_options['shipbg_econt_office']` key that the backend ignores, so
+	 * the per-office re-quote never happened and checkout kept charging the
+	 * nearest-office representative price instead of the office the customer
+	 * actually picked.
+	 *
+	 * @param  string $selected_option_id  Composite selection id from the session.
+	 * @return string Canonical carrier slug, or empty string when unresolved.
+	 */
+	private static function carrier_slug_from_option_id( string $selected_option_id ): string {
+		if ( '' === $selected_option_id ) {
 			return '';
 		}
 
-		$carrier = strtok( $selected, ':' );
+		$head = (string) strtok( $selected_option_id, ':' );
+		if ( '' === $head ) {
+			return '';
+		}
 
-		return false === $carrier ? '' : (string) $carrier;
+		if ( 0 === strpos( $head, 'shipbg_' ) ) {
+			$parts = explode( '_', $head );
+
+			return isset( $parts[1] ) ? (string) $parts[1] : '';
+		}
+
+		return $head;
 	}
 
 	/**
@@ -1438,6 +1488,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				if ( ! empty( $defaults['saturday_delivery'] ) ) {
 					$speedy['saturday_delivery'] = true;
 				}
+				if ( ! empty( $defaults['declared_value_enabled'] ) ) {
+					$speedy['declared_value_enabled'] = true;
+				}
 
 				if ( ! empty( $speedy ) ) {
 					$cached['speedy'] = $speedy;
@@ -1480,6 +1533,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 				if ( ! empty( $boxnow ) ) {
 					$cached['boxnow'] = $boxnow;
+				}
+			} elseif ( 'sameday' === $carrier ) {
+				$defaults = isset( $settings['sameday_defaults'] ) && is_array( $settings['sameday_defaults'] )
+					? $settings['sameday_defaults']
+					: array();
+
+				// Insurance toggle: mirrors the Speedy declared-value gate so
+				// checkout quotes and metabox recalculations price identically.
+				if ( ! empty( $defaults['declared_value_enabled'] ) ) {
+					$cached['sameday'] = array( 'declared_value_enabled' => true );
 				}
 			} elseif ( 'postone' === $carrier ) {
 				$defaults = isset( $settings['postone_defaults'] ) && is_array( $settings['postone_defaults'] )

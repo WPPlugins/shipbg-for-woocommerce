@@ -856,8 +856,12 @@ class ShipmentService {
 			if ( isset( $overrides['econt_pay_after'] ) ) {
 				$econt_override['pay_after'] = $overrides['econt_pay_after'];
 			}
-			if ( isset( $overrides['econt_sender_office_code'] ) ) {
-				$econt_override['office_code'] = $overrides['econt_sender_office_code'];
+			if ( isset( $overrides['econt_sender_office_code'] ) && '' !== (string) $overrides['econt_sender_office_code'] ) {
+				// An explicit sender office means office-to-office. Send it under
+				// the backend's sender field (NOT office_code, which is the
+				// RECEIVER office) and flag send_from so the backend keeps it.
+				$econt_override['sender_office_code'] = (string) $overrides['econt_sender_office_code'];
+				$econt_override['send_from']          = 'office';
 			}
 			if ( isset( $overrides['econt_cod_agreement_num'] ) ) {
 				$econt_override['cod_agreement_num'] = $overrides['econt_cod_agreement_num'];
@@ -875,7 +879,11 @@ class ShipmentService {
 
 			if ( $force_econt_address ) {
 				$options['econt'] = isset( $options['econt'] ) && is_array( $options['econt'] ) ? $options['econt'] : array();
-				unset( $options['econt']['office_code'] );
+				// Explicit door pickup. Drop any sender office and signal the
+				// backend NOT to re-apply the account's office default, so we
+				// honour the merchant's choice instead of silently overriding it.
+				unset( $options['econt']['office_code'], $options['econt']['sender_office_code'] );
+				$options['econt']['send_from'] = 'address';
 			}
 		}
 
@@ -943,6 +951,19 @@ class ShipmentService {
 					$options['speedy']['recipient_email'] = $billing_email;
 				}
 			}
+
+			// The declared-value (insurance) toggle is a settings-page-only
+			// field — it has no metabox control and therefore never round-trips
+			// through the metabox form like other Speedy defaults. Inject it
+			// from the merchant's saved carrier defaults so shipment creation
+			// gates the Speedy declaredValue service exactly like checkout
+			// quotes do.
+			if ( ! isset( $options['speedy']['declared_value_enabled'] ) ) {
+				$declared_value_enabled = $this->get_declared_value_enabled_default( 'speedy' );
+				if ( null !== $declared_value_enabled ) {
+					$options['speedy']['declared_value_enabled'] = $declared_value_enabled;
+				}
+			}
 		}
 
 		if ( 'econt' === $carrier ) {
@@ -950,6 +971,19 @@ class ShipmentService {
 
 			if ( ! isset( $options['econt']['order_number'] ) || '' === (string) $options['econt']['order_number'] ) {
 				$options['econt']['order_number'] = (string) $order->get_order_number();
+			}
+		}
+
+		if ( 'sameday' === $carrier ) {
+			$options['sameday'] = isset( $options['sameday'] ) && is_array( $options['sameday'] ) ? $options['sameday'] : array();
+
+			// Insurance toggle (settings-page-only, mirrors Speedy): inject from
+			// merchant defaults so creation gates insuredValue like checkout.
+			if ( ! isset( $options['sameday']['declared_value_enabled'] ) ) {
+				$declared_value_enabled = $this->get_declared_value_enabled_default( 'sameday' );
+				if ( null !== $declared_value_enabled ) {
+					$options['sameday']['declared_value_enabled'] = $declared_value_enabled;
+				}
 			}
 		}
 
@@ -969,5 +1003,36 @@ class ShipmentService {
 		}
 
 		return $options;
+	}
+
+	/**
+	 * Read the merchant's Speedy declared-value (insurance) toggle from the
+	 * saved carrier defaults (`courier_account.settings.speedy_defaults`).
+	 *
+	 * Returns null when no Speedy defaults are available (no Speedy account,
+	 * or the defaults endpoint failed) so the caller leaves the option unset
+	 * and the backend keeps its default (insurance off).
+	 *
+	 * @since 1.7.0
+	 *
+	 * @param string $carrier Carrier slug (speedy, sameday).
+	 * @return bool|null True/false when the merchant has defaults, null when unknown.
+	 */
+	private function get_declared_value_enabled_default( string $carrier ) {
+		try {
+			$carrier_service = $this->carrier_service ? $this->carrier_service : new CarrierService( $this->client );
+			$defaults        = array_merge( $carrier_service->get_defaults( 'live' ), $carrier_service->get_defaults( 'test' ) );
+		} catch ( \Throwable $e ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- surfacing a defaults-fetch failure for admins; no WC context here.
+			error_log( sprintf( 'ShipBG: Failed to load %s carrier defaults: %s', $carrier, $e->getMessage() ) );
+
+			return null;
+		}
+
+		if ( ! isset( $defaults[ $carrier ] ) || ! is_array( $defaults[ $carrier ] ) ) {
+			return null;
+		}
+
+		return ! empty( $defaults[ $carrier ]['declared_value_enabled'] );
 	}
 }

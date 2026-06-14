@@ -43,9 +43,16 @@
 			this.selectedPickupPoint = null;
 			this.bindEvents();
 			this.defaultToShippingTab();
-			this.toggleCustomsSection( $( '#shipbg-carrier' ).val() );
-			this.toggleEcontSection( $( '#shipbg-carrier' ).val() );
+			this.toggleCarrierSection( $( '#shipbg-carrier' ).val() );
 			this.onServiceTypeChange();
+
+			const $visibilityRoot = document.getElementById( 'shipbg-shipping' );
+			if ( $visibilityRoot ) {
+				this.applyVisibility( $visibilityRoot );
+				$visibilityRoot.addEventListener( 'change', function () {
+					ShipBGMetaBox.applyVisibility( $visibilityRoot );
+				} );
+			}
 
 			const $pickupSelect = $( '#shipbg-pickup-point-select' );
 			if ( $pickupSelect.length && $( '#shipbg-pickup-selector-wrap' ).is( ':visible' ) ) {
@@ -282,7 +289,7 @@
 				setTimeout( function () {
 					const carrier = $( '#shipbg-carrier' ).val();
 					if ( 'speedy' === carrier ) {
-						const $speedyOffice = $( '#shipbg-speedy-sender-office-override' );
+						const $speedyOffice = $( '#shipbg_speedy_sender_office_id' );
 						if ( $speedyOffice.data( 'select2' ) ) {
 							$speedyOffice.select2( 'destroy' );
 						}
@@ -403,46 +410,61 @@
 		 * @return {void}
 		 */
 		onCarrierChange( e ) {
-			const carrier = $( e.currentTarget ).val();
-			this.toggleCustomsSection( carrier );
-			this.toggleEcontSection( carrier );
+			this.toggleCarrierSection( $( e.currentTarget ).val() );
 		},
 
 		/**
-		 * Toggle Customs & Shipping Details section.
+		 * Show the section for the selected carrier; hide all others.
+		 *
+		 * Carrier-specific init callbacks are registered in ShipBGCarrierHooks.
 		 *
 		 * @param {string} carrier Selected carrier slug.
 		 * @return {void}
 		 */
-		toggleCustomsSection( carrier ) {
-			if ( 'postone' === carrier ) {
-				$( '#shipbg-customs-section' ).show();
-				$( '#shipbg-recipient-postone-section' ).show();
-				this.initHsCodeSelect2();
-			} else {
-				$( '#shipbg-customs-section' ).hide();
-				$( '#shipbg-recipient-postone-section' ).hide();
-			}
-			if ( 'speedy' === carrier ) {
-				$( '#shipbg-speedy-section' ).show();
-				this.initSpeedySenderOfficeSelect2();
-			} else {
-				$( '#shipbg-speedy-section' ).hide();
-			}
-			if ( 'sameday' === carrier ) {
-				$( '#shipbg-sameday-section' ).show();
-			} else {
-				$( '#shipbg-sameday-section' ).hide();
-			}
-			if ( 'pigeon' === carrier ) {
-				$( '#shipbg-pigeon-section' ).show();
-			} else {
-				$( '#shipbg-pigeon-section' ).hide();
+		toggleCarrierSection( carrier ) {
+			const root = document.getElementById( 'shipbg-shipping' );
+			$( '.shipbg-carrier-section' ).hide();
+			$( '[data-carrier-sidecar]' ).hide();
+			const $sec = $( '.shipbg-carrier-section[data-carrier="' + carrier + '"]' );
+			$sec.show();
+			$( '[data-carrier-sidecar="' + carrier + '"]' ).show();
+			ShipBGCarrierHooks.run( carrier, 'onReveal', $sec.get( 0 ) );
+			if ( root ) {
+				this.applyVisibility( root );
 			}
 		},
 
+		/**
+		 * Initialize Select2 AJAX search on the Speedy sender-office field.
+		 *
+		 * The field is rendered from the carrier manifest (office_search type,
+		 * id #shipbg_speedy_sender_office_id). Mirrors the Econt flow: resolve
+		 * the seeded option's display label first, then attach Select2 so the
+		 * initial render shows the office name instead of the bare id.
+		 *
+		 * @return {void}
+		 */
 		initSpeedySenderOfficeSelect2() {
-			const $speedyOffice = $( '#shipbg-speedy-sender-office-override' );
+			const attach = function () {
+				ShipBGMetaBox.attachSpeedyOfficeSelect2();
+			};
+			const $section = $( '#shipbg-speedy-section' );
+			const pending = [];
+			if ( $section.length ) {
+				$section.get( 0 ).querySelectorAll( '.shipbg-office-search' ).forEach( ( sel ) => {
+					pending.push( ShipBGMetaBox.resolveOfficeLabel( sel ) );
+				} );
+			}
+			Promise.all( pending ).then( attach, attach );
+		},
+
+		/**
+		 * Attach the Select2 AJAX office search to the Speedy sender-office field.
+		 *
+		 * @return {void}
+		 */
+		attachSpeedyOfficeSelect2() {
+			const $speedyOffice = $( '#shipbg_speedy_sender_office_id' );
 
 			if ( ! $.fn.select2 || ! $speedyOffice.length || $speedyOffice.data( 'select2' ) ) {
 				return;
@@ -456,6 +478,8 @@
 				placeholder: shipbgMetabox.i18n.speedyOfficePlaceholder || '— Use default sender office —',
 				allowClear: true,
 				minimumInputLength: 2,
+				// Explicit width — select2 measures 0 on rows hidden at init time.
+				width: '100%',
 				ajax: {
 					url: shipbgMetabox.restUrl + 'pickup-points?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
 					type: 'GET',
@@ -473,7 +497,8 @@
 						const items = ( response && response.success && response.data && response.data.items ) || [];
 						return {
 							results: items.map( function ( item ) {
-								const id = String( item.carrier_point_id || item.id || '' );
+								// Carrier-native code first (Econt validates by code, not id).
+								const id = String( item.code || item.carrier_point_id || item.id || '' );
 								const addr = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
 								return { id: id, text: officeLabel( { name: item.name, address: addr, id: id } ) };
 							} ),
@@ -528,35 +553,102 @@
 		},
 
 		/**
-		 * Toggle Econt Options section.
+		 * Resolve the display label for a single office-search <select> by fetching
+		 * the pickup-points endpoint with an exact carrier_point_id lookup.
 		 *
-		 * @param {string} carrier Selected carrier slug.
-		 * @return {void}
+		 * Generic — reads carrier from data-shipbg-carrier; works for any carrier
+		 * that exposes type=office through the pickup-points REST endpoint.
+		 *
+		 * Resolves immediately (no-op) when:
+		 *   - the select has no value, or
+		 *   - the seeded option already has a label that differs from the bare code.
+		 *
+		 * After fetching, updates the option text AND triggers a Select2 'change'
+		 * event so that an already-initialized Select2 re-renders the new label.
+		 *
+		 * @param {HTMLSelectElement} select The office-search <select> element.
+		 * @return {Promise<void>}
 		 */
-		toggleEcontSection( carrier ) {
-			if ( 'econt' === carrier ) {
-				$( '#shipbg-econt-section' ).show();
-				this.prefillEcontDefaults();
-				this.initEcontSelect2();
-				this.loadEcontAgreements();
-			} else {
-				$( '#shipbg-econt-section' ).hide();
+		resolveOfficeLabel( select ) {
+			const code = select.value;
+			if ( ! code ) {
+				return Promise.resolve();
 			}
+			const opt = select.querySelector( 'option[value="' + CSS.escape( code ) + '"]' );
+			if ( opt && opt.textContent.trim() !== code ) {
+				// Already labelled (e.g. by a previous resolve or server-side render).
+				return Promise.resolve();
+			}
+			const carrier    = select.getAttribute( 'data-shipbg-carrier' ) || '';
+			const accountKey = carrier + 'AccountId';
+			const accountId  = ( shipbgMetabox[ accountKey ] || shipbgMetabox.econtAccountId || '' );
+			const url = shipbgMetabox.restUrl + 'pickup-points'
+				+ '?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce )
+				+ '&carrier=' + encodeURIComponent( carrier )
+				+ '&type=office'
+				+ '&account_id=' + encodeURIComponent( accountId )
+				+ '&carrier_point_id=' + encodeURIComponent( code );
+			return fetch( url )
+				.then( function ( r ) { return r.json(); } )
+				.then( function ( j ) {
+					const it = j && j.data && j.data.items && j.data.items[ 0 ];
+					if ( it && opt ) {
+						const addr = ( it.city ? it.city + ', ' : '' ) + ( it.address || '' );
+						opt.textContent = it.name + ' [' + addr.trim() + ']';
+						// If Select2 is already attached, re-render so it picks up the new label.
+						if ( window.jQuery && $( select ).data( 'select2' ) ) {
+							$( select ).trigger( 'change' );
+						}
+					}
+				} )
+				.catch( function () {} );
 		},
-
-
 
 		/**
 		 * Initialize Select2 AJAX search on Econt office field.
 		 *
+		 * Resolves the display label for every .shipbg-office-search select in the
+		 * Econt section first, then initialises Select2 so the labelled option is
+		 * what Select2 renders initially (avoids the bare-code flash).
+		 *
 		 * @return {void}
 		 */
 		initEcontSelect2() {
+			const initSelect2 = function () {
+				if ( ! $.fn.select2 || $( '#shipbg_econt_sender_office_code' ).data( 'select2' ) ) {
+					return;
+				}
+				ShipBGMetaBox.attachEcontOfficeSelect2();
+			};
+
+			// Resolve labels for all office-search selects in the Econt section
+			// BEFORE attaching Select2 so the initial render shows the real name
+			// (Select2 caches the selected option's text at attach time).
+			const $section = $( '#shipbg-econt-section' );
+			const pending  = [];
+			if ( $section.length ) {
+				$section.get( 0 ).querySelectorAll( '.shipbg-office-search' ).forEach( ( sel ) => {
+					pending.push( ShipBGMetaBox.resolveOfficeLabel( sel ) );
+				} );
+			}
+			Promise.all( pending ).then( initSelect2, initSelect2 );
+		},
+
+		/**
+		 * Attach the Select2 AJAX office search to the Econt sender-office field.
+		 *
+		 * @return {void}
+		 */
+		attachEcontOfficeSelect2() {
 			if ( $.fn.select2 && ! $( '#shipbg_econt_sender_office_code' ).data( 'select2' ) ) {
 				$( '#shipbg_econt_sender_office_code' ).select2( {
 					minimumInputLength: 2,
 					placeholder: 'Search Econt office...',
 					allowClear: true,
+					// Explicit width: select2's default 'resolve' measures the
+					// element, which is 0 when the row is hidden at init time
+					// (conditional send_from=office rows) — widget vanishes.
+					width: '100%',
 					ajax: {
 						url: shipbgMetabox.restUrl + 'pickup-points?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
 						type: 'GET',
@@ -574,7 +666,8 @@
 							const items = ( response && response.success && response.data && response.data.items ) || [];
 							return {
 								results: items.map( function ( item ) {
-									const id = String( item.carrier_point_id || item.id || '' );
+									// Carrier-native code first (Econt validates by code, not id).
+									const id = String( item.code || item.carrier_point_id || item.id || '' );
 									const addr = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
 									return {
 										id: id,
@@ -598,17 +691,58 @@
 				return;
 			}
 
+			// num alone is undecidable when a profile has several agreements, and
+			// Econt requires the sender name to match the holder — show
+			// num + holder + payout method, with full payout detail below.
+			const agreementLabel = function ( agreement ) {
+				const parts = [ agreement.num ];
+				if ( agreement.name ) {
+					parts.push( agreement.name );
+				}
+				if ( agreement.method ) {
+					parts.push( agreement.method );
+				}
+				return parts.join( ' — ' );
+			};
+			const renderDetail = function ( $detail, agreement ) {
+				$detail.empty();
+				if ( ! agreement ) {
+					return;
+				}
+				if ( agreement.name ) {
+					$detail.append( $( '<div>' ).append( $( '<strong>' ).text( agreement.name ) ) );
+				}
+				let payout = '';
+				if ( 'bank' === agreement.method && agreement.iban ) {
+					payout = 'bank: ' + agreement.iban + ( agreement.currency ? ' (' + agreement.currency + ')' : '' );
+				} else if ( 'office' === agreement.method && agreement.office_code ) {
+					payout = 'office: #' + agreement.office_code;
+				} else if ( agreement.method ) {
+					payout = agreement.method;
+				}
+				if ( payout ) {
+					$detail.append( $( '<div>' ).text( payout ) );
+				}
+			};
+
 			ShipBGRestClient.get(
 				'carriers/lookup/econt-agreements',
 				{ account_id: shipbgMetabox.econtAccountId || '' }
 			).then( function ( response ) {
 				const data = response.data || {};
+				const $select = $( '#shipbg_econt_cod_agreement_num' );
+				const byNum = {};
+
+				let $detail = $select.siblings( '.shipbg-econt-agreement-detail' );
+				if ( ! $detail.length ) {
+					$detail = $( '<div>' ).addClass( 'shipbg-econt-agreement-detail' ).css( { marginTop: '6px', fontSize: '12px', color: '#646970', lineHeight: '1.5' } );
+					$select.after( $detail );
+				}
+
 				if ( data.agreements ) {
-					const $select = $( '#shipbg_econt_cod_agreement_num' );
 					data.agreements.forEach( function ( agreement ) {
-						$select.append(
-							'<option value="' + agreement.num + '">' + agreement.num + ' (' + agreement.method + ')</option>'
-						);
+						byNum[ agreement.num ] = agreement;
+						$select.append( $( '<option>' ).val( agreement.num ).text( agreementLabel( agreement ) ) );
 					} );
 
 					const selectedValue = $select.data( 'selected-value' );
@@ -620,31 +754,15 @@
 					}
 				}
 
-				$( '#shipbg_econt_cod_agreement_num' ).data( 'loaded', true );
+				renderDetail( $detail, byNum[ $select.val() || '' ] );
+				$select.on( 'change', function () {
+					renderDetail( $detail, byNum[ $( this ).val() || '' ] );
+				} );
+
+				$select.data( 'loaded', true );
 			} ).catch( function () {
 				$( '#shipbg_econt_cod_agreement_num' ).data( 'loaded', true );
 			} );
-		},
-
-		/**
-		 * Prefill Econt metabox fields from defaults.
-		 *
-		 * @return {void}
-		 */
-		prefillEcontDefaults() {
-			const defaults = shipbgMetabox.econtDefaults || {};
-
-			if ( defaults.sender_office_code && ! $( '#shipbg_econt_sender_office_code' ).data( 'prefilled' ) ) {
-				const $officeSelect = $( '#shipbg_econt_sender_office_code' );
-				if ( $officeSelect.data( 'select2' ) ) {
-					const option = new Option( defaults.sender_office_code, defaults.sender_office_code, true, true );
-					$officeSelect.append( option ).trigger( 'change' );
-				} else {
-					$officeSelect.val( defaults.sender_office_code );
-				}
-
-				$officeSelect.data( 'prefilled', true );
-			}
 		},
 
 		/**
@@ -973,6 +1091,7 @@
 				out_for_delivery: 'car',
 				in_transit: 'arrow-right-alt2',
 				picked_up: 'archive',
+				registered: 'marker',
 				accepted: 'marker',
 				failed_delivery: 'warning',
 				returned: 'undo',
@@ -1983,7 +2102,108 @@
 		setAddrPreview( state, html ) {
 			$( '#shipbg-addr-modal .shipbg-addr-preview' ).attr( 'data-state', state ).html( html );
 		},
+
+		/**
+		 * Read the current values of all non-disabled keyed fields inside root.
+		 *
+		 * @param {Element} root Container element (e.g. #shipbg-shipping).
+		 * @return {Object} Map of data-shipbg-key → current value.
+		 */
+		readState( root ) {
+			const state = {};
+			root.querySelectorAll( '[data-shipbg-key]' ).forEach( function ( el ) {
+				if ( el.disabled ) {
+					return;
+				}
+				state[ el.getAttribute( 'data-shipbg-key' ) ] = ( el.type === 'checkbox' ) ? el.checked : el.value;
+			} );
+			return state;
+		},
+
+		/**
+		 * Show or hide every field that carries data-shipbg-applies-when based on
+		 * the current carrier selection and sibling field values.
+		 *
+		 * Reads conditions from data- attributes the server emits — no field or
+		 * carrier names are hard-coded here.
+		 *
+		 * @param {Element} root Container element (e.g. #shipbg-shipping).
+		 * @return {void}
+		 */
+		applyVisibility( root ) {
+			const carrierEl = root.querySelector( '[name="shipbg_carrier"], #shipbg-carrier' );
+			const carrier = carrierEl ? carrierEl.value : '';
+			const state = this.readState( root );
+			root.querySelectorAll( '[data-shipbg-applies-when]' ).forEach( function ( el ) {
+				const fieldCarrier = el.getAttribute( 'data-shipbg-carrier' ) || '';
+				let cond = {};
+				try {
+					cond = JSON.parse( el.getAttribute( 'data-shipbg-applies-when' ) || '{}' );
+				} catch ( e ) {
+					cond = {};
+				}
+				const carrierOk = ! fieldCarrier || ! carrier || fieldCarrier === carrier;
+				const condOk = Object.keys( cond ).every( function ( k ) {
+					const v = cond[ k ];
+					// state[k] is always a string DOM value; v comes from JSON.parse
+					// so it may be a number/boolean. Coerce BOTH sides to String so
+					// a schema condition value of 1/true matches the "1"/"true" DOM
+					// value (mirrors carrier-settings.js initAppliesWhen).
+					const sv = String( state[ k ] == null ? '' : state[ k ] );
+					return Array.isArray( v )
+						? v.map( String ).indexOf( sv ) > -1
+						: sv === String( v );
+				} );
+				const show = carrierOk && condOk;
+				const wrap = el.closest( '.form-field' ) || el.parentNode;
+				if ( wrap ) {
+					wrap.style.display = show ? '' : 'none';
+				}
+				// Never re-enable a field locked by the create-state (a shipment
+				// already exists): hide => disable, show => keep the lock.
+				const locked = el.getAttribute( 'data-shipbg-locked' ) === '1';
+				el.disabled = ! show || locked;
+			} );
+		},
 	};
+
+	/**
+	 * Carrier-section hook registry.
+	 *
+	 * Register per-carrier bespoke init callbacks so that toggleCarrierSection()
+	 * remains carrier-agnostic. Adding a new carrier section never requires editing
+	 * the toggle logic — only a register() call (or nothing, if no init is needed).
+	 */
+	const ShipBGCarrierHooks = {
+		_hooks: {},
+		register( slug, obj ) {
+			this._hooks[ slug ] = obj;
+		},
+		run( slug, fn, ...args ) {
+			const h = this._hooks[ slug ];
+			if ( h && typeof h[ fn ] === 'function' ) {
+				h[ fn ].apply( h, args );
+			}
+		},
+	};
+
+	ShipBGCarrierHooks.register( 'econt', {
+		onReveal() {
+			ShipBGMetaBox.initEcontSelect2();
+			ShipBGMetaBox.loadEcontAgreements();
+		},
+	} );
+	ShipBGCarrierHooks.register( 'speedy', {
+		onReveal() {
+			ShipBGMetaBox.initSpeedySenderOfficeSelect2();
+		},
+	} );
+	ShipBGCarrierHooks.register( 'postone', {
+		onReveal() {
+			ShipBGMetaBox.initHsCodeSelect2();
+		},
+	} );
+	// sameday, pigeon: no bespoke init — no registration needed.
 
 	// Initialize when DOM is ready.
 	$( document ).ready( function () {

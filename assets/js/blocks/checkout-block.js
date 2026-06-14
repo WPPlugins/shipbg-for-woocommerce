@@ -1,9 +1,8 @@
-import {
-	ExperimentalOrderShippingPackages,
-} from '@woocommerce/blocks-checkout';
+import { ExperimentalOrderShippingPackages } from '@woocommerce/blocks-checkout';
+import { RadioControl, Spinner } from '@woocommerce/blocks-components';
 import shipbgCartUpdate from './utils/shipbg-cart-update';
 import apiFetch from '@wordpress/api-fetch';
-import { dispatch, useSelect } from '@wordpress/data';
+import { dispatch, select as dataSelect, useSelect } from '@wordpress/data';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { registerPlugin } from '@wordpress/plugins';
@@ -21,6 +20,35 @@ const getSetting = ( key, fallback = {} ) => {
 
 const shipbgSettings = getSetting( 'shipbg_data', {} );
 
+const restBase = () => String( shipbgSettings?.rest_url || '' ).replace( /\/?$/, '/' );
+
+const carrierLabel = ( c ) =>
+	c ? c.charAt( 0 ).toUpperCase() + c.slice( 1 ) : '';
+
+// Carrier slug → icon URL, exposed by ShipBGBlocksIntegration (same source the
+// classic checkout uses), so the block map modal renders the same logos.
+const carrierIcon = ( c ) => {
+	const icons = shipbgSettings?.carrier_icons || {};
+	return icons[ c ] || '';
+};
+
+// Native WC rate labels are plain text, so the carrier logo can't live in the
+// label string. Instead prepend it via CSS ::before on each rate row, keyed off
+// the rate id (`shipbg_<carrier>_<type>` → the option's `for` attribute). Only
+// carriers with a real icon get a rule, so unknown carriers show no blank box.
+const carrierIconCss = () => {
+	const icons = shipbgSettings?.carrier_icons || {};
+	return Object.keys( icons )
+		.filter( ( c ) => icons[ c ] )
+		.map(
+			( c ) =>
+				`.wc-block-components-shipping-rates-control .wc-block-components-radio-control__option[for*="shipbg_${ c }_"] .wc-block-components-radio-control__label::before{` +
+				'content:"";display:inline-block;width:18px;height:18px;margin-right:8px;' +
+				`vertical-align:middle;background:url("${ icons[ c ] }") center/contain no-repeat;}`
+		)
+		.join( '' );
+};
+
 // ---------------------------------------------------------------------------
 // Normalise a raw pickup-point object from the REST response
 // ---------------------------------------------------------------------------
@@ -29,17 +57,35 @@ const normalizePoint = ( item ) => {
 	const city = String( item?.city ?? '' );
 	const address = String( item?.address ?? '' );
 	const fullAddress = ( city ? city + ', ' : '' ) + address;
+	const lat = item?.lat ?? null;
+	const lng = item?.lng ?? null;
 	return {
 		id: String( item?.id ?? '' ),
 		carrier_point_id: String( item?.carrier_point_id ?? '' ),
 		name: String( item?.name ?? '' ),
 		address: fullAddress.trim().replace( /^,\s*/, '' ),
 		carrier: String( item?.carrier ?? '' ),
+		lat: lat === null ? null : Number( lat ),
+		lng: lng === null ? null : Number( lng ),
 	};
 };
 
 const resolvePoints = ( response ) =>
 	Array.isArray( response?.data?.items ) ? response.data.items : [];
+
+// ---------------------------------------------------------------------------
+// Layout — Option A. Place our toggle ABOVE the native rate radios and the
+// office finder BETWEEN the toggle and the radios; render the two delivery-type
+// radios side by side. The native WC rate radios remain the only option list.
+// ---------------------------------------------------------------------------
+
+const LAYOUT_CSS =
+	'.wc-block-components-shipping-rates-control{display:flex;flex-direction:column;position:relative;}' +
+	'.shipbg-toggle{order:-2;margin-bottom:12px;}' +
+	'.shipbg-finder{order:-1;margin-bottom:12px;}' +
+	'.wc-block-components-shipping-rates-control__package{order:0;}' +
+	'.shipbg-toggle .wc-block-components-radio-control{display:flex;flex-direction:row;gap:12px;}' +
+	'.shipbg-toggle .wc-block-components-radio-control__option{flex:1;margin:0;}';
 
 // ---------------------------------------------------------------------------
 // Main block component
@@ -70,6 +116,10 @@ const ShipBGCheckoutBlock = () => {
 			return;
 		}
 
+		// Changing the payment method re-quotes shipping server-side (COD
+		// surcharge / per-method carrier whitelist), so show the same rates
+		// loader the toggle / office-pick use while the round-trip is in flight.
+		setBusy( true );
 		apiFetch( {
 			path: '/wc/store/v1/cart/extensions',
 			method: 'POST',
@@ -80,53 +130,136 @@ const ShipBGCheckoutBlock = () => {
 		} ).then( ( cart ) => {
 			const { shipping_address, billing_address, ...rest } = cart;
 			dispatch( 'wc/store/cart' ).receiveCart( rest );
-		} ).catch( () => {} );
+		} ).catch( () => {} ).finally( () => setBusy( false ) );
 	}, [ activePaymentMethod ] );
 
-	// ── shipping rate gate ──────────────────────────────────────────────────
-	const selectedShippingRate = useSelect( ( select ) => {
-		const cartStore = select( 'wc/store/cart' );
-		const cartData = cartStore?.getCartData?.() || {};
-		const packages = cartData?.shippingRates || [];
-		const rates = packages[ 0 ]?.shipping_rates || [];
-		return rates.find( ( r ) => r?.selected ) || null;
-	}, [] );
-
-	const isPickupPointMethod =
-		selectedShippingRate?.rate_id?.includes( 'shipbg_pickup_point' ) ??
-		false;
-
-	// ── extension data (currently-saved pickup point) ──────────────────────
+	// ── extension data (server-owned delivery state) ─────────────────────────
 	const shipbgExtension = useSelect( ( select ) => {
 		const cartStore = select( 'wc/store/cart' );
 		const cartData = cartStore?.getCartData?.() || {};
 		return cartData.extensions?.shipbg || {};
 	}, [] );
 
+	const deliveryType = shipbgExtension.delivery_type || 'address';
 	const savedPoint = shipbgExtension.selected_pickup_point || null;
-
 	const isFallback = Boolean( shipbgExtension.is_fallback );
 
+	// ── native shipping-rate "busy" flag ────────────────────────────────────
+	const rateSelecting = useSelect( ( select ) => {
+		const cartStore = select( 'wc/store/cart' );
+		return Boolean( cartStore?.isShippingRateBeingSelected?.() );
+	}, [] );
+
 	// ── local state ─────────────────────────────────────────────────────────
+	const [ busy, setBusy ] = useState( false );
+	const isUpdating = busy || rateSelecting;
 	const [ query, setQuery ] = useState( '' );
 	const [ results, setResults ] = useState( [] );
 	const [ loading, setLoading ] = useState( false );
 	const [ error, setError ] = useState( '' );
 	const [ selectedPoint, setSelectedPoint ] = useState( null );
+	const [ mapOpen, setMapOpen ] = useState( false );
+	const [ mapPoints, setMapPoints ] = useState( [] );
+	const [ mapView, setMapView ] = useState( 'list' );
+	const [ mapQuery, setMapQuery ] = useState( '' );
+	const [ mapSearchResults, setMapSearchResults ] = useState( [] );
+	const mapNode = useRef( null );
+	const mapSearchDebounce = useRef( null );
 
-	// Sync selectedPoint from saved extension data on mount / after cart update
+	// Sync selectedPoint from saved extension data on mount / after cart update.
 	useEffect( () => {
-		if ( savedPoint?.id && ! selectedPoint ) {
+		if ( savedPoint?.id && savedPoint.id !== selectedPoint?.id ) {
 			setSelectedPoint( savedPoint );
 		}
 	}, [ savedPoint ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// ── debounced search ────────────────────────────────────────────────────
+	// Inject the Option A layout CSS once.
+	useEffect( () => {
+		if ( document.getElementById( 'shipbg-blocks-layout' ) ) {
+			return;
+		}
+		const style = document.createElement( 'style' );
+		style.id = 'shipbg-blocks-layout';
+		style.textContent = LAYOUT_CSS + carrierIconCss();
+		document.head.appendChild( style );
+	}, [] );
+
+	// Loader: extensionCartUpdate has no native "busy" selector, so we track the
+	// promise locally and OR it with the native rate-select flag.
+	const track = ( promise ) => {
+		setBusy( true );
+		return Promise.resolve( promise ).finally( () => setBusy( false ) );
+	};
+
+	// Find the native per-carrier rate id (shipbg_<carrier>_<delivery_type>) for
+	// a carrier among the rates the server emitted, so picking an office selects
+	// the matching radio and the total updates.
+	const rateIdForCarrier = ( carrier ) => {
+		const cartData = dataSelect( 'wc/store/cart' )?.getCartData?.() || {};
+		const packages = cartData?.shippingRates || [];
+		const rates = packages[ 0 ]?.shipping_rates || [];
+		const match = rates.find(
+			( r ) => r?.rate_id?.indexOf( `shipbg_${ carrier }_` ) === 0
+		);
+		return match?.rate_id || '';
+	};
+
+	// ── delivery-type toggle ──────────────────────────────────────────────────
+	const pushDeliveryType = ( type ) => {
+		track( shipbgCartUpdate( { namespace: 'shipbg', data: { delivery_type: type } } ) );
+	};
+
+	// ── select a pickup point ───────────────────────────────────────────────
+	const selectOffice = ( point ) => {
+		setSelectedPoint( point );
+		setResults( [] );
+		setQuery( '' );
+
+		track(
+			shipbgCartUpdate( {
+				namespace: 'shipbg',
+				data: {
+					delivery_type: 'pickup_point',
+					selected_pickup_point: {
+						id: String( point.id ),
+						carrier_point_id: String( point.carrier_point_id || point.id ),
+						name: String( point.name ),
+						carrier: String( point.carrier || '' ),
+					},
+				},
+			} ).then( () => {
+				const store = dispatch( 'wc/store/cart' );
+				const rateId = rateIdForCarrier( String( point.carrier || '' ) );
+				return store?.selectShippingRate && rateId
+					? store.selectShippingRate( rateId )
+					: undefined;
+			} )
+		);
+	};
+
+	// ── fallback free-text submit (backend offline) ──────────────────────────
+	const handleFallbackOffice = ( value ) => {
+		track(
+			shipbgCartUpdate( {
+				namespace: 'shipbg',
+				data: {
+					delivery_type: 'pickup_point',
+					selected_pickup_point: {
+						id: '',
+						carrier_point_id: '',
+						name: String( value ),
+						carrier: '',
+					},
+				},
+			} )
+		);
+	};
+
+	// ── debounced text search ─────────────────────────────────────────────────
 	const debounceRef = useRef( null );
 	const abortRef = useRef( null );
 
 	const search = useCallback( ( searchQuery ) => {
-		// Cancel previous pending fetch
 		if ( abortRef.current ) {
 			abortRef.current.abort();
 		}
@@ -140,12 +273,7 @@ const ShipBGCheckoutBlock = () => {
 			return;
 		}
 
-		const restBase = String( shipbgSettings?.rest_url || '' ).replace(
-			/\/?$/,
-			'/'
-		);
-		const endpoint = `${ restBase }pickup-points?query=${ encodeURIComponent( trimmed ) }`;
-
+		const endpoint = `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }`;
 		const controller = new AbortController();
 		abortRef.current = controller;
 
@@ -161,14 +289,13 @@ const ShipBGCheckoutBlock = () => {
 				setLoading( false );
 			} )
 			.catch( ( err ) => {
-				if ( err?.name === 'AbortError' ) return;
+				if ( err?.name === 'AbortError' ) {
+					return;
+				}
 				setResults( [] );
 				setLoading( false );
 				setError(
-					__(
-						'Could not load pickup points. Please try again.',
-						'shipbg-for-woocommerce'
-					)
+					__( 'Could not load pickup points. Please try again.', 'shipbg-for-woocommerce' )
 				);
 			} );
 	}, [] ); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,171 +303,481 @@ const ShipBGCheckoutBlock = () => {
 	const handleInputChange = ( e ) => {
 		const val = e.target.value;
 		setQuery( val );
-
 		clearTimeout( debounceRef.current );
 		debounceRef.current = setTimeout( () => search( val ), 400 );
 	};
 
-	// ── fallback free-text submit ───────────────────────────────────────────
-	const handleFallbackOffice = ( value ) => {
-		shipbgCartUpdate( {
-			namespace: 'shipbg',
-			data: {
-				delivery_type: 'pickup_point',
-				selected_pickup_point: {
-					id: '',
-					carrier_point_id: '',
-					name: String( value ),
-					carrier: String( selectedShippingRate?.rate_id || '' )
-						.replace( /^shipbg_/, '' )
-						.replace( /_office$/, '' ),
-				},
-			},
-		} );
+	// ── map: seed offices near the customer's shipping address ────────────────
+	const loadMapPoints = useCallback( () => {
+		// Prefer whatever the customer already searched (real points w/ coords).
+		const fromSearch = results.filter( ( p ) => p.lat !== null && p.lng !== null );
+		if ( fromSearch.length > 0 ) {
+			setMapPoints( fromSearch );
+			return;
+		}
+
+		const customer = dataSelect( 'wc/store/cart' )?.getCustomerData?.() || {};
+		const addr = customer.shippingAddress || customer.billingAddress || {};
+		const q = String( addr.address_1 || '' ).trim();
+		const city = String( addr.city || '' ).trim();
+		const postcode = String( addr.postcode || '' ).trim();
+		const country = String( addr.country || '' ).trim();
+
+		if ( '' === q && '' === city ) {
+			setMapPoints( [] );
+			return;
+		}
+
+		const geoUrl =
+			`${ restBase() }geocode?q=${ encodeURIComponent( q || city ) }` +
+			`&city=${ encodeURIComponent( city ) }` +
+			`&postcode=${ encodeURIComponent( postcode ) }` +
+			`&country=${ encodeURIComponent( country ) }`;
+
+		apiFetch( { url: geoUrl } )
+			.then( ( geo ) => {
+				const feat = ( geo?.data?.features || geo?.features || [] )[ 0 ];
+				const coords = feat?.geometry?.coordinates || [];
+				const lng = coords[ 0 ];
+				const lat = coords[ 1 ];
+				if ( typeof lat !== 'number' || typeof lng !== 'number' ) {
+					setMapPoints( [] );
+					return;
+				}
+				const ppUrl =
+					`${ restBase() }pickup-points?lat=${ lat }&lng=${ lng }&radius_km=20`;
+				return apiFetch( { url: ppUrl } ).then( ( response ) => {
+					const points = resolvePoints( response )
+						.map( normalizePoint )
+						.filter( ( p ) => p.id && p.lat !== null && p.lng !== null );
+					setMapPoints( points );
+				} );
+			} )
+			.catch( () => setMapPoints( [] ) );
+	}, [ results ] );
+
+	const openMap = () => {
+		setMapView( 'list' );
+		setMapQuery( '' );
+		setMapSearchResults( [] );
+		loadMapPoints();
+		setMapOpen( true );
 	};
 
-	// ── select a pickup point ───────────────────────────────────────────────
-	const handleSelect = ( point ) => {
-		setSelectedPoint( point );
-		setResults( [] );
-		setQuery( '' );
-
-		shipbgCartUpdate( {
-			namespace: 'shipbg',
-			data: {
-				delivery_type: 'pickup_point',
-				selected_pickup_point: {
-					id: String( point.id ),
-					carrier_point_id: String( point.carrier_point_id || point.id ),
-					name: String( point.name ),
-					carrier: String( point.carrier || '' ),
-				},
-			},
-		} );
+	// Modal smart-search: as the customer types, search offices by name/city
+	// (debounced REST) and show them as a results dropdown — same behaviour as
+	// the classic modal's smart search.
+	const onMapSearch = ( value ) => {
+		setMapQuery( value );
+		clearTimeout( mapSearchDebounce.current );
+		const trimmed = value.trim();
+		if ( trimmed.length < 2 ) {
+			setMapSearchResults( [] );
+			return;
+		}
+		mapSearchDebounce.current = setTimeout( () => {
+			apiFetch( {
+				url: `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }`,
+			} )
+				.then( ( response ) => {
+					setMapSearchResults(
+						resolvePoints( response )
+							.map( normalizePoint )
+							.filter( ( p ) => p.id )
+					);
+				} )
+				.catch( () => setMapSearchResults( [] ) );
+		}, 350 );
 	};
+
+	// Enter / search button: geocode the typed address and load the offices
+	// nearest to it onto the map + list (the classic modal's geocode path).
+	const geocodeMapAddress = ( value ) => {
+		const q = value.trim();
+		if ( q === '' ) {
+			return;
+		}
+		apiFetch( { url: `${ restBase() }geocode?q=${ encodeURIComponent( q ) }` } )
+			.then( ( geo ) => {
+				const feat = ( geo?.data?.features || geo?.features || [] )[ 0 ];
+				const coords = feat?.geometry?.coordinates || [];
+				const lng = coords[ 0 ];
+				const lat = coords[ 1 ];
+				if ( typeof lat !== 'number' || typeof lng !== 'number' ) {
+					return undefined;
+				}
+				return apiFetch( {
+					url: `${ restBase() }pickup-points?lat=${ lat }&lng=${ lng }&radius_km=20`,
+				} ).then( ( response ) => {
+					setMapPoints(
+						resolvePoints( response )
+							.map( normalizePoint )
+							.filter( ( p ) => p.id && p.lat !== null && p.lng !== null )
+					);
+					setMapSearchResults( [] );
+				} );
+			} )
+			.catch( () => undefined );
+	};
+
+	const pickFromMap = ( point ) => {
+		selectOffice( point );
+		setMapOpen( false );
+	};
+
+	// Render the Leaflet map (plugin's bundled global L) when the modal opens.
+	useEffect( () => {
+		const L = window.L;
+		if ( ! mapOpen || ! L || ! mapNode.current ) {
+			return undefined;
+		}
+		const map = L.map( mapNode.current ).setView( [ 42.73, 25.48 ], 7 );
+		L.tileLayer( 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+			attribution: '© OpenStreetMap',
+		} ).addTo( map );
+
+		const bounds = [];
+		// Carrier-icon pins, 1:1 with classic checkout's MapModal.buildPinIcon:
+		// a divIcon wrapping the carrier logo (the bundled Leaflet ships no
+		// marker PNGs, so the icon image carries the pin).
+		const buildPinIcon = ( iconSrc ) => {
+			if ( ! iconSrc ) {
+				return new L.Icon.Default();
+			}
+			return L.divIcon( {
+				className: 'shipbg-carrier-pin',
+				html:
+					'<div class="shipbg-pin-body"><img src="' +
+					iconSrc +
+					'" alt=""></div><div class="shipbg-pin-tip"></div>',
+				iconSize: [ 36, 44 ],
+				iconAnchor: [ 18, 44 ],
+				popupAnchor: [ 0, -44 ],
+			} );
+		};
+		mapPoints.forEach( ( p ) => {
+			const m = L.marker( [ p.lat, p.lng ], {
+				icon: buildPinIcon( carrierIcon( p.carrier ) ),
+			} )
+				.addTo( map )
+				.bindPopup( `${ carrierLabel( p.carrier ) } · ${ p.name }` );
+			m.on( 'click', () => {
+				selectOffice( p );
+				setMapOpen( false );
+			} );
+			bounds.push( [ p.lat, p.lng ] );
+		} );
+
+		if ( bounds.length > 0 ) {
+			map.fitBounds( bounds, { padding: [ 40, 40 ], maxZoom: 13 } );
+		}
+		// Recalc size once laid out — and again whenever the modal switches to
+		// the map tab (the canvas is display:none under the list tab on mobile,
+		// so Leaflet must re-measure when it becomes visible).
+		setTimeout( () => map.invalidateSize(), 50 );
+		return () => map.remove();
+	}, [ mapOpen, mapPoints, mapView ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// ── render ──────────────────────────────────────────────────────────────
-	if ( ! isPickupPointMethod ) {
-		return null;
-	}
-
-	if ( isFallback ) {
-		return (
-			<div className="shipbg-pickup-selector shipbg-pickup-selector--fallback" data-testid="shipbg-fallback-office">
-				<label className="shipbg-pickup-selector__label" htmlFor="shipbg-fallback-office-input">
-					{ __( 'Preferred pickup office', 'shipbg-for-woocommerce' ) } *
-				</label>
-				<input
-					id="shipbg-fallback-office-input"
-					type="text"
-					className="shipbg-pickup-selector__input"
-					placeholder={ __( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) }
-					defaultValue={ savedPoint?.name || '' }
-					onChange={ ( e ) => {
-						const v = e.target.value;
-						clearTimeout( debounceRef.current );
-						debounceRef.current = setTimeout( () => handleFallbackOffice( v ), 400 );
-					} }
-					autoComplete="off"
-				/>
-				<p className="shipbg-pickup-selector__status">
-					{ __( 'Our system is temporarily offline. Type the carrier office where you want to collect your parcel.', 'shipbg-for-woocommerce' ) }
-				</p>
-			</div>
-		);
-	}
-
 	return (
-		<div className="shipbg-pickup-selector">
-			<p className="shipbg-pickup-selector__label">
-				{ __( 'Search for a pickup point', 'shipbg-for-woocommerce' ) }
-			</p>
-
-			{ /* Selected point badge */ }
-			{ selectedPoint?.name && (
-				<div className="shipbg-pickup-selector__selected">
-					<span className="shipbg-pickup-selector__selected-icon">
-						✓
-					</span>
-				<span className="shipbg-pickup-selector__selected-name">
-					{ selectedPoint.name }{ selectedPoint.carrier ? ` (${ selectedPoint.carrier.charAt( 0 ).toUpperCase() + selectedPoint.carrier.slice( 1 ) })` : '' }
-				</span>
-				{ selectedPoint.address && (
-					<span className="shipbg-pickup-selector__selected-address">
-						{ selectedPoint.address }
-					</span>
-				) }
-					<button
-						type="button"
-						className="shipbg-pickup-selector__change"
-						onClick={ () => setSelectedPoint( null ) }
-					>
-						{ __( 'Change', 'shipbg-for-woocommerce' ) }
-					</button>
+		<>
+			{ isUpdating && (
+				<div
+					data-testid="shipbg-rates-spinner"
+					className="shipbg-rates-spinner"
+					style={ {
+						position: 'absolute',
+						inset: 0,
+						zIndex: 5,
+						background: 'rgba(255,255,255,0.6)',
+						display: 'flex',
+						alignItems: 'center',
+						justifyContent: 'center',
+						gap: '6px',
+					} }
+				>
+					<Spinner />
+					<span>{ __( 'Updating rates…', 'shipbg-for-woocommerce' ) }</span>
 				</div>
 			) }
 
-			{ /* Search input */ }
-			{ ! selectedPoint && (
-				<>
-					<input
-						type="text"
-						className="shipbg-pickup-selector__input"
-						placeholder={ __(
-							'Type city or address…',
-							'shipbg-for-woocommerce'
-						) }
-						value={ query }
-						onChange={ handleInputChange }
-						autoComplete="off"
-					/>
+			{ /* Delivery-type toggle — native RadioControl, side by side. */ }
+			<div className="shipbg-toggle" data-testid="shipbg-delivery-toggle">
+				<RadioControl
+					selected={ deliveryType }
+					onChange={ pushDeliveryType }
+					options={ [
+						{ value: 'address', label: __( 'To address', 'shipbg-for-woocommerce' ) },
+						{ value: 'pickup_point', label: __( 'To pickup point', 'shipbg-for-woocommerce' ) },
+					] }
+				/>
+			</div>
 
-					{ loading && (
-						<p className="shipbg-pickup-selector__status">
-							{ __( 'Searching…', 'shipbg-for-woocommerce' ) }
-						</p>
-					) }
-
-					{ error && (
-						<p className="shipbg-pickup-selector__error">
-							{ error }
-						</p>
-					) }
-
-					{ ! loading && ! error && results.length === 0 && query.trim().length >= 2 && (
-						<p className="shipbg-pickup-selector__status">
-							{ __(
-								'No pickup points found.',
-								'shipbg-for-woocommerce'
-							) }
-						</p>
-					) }
-
-					{ results.length > 0 && (
-						<ul className="shipbg-pickup-selector__results" role="listbox">
-							{ results.map( ( point ) => (
-								<li key={ point.id } role="option">
-									<button
-										type="button"
-										className="shipbg-pickup-selector__result-item"
-										onClick={ () => handleSelect( point ) }
+			{ /* Office finder — only while "to pickup point" is active. */ }
+			{ 'pickup_point' === deliveryType && (
+				<div className="shipbg-finder" data-testid="shipbg-office-finder">
+					{ isFallback ? (
+						<div className="shipbg-pickup-selector shipbg-pickup-selector--fallback" data-testid="shipbg-fallback-office">
+							<label className="shipbg-pickup-selector__label" htmlFor="shipbg-fallback-office-input">
+								{ __( 'Preferred pickup office', 'shipbg-for-woocommerce' ) } *
+							</label>
+							<input
+								id="shipbg-fallback-office-input"
+								type="text"
+								className="shipbg-pickup-selector__input wc-block-components-text-input"
+								placeholder={ __( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) }
+								defaultValue={ savedPoint?.name || '' }
+								onChange={ ( e ) => {
+									const v = e.target.value;
+									clearTimeout( debounceRef.current );
+									debounceRef.current = setTimeout( () => handleFallbackOffice( v ), 400 );
+								} }
+								autoComplete="off"
+							/>
+							<p className="shipbg-pickup-selector__status">
+								{ __( 'Our system is temporarily offline. Type the carrier office where you want to collect your parcel.', 'shipbg-for-woocommerce' ) }
+							</p>
+						</div>
+					) : (
+						<>
+							<div style={ { display: 'flex', gap: '6px', alignItems: 'stretch' } }>
+								<input
+									type="text"
+									className="shipbg-pickup-selector__input wc-block-components-text-input"
+									placeholder={ __( 'Search by city or office name…', 'shipbg-for-woocommerce' ) }
+									value={ query }
+									onChange={ handleInputChange }
+									autoComplete="off"
+									style={ { flex: 1, padding: '10px 12px', border: '1px solid #c3c4c7', borderRadius: '4px' } }
+								/>
+								<button
+									type="button"
+									data-testid="shipbg-map-btn"
+									onClick={ openMap }
+									aria-label={ __( 'Browse offices on map', 'shipbg-for-woocommerce' ) }
+									title={ __( 'Browse offices on map', 'shipbg-for-woocommerce' ) }
+									style={ {
+										flex: '0 0 auto',
+										display: 'flex',
+										alignItems: 'center',
+										justifyContent: 'center',
+										padding: '0 12px',
+										border: '1px solid #c3c4c7',
+										borderRadius: '4px',
+										background: '#fff',
+										color: '#1e1e1e',
+										cursor: 'pointer',
+									} }
+								>
+									{ /* Gutenberg's mapMarker pin (Google-style), inlined to avoid a
+									     frontend wp-icons enqueue dependency. */ }
+									<svg
+										width="20"
+										height="20"
+										viewBox="0 0 24 24"
+										fill="currentColor"
+										aria-hidden="true"
+										focusable="false"
 									>
-								<span className="shipbg-pickup-selector__result-name">
-									{ point.name }{ point.carrier ? ` (${ point.carrier.charAt( 0 ).toUpperCase() + point.carrier.slice( 1 ) })` : '' }
-								</span>
-								{ point.address && (
-									<span className="shipbg-pickup-selector__result-address">
-										{ point.address }
-									</span>
-								) }
-									</button>
-								</li>
-							) ) }
-						</ul>
+										<path d="M12 2c-3.87 0-7 3.13-7 7 0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+									</svg>
+								</button>
+							</div>
+
+							{ loading && (
+								<p className="shipbg-pickup-selector__status">
+									{ __( 'Searching…', 'shipbg-for-woocommerce' ) }
+								</p>
+							) }
+
+							{ error && (
+								<p className="shipbg-pickup-selector__error">{ error }</p>
+							) }
+
+							{ ! loading && ! error && results.length === 0 && query.trim().length >= 2 && (
+								<p className="shipbg-pickup-selector__status">
+									{ __( 'No pickup points found.', 'shipbg-for-woocommerce' ) }
+								</p>
+							) }
+
+							{ results.length > 0 && (
+								<div data-testid="shipbg-office-results" style={ { marginTop: '8px' } }>
+									<RadioControl
+										selected=""
+										onChange={ ( id ) => {
+											const point = results.find( ( p ) => p.id === id );
+											if ( point ) {
+												selectOffice( point );
+											}
+										} }
+										options={ results.map( ( p ) => ( {
+											value: p.id,
+											label: `${ carrierLabel( p.carrier ) } · ${ p.name }`,
+											secondaryLabel: p.address,
+										} ) ) }
+									/>
+								</div>
+							) }
+
+							{ mapOpen && (
+								<div
+									id="shipbg-map-modal"
+									className="shipbg-map-modal"
+									role="dialog"
+									aria-modal="true"
+									data-testid="shipbg-map-modal"
+								>
+									<div
+										className="shipbg-map-overlay"
+										onClick={ () => setMapOpen( false ) }
+										aria-hidden="true"
+									/>
+									<div className="shipbg-map-container">
+										<div className="shipbg-map-header">
+											<div className="shipbg-map-header-top">
+												<h3 id="shipbg-map-modal-title">
+													{ __( 'Select a pickup point', 'shipbg-for-woocommerce' ) }
+												</h3>
+												<button
+													type="button"
+													className="shipbg-map-close"
+													aria-label={ __( 'Close', 'shipbg-for-woocommerce' ) }
+													onClick={ () => setMapOpen( false ) }
+												>
+													×
+												</button>
+											</div>
+											<div className="shipbg-map-smart-search">
+												<span className="shipbg-smart-search-icon" aria-hidden="true">🔍</span>
+												<input
+													type="text"
+													className="shipbg-smart-search-input"
+													placeholder={ __( 'Search office or type an address…', 'shipbg-for-woocommerce' ) }
+													value={ mapQuery }
+													onChange={ ( e ) => onMapSearch( e.target.value ) }
+													onKeyDown={ ( e ) => {
+														if ( e.key === 'Enter' ) {
+															e.preventDefault();
+															geocodeMapAddress( mapQuery );
+														}
+													} }
+													autoComplete="off"
+												/>
+												<button
+													type="button"
+													className="shipbg-map-search-btn button"
+													onClick={ () => geocodeMapAddress( mapQuery ) }
+												>
+													{ __( 'Search', 'shipbg-for-woocommerce' ) }
+												</button>
+												{ mapSearchResults.length > 0 && (
+													<div className="shipbg-smart-search-results open">
+														{ mapSearchResults.map( ( p ) => (
+															<button
+																type="button"
+																key={ p.id }
+																className="shipbg-search-result-item"
+																data-testid="shipbg-map-search-result"
+																data-carrier={ p.carrier }
+																onClick={ () => pickFromMap( p ) }
+															>
+																{ carrierIcon( p.carrier ) ? (
+																	<img
+																		className="shipbg-search-result-icon"
+																		src={ carrierIcon( p.carrier ) }
+																		width="16"
+																		height="16"
+																		alt=""
+																	/>
+																) : null }
+																<span className="shipbg-search-result-body">
+																	<span className="shipbg-search-result-name">{ p.name }</span>
+																	<span className="shipbg-search-result-detail">{ p.address }</span>
+																</span>
+															</button>
+														) ) }
+													</div>
+												) }
+											</div>
+										</div>
+										<div className="shipbg-map-toggle">
+											<button
+												type="button"
+												className={ `shipbg-toggle-list${ mapView === 'list' ? ' active' : '' }` }
+												data-view="list"
+												onClick={ () => setMapView( 'list' ) }
+											>
+												📋 { __( 'List', 'shipbg-for-woocommerce' ) }
+											</button>
+											<button
+												type="button"
+												className={ `shipbg-toggle-map${ mapView === 'map' ? ' active' : '' }` }
+												data-view="map"
+												onClick={ () => setMapView( 'map' ) }
+											>
+												🗺️ { __( 'Map', 'shipbg-for-woocommerce' ) }
+											</button>
+										</div>
+										<div className="shipbg-map-body" data-view={ mapView }>
+											<div className="shipbg-map-sidebar">
+												<div className="shipbg-map-points-list">
+													{ mapPoints.length === 0 ? (
+														<p className="shipbg-map-empty">
+															{ __( 'Search an office or type your address to see nearby pickup points.', 'shipbg-for-woocommerce' ) }
+														</p>
+													) : (
+														mapPoints.map( ( p ) => {
+															const isSel = selectedPoint?.id === p.id;
+															return (
+																<div
+																	key={ p.id }
+																	className={ `shipbg-point-item${ isSel ? ' selected' : '' }` }
+																	data-id={ p.id }
+																	data-testid="shipbg-point-item"
+																>
+																	<div className="point-name">{ p.name }</div>
+																	<div className="point-address">{ p.address }</div>
+																	<div className="point-type">
+																		{ carrierIcon( p.carrier ) ? (
+																			<img
+																				className="shipbg-point-item__icon"
+																				src={ carrierIcon( p.carrier ) }
+																				width="16"
+																				height="16"
+																				alt=""
+																			/>
+																		) : null }
+																		{ carrierLabel( p.carrier ) }
+																	</div>
+																	{ isSel ? (
+																		<div className="shipbg-point-selected-btn">✓ { __( 'Selected', 'shipbg-for-woocommerce' ) }</div>
+																	) : (
+																		<button
+																			type="button"
+																			className="shipbg-point-select-btn"
+																			data-testid="shipbg-map-office"
+																			data-carrier={ p.carrier }
+																			onClick={ () => pickFromMap( p ) }
+																		>
+																			{ __( 'Select', 'shipbg-for-woocommerce' ) }
+																		</button>
+																	) }
+																</div>
+															);
+														} )
+													) }
+												</div>
+											</div>
+											<div className="shipbg-map-canvas" ref={ mapNode } />
+										</div>
+									</div>
+								</div>
+							) }
+						</>
 					) }
-				</>
+				</div>
 			) }
-		</div>
+		</>
 	);
 };
 

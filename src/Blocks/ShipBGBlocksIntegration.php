@@ -35,8 +35,11 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 	public function initialize(): void {
 		$this->register_checkout_script();
 
-		$extend = new ShipBGBlocksExtend();
-		$extend->register();
+		// NOTE: the Store API extension (ShipBGBlocksExtend) is registered in
+		// Plugin::init_hooks() on every request — NOT here. initialize() only runs
+		// while the checkout block renders, so registering here would miss the
+		// Store API XHRs (cart/extensions) that actually use the 'shipbg' namespace,
+		// and would double-register on the render request.
 	}
 
 	/**
@@ -74,7 +77,37 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 				'checkout_title'      => $this->translate( 'ShipBG Delivery' ),
 			),
 			'enabled_carriers' => $this->get_enabled_carriers(),
+			'carrier_icons'    => $this->get_carrier_icons(),
 		);
+	}
+
+	/**
+	 * Carrier slug → icon URL map for the block checkout (rate rows + map modal).
+	 * Mirrors the classic checkout's icon source so both surfaces render the
+	 * same carrier logos.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_carrier_icons(): array {
+		if ( ! \function_exists( 'plugin_dir_url' ) || ! \defined( 'SHIPBG_PLUGIN_FILE' ) ) {
+			return array();
+		}
+
+		$plugin_url = \plugin_dir_url( SHIPBG_PLUGIN_FILE );
+		$plugin_dir = \plugin_dir_path( SHIPBG_PLUGIN_FILE );
+		$icons      = array();
+
+		$carriers = \ShipBG\WooCommerce\Services\CarrierService::filter_available_carriers(
+			array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone', 'pigeon' )
+		);
+		foreach ( $carriers as $slug ) {
+			$path = 'assets/images/carriers/' . $slug . '.png';
+			if ( file_exists( $plugin_dir . $path ) ) {
+				$icons[ $slug ] = $plugin_url . $path;
+			}
+		}
+
+		return (array) \apply_filters( 'shipbg_checkout_carrier_icons', $icons );
 	}
 
 	/**
@@ -84,7 +117,9 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 		$asset_path = $this->plugin_dir() . 'build/index.asset.php';
 		$asset_data = file_exists( $asset_path ) ? include $asset_path : array();
 
-		$dependencies = array( 'wc-blocks-checkout', 'wp-element' );
+		$this->register_map_assets();
+
+		$dependencies = array( 'wc-blocks-checkout', 'wc-blocks-components', 'wp-element', 'leaflet' );
 		$version      = $this->plugin_version();
 
 		if ( is_array( $asset_data ) ) {
@@ -100,6 +135,43 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 			$version,
 			true
 		);
+	}
+
+	/**
+	 * Register/enqueue the bundled Leaflet assets for the block checkout map.
+	 *
+	 * Leaflet ships vendored at assets/vendor/leaflet/. The classic checkout
+	 * registers it on its own pages; the block checkout does not load the
+	 * classic handler, so the map's global `L` must be made available here.
+	 * Registering the `leaflet` script handle lets it ride in as a dependency
+	 * of the block checkout bundle; the stylesheet is enqueued directly.
+	 */
+	private function register_map_assets(): void {
+		if ( ! \function_exists( 'wp_register_script' ) ) {
+			return;
+		}
+
+		$plugin_url = $this->plugin_url();
+
+		if ( ! \wp_script_is( 'leaflet', 'registered' ) ) {
+			\wp_register_script( 'leaflet', $plugin_url . 'assets/vendor/leaflet/leaflet.js', array(), '1.9.4', true );
+		}
+
+		if ( \function_exists( 'wp_enqueue_style' ) && ! \wp_style_is( 'leaflet', 'enqueued' ) ) {
+			\wp_enqueue_style( 'leaflet', $plugin_url . 'assets/vendor/leaflet/leaflet.css', array(), '1.9.4' );
+		}
+
+		// The block checkout bundle shares the frontend stylesheet (build/index.css,
+		// compiled from assets/css/frontend/checkout.css) so the map modal, rate
+		// rows and pickup UI use the SAME styling as classic checkout.
+		if ( \function_exists( 'wp_enqueue_style' ) && ! \wp_style_is( 'shipbg-blocks-checkout', 'enqueued' ) ) {
+			\wp_enqueue_style(
+				'shipbg-blocks-checkout',
+				$plugin_url . 'build/index.css',
+				array(),
+				$this->plugin_version()
+			);
+		}
 	}
 
 	/**

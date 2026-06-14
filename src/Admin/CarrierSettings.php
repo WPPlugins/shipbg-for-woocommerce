@@ -126,7 +126,7 @@ class CarrierSettings {
 					'searchHsCode'                  => __( '— Search HS code —', 'shipbg-for-woocommerce' ),
 					'searchSpeedyOffice'            => __( 'Search for a Speedy office...', 'shipbg-for-woocommerce' ),
 					'failedLoadOffice'              => __( 'Failed to load office.', 'shipbg-for-woocommerce' ),
-					'noSenderOffice'                => __( '— No sender office (use address) —', 'shipbg-for-woocommerce' ),
+					'noSenderOffice'                => __( 'Select an office…', 'shipbg-for-woocommerce' ),
 					'failedLoadEcontOffices'        => __( 'Failed to load Econt offices.', 'shipbg-for-woocommerce' ),
 					'select2Unavailable'            => __( 'Select2 is unavailable. Please reload the page.', 'shipbg-for-woocommerce' ),
 					'none'                          => __( 'None', 'shipbg-for-woocommerce' ),
@@ -602,9 +602,9 @@ class CarrierSettings {
 				$stored_sender_type = $api_account['sender_config']['sender_type'] ?? 'private_person';
 				?>
 				<div class="shipbg-speedy-contract-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Sender Account', 'shipbg-for-woocommerce' ); ?></h4>
+					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Speedy contract', 'shipbg-for-woocommerce' ); ?></h4>
 					<p class="description" style="margin: 0 0 8px;">
-						<?php esc_html_e( 'Select which Speedy contract to use as the sender, or send as a private person.', 'shipbg-for-woocommerce' ); ?>
+						<?php esc_html_e( 'Select which Speedy contract to use as the sender.', 'shipbg-for-woocommerce' ); ?>
 					</p>
 					<select
 						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-sender-contract"
@@ -682,7 +682,7 @@ class CarrierSettings {
 				$sameday_stored_pickup = isset( $sameday_sender_config['pickup_point_id'] ) ? (string) $sameday_sender_config['pickup_point_id'] : '';
 				?>
 				<div class="shipbg-sameday-pickup-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Pickup Point (Warehouse)', 'shipbg-for-woocommerce' ); ?></h4>
+					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Send From (Warehouse)', 'shipbg-for-woocommerce' ); ?></h4>
 					<p class="description" style="margin: 0 0 8px;">
 						<?php esc_html_e( 'Loaded live from Sameday. Pick the merchant warehouse where parcels are collected.', 'shipbg-for-woocommerce' ); ?>
 					</p>
@@ -698,6 +698,12 @@ class CarrierSettings {
 					</select>
 					<p class="shipbg-sameday-pickup-error description" style="color:#a00; display:none;"></p>
 				</div>
+				<?php
+				$sameday_defaults = isset( $api_account['settings']['sameday_defaults'] ) && is_array( $api_account['settings']['sameday_defaults'] )
+					? $api_account['settings']['sameday_defaults']
+					: array();
+				?>
+				<?php $this->render_carrier_defaults( 'sameday', $env_prefix, $sameday_defaults, $is_connected ); ?>
 			<?php } ?>
 
 			<?php if ( 'econt' === $slug && $is_connected ) { ?>
@@ -707,6 +713,15 @@ class CarrierSettings {
 					: array();
 				?>
 				<?php $this->render_carrier_defaults( 'econt', $env_prefix, $econt_defaults, $is_connected ); ?>
+			<?php } ?>
+
+			<?php if ( 'pigeon' === $slug && $is_connected ) { ?>
+				<?php
+				$pigeon_defaults = isset( $api_account['settings']['pigeon_defaults'] ) && is_array( $api_account['settings']['pigeon_defaults'] )
+					? $api_account['settings']['pigeon_defaults']
+					: array();
+				?>
+				<?php $this->render_carrier_defaults( 'pigeon', $env_prefix, $pigeon_defaults, $is_connected ); ?>
 			<?php } ?>
 
 		<?php
@@ -795,11 +810,21 @@ class CarrierSettings {
 	}
 
 	/**
-	 * Render carrier-specific default settings.
+	 * Render carrier-specific default settings from the backend /carriers manifest.
+	 *
+	 * The field list is the carrier's manifest entry filtered to the
+	 * 'settings' surface via CarrierFieldRegistry::for_surface(). Every input
+	 * carries data-setting = the field's wire key, so the save JS posts wire
+	 * keys and merchant defaults in courier_account.settings.{carrier}_defaults
+	 * are stored under the same keys the shipment wire body uses.
+	 *
+	 * Zero-fallback: when the manifest is unavailable no hand-written field
+	 * list is substituted — an inline notice is rendered instead so the
+	 * merchant sees the API failure.
 	 *
 	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix (e.g. "sandbox_").
-	 * @param array  $defaults     Saved default values.
+	 * @param string $env_prefix   Environment prefix (e.g. "sandbox-").
+	 * @param array  $defaults     Saved default values (storage-keyed).
 	 * @param bool   $is_connected Whether the carrier account is connected.
 	 * @return void
 	 */
@@ -808,13 +833,39 @@ class CarrierSettings {
 			return;
 		}
 
-		$fields = CarrierFieldRegistry::get_fields( $slug );
-		if ( empty( $fields ) ) {
+		$meta = $this->get_carrier_defaults_meta( $slug );
+		if ( empty( $meta ) ) {
 			return;
 		}
 
-		$meta = $this->get_carrier_defaults_meta( $slug );
-		if ( empty( $meta ) ) {
+		$manifest = $this->carrier_service->get_carrier_manifest();
+		$entry    = isset( $manifest[ $slug ] ) && is_array( $manifest[ $slug ] ) ? $manifest[ $slug ] : null;
+
+		if ( null === $entry ) {
+			?>
+			<div class="notice notice-warning inline shipbg-carrier-fields-unavailable">
+				<p><?php esc_html_e( 'ShipBG: carrier fields unavailable — check the API connection.', 'shipbg-for-woocommerce' ); ?></p>
+			</div>
+			<?php
+			return;
+		}
+
+		$fields = array();
+		foreach ( CarrierFieldRegistry::for_surface( $entry, 'settings' ) as $field ) {
+			// Custom-rendered widgets (non-empty 'render', e.g. speedy parcels,
+			// pigeon service_codes) are metabox-only by design; guard anyway.
+			if ( ! empty( $field['render'] ) ) {
+				continue;
+			}
+			$fields[] = $field;
+		}
+
+		// The BoxNow COD gate is plugin-local (not on the manifest) — see
+		// render_boxnow_cod_gate_row(). It must render even though it is not
+		// a manifest field.
+		$has_local_rows = ( 'boxnow' === $slug );
+
+		if ( empty( $fields ) && ! $has_local_rows ) {
 			return;
 		}
 
@@ -822,10 +873,12 @@ class CarrierSettings {
 		$outside_fields = array();
 
 		foreach ( $fields as $field ) {
-			if ( $this->is_table_field( $field ) ) {
-				$table_fields[] = $field;
-			} else {
+			// async_select fields (e.g. the Econt COD agreement) render as a
+			// standalone panel after the table; everything else is a table row.
+			if ( 'async_select' === ( $field['type'] ?? '' ) ) {
 				$outside_fields[] = $field;
+			} else {
+				$table_fields[] = $field;
 			}
 		}
 
@@ -834,9 +887,12 @@ class CarrierSettings {
 			<h4 style="margin: 0 0 8px;"><?php echo esc_html( $meta['title'] ); ?></h4>
 			<p class="description" style="margin: 0 0 12px;"><?php echo esc_html( $meta['description'] ); ?></p>
 
-			<?php if ( ! empty( $table_fields ) ) { ?>
+			<?php if ( ! empty( $table_fields ) || $has_local_rows ) { ?>
 				<table class="form-table"<?php echo '' !== $meta['table_style'] ? ' style="' . esc_attr( $meta['table_style'] ) . '"' : ''; ?>>
 					<tbody>
+						<?php if ( 'boxnow' === $slug ) { ?>
+							<?php $this->render_boxnow_cod_gate_row( $env_prefix, $defaults ); ?>
+						<?php } ?>
 						<?php foreach ( $table_fields as $field ) { ?>
 							<?php $this->render_field( $slug, $env_prefix, $defaults, $field ); ?>
 						<?php } ?>
@@ -852,148 +908,279 @@ class CarrierSettings {
 	}
 
 	/**
-	 * Determine whether a field should be rendered inside a table row.
+	 * Presentation metadata for fields whose settings-page markup the admin JS
+	 * targets by exact id/class (select2 office search, agreement lookup,
+	 * HS-code search, insurance discovery, send-from toggles).
 	 *
-	 * @param array<string, mixed> $field Field definition.
-	 * @return bool True if the field belongs in a table layout.
+	 * The manifest is the source of truth for WHICH fields exist; this map
+	 * only pins the legacy DOM hooks (ids/classes/panel chrome) that
+	 * assets/js/admin/carrier-settings.js binds to, so the search widgets and
+	 * conditional toggles keep functioning.
+	 *
+	 * @param string $slug     Carrier slug.
+	 * @param string $wire_key Manifest wire key of the field.
+	 * @return array<string, mixed> Widget configuration (empty for plain fields).
 	 */
-	private function is_table_field( array $field ): bool {
-		$type = $field['type'] ?? '';
+	private function get_field_widget_config( string $slug, string $wire_key ): array {
+		$map = array(
+			// JS: initSpeedyDefaults() derives the row id from the select id
+			// ('speedy-default-office' → 'speedy-office-row') and toggles the
+			// row from the .shipbg-speedy-send-from select.
+			'speedy.sender_office_id'  => array(
+				'style'        => 'office_row_inline',
+				'select_id'    => 'default-office',
+				'row_id'       => 'office-row',
+				'search_class' => 'shipbg-speedy-default-office shipbg-speedy-sender-office',
+				'search_style' => 'min-width: 300px;',
+				'error_class'  => 'shipbg-speedy-default-office-error',
+				// The manifest carries no applies_when for this field; the JS
+				// class toggle owns visibility. Mirrored server-side so the row
+				// does not flash before JS runs (same as the legacy markup).
+				'depends'      => array( 'send_from' => 'office' ),
+			),
+			// JS: initEcontOffices() — select id → row id replace
+			// ('econt-sender-office' → 'econt-office-row'), hidden
+			// input[id$="econt-sender-office-code"], .shipbg-econt-send-from.
+			'econt.sender_office_code' => array(
+				'style'             => 'office_row_panel',
+				'select_id'         => 'sender-office',
+				'row_id'            => 'office-row',
+				'hidden_id'         => 'sender-office-code',
+				'panel_class'       => 'shipbg-econt-office-selector',
+				'search_class'      => 'shipbg-econt-sender-office',
+				'search_style'      => 'width: 100%;',
+				'error_class'       => 'shipbg-econt-offices-error',
+				'panel_description' => __( 'Search for Econt office by name or city.', 'shipbg-for-woocommerce' ),
+			),
+			// JS: initEcontAgreements() — .shipbg-econt-cod-agreement select +
+			// hidden input[id$="econt-cod-agreement-num"].
+			'econt.cod_agreement_num'  => array(
+				'style'             => 'agreement_panel',
+				'select_id'         => 'cod-agreement',
+				'hidden_id'         => 'cod-agreement-num',
+				'panel_class'       => 'shipbg-econt-agreement-selector',
+				'search_class'      => 'shipbg-econt-cod-agreement',
+				'search_style'      => 'min-width: 300px;',
+				'error_class'       => 'shipbg-econt-agreements-error',
+				'panel_title'       => __( 'COD Agreement', 'shipbg-for-woocommerce' ),
+				'panel_description' => __( 'Select COD collection agreement from your Econt profile.', 'shipbg-for-woocommerce' ),
+			),
+			// JS: initPostOneHsSelect() enhances this class with the HS-code
+			// select2 lookup. The manifest declares the field as 'text', but the
+			// settings page has always offered the search select, so render a
+			// value-seeded <select> instead of a plain input.
+			'postone.hs_code'          => array(
+				'style'       => 'search_select',
+				'input_class' => 'shipbg-setting-field shipbg-postone-hs-tariff-code',
+				'input_style' => 'min-width:300px;',
+			),
+			// JS: initPostOneInsurance() → loadDynamicSelect() rebuilds the
+			// options from carrier discovery and re-selects the seeded value.
+			'postone.insurance'        => array(
+				'style'       => 'search_select',
+				'input_class' => 'shipbg-setting-field shipbg-postone-insurance',
+				'empty_label' => __( '— No insurance —', 'shipbg-for-woocommerce' ),
+			),
+			// JS: the send-from selects drive the sender-office row toggles.
+			'speedy.send_from'         => array(
+				'input_class' => 'shipbg-setting-field shipbg-speedy-send-from',
+			),
+			'econt.send_from'          => array(
+				'input_class' => 'shipbg-setting-field shipbg-econt-send-from',
+			),
+		);
 
-		if ( 'conditional_group' === $type ) {
-			return true;
-		}
-
-		if ( in_array( $type, array( 'select', 'text', 'checkbox' ), true ) ) {
-			return empty( $field['wrapper_class'] );
-		}
-
-		return false;
+		return $map[ $slug . '.' . $wire_key ] ?? array();
 	}
 
 	/**
-	 * Dispatch a field to the correct renderer based on its type.
+	 * Resolve the current value for a manifest field on the settings surface.
 	 *
-	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix.
-	 * @param array  $defaults     Saved default values.
-	 * @param array  $field        Field definition.
+	 * Precedence: saved value under the legacy storage key, then the manifest
+	 * schema default, then empty string. Booleans normalise to '1'/'0'.
+	 *
+	 * @param string $slug     Carrier slug.
+	 * @param array  $defaults Saved default values (storage-keyed).
+	 * @param array  $field    Manifest field descriptor.
+	 * @return string Current value.
+	 */
+	private function resolve_field_value( string $slug, array $defaults, array $field ): string {
+		$storage_key = (string) ( $field['wire_key'] ?? $field['key'] );
+
+		if ( array_key_exists( $storage_key, $defaults ) ) {
+			$saved = $defaults[ $storage_key ];
+
+			return is_bool( $saved ) ? ( $saved ? '1' : '0' ) : (string) $saved;
+		}
+
+		$default = $field['default'] ?? null;
+		if ( null === $default ) {
+			return '';
+		}
+
+		return is_bool( $default ) ? ( $default ? '1' : '0' ) : (string) $default;
+	}
+
+	/**
+	 * Build the element id for a manifest field input.
+	 *
+	 * @param string $slug       Carrier slug.
+	 * @param string $env_prefix Environment prefix.
+	 * @param string $suffix     Id suffix (storage key or widget id suffix).
+	 * @return string Element id.
+	 */
+	private function field_input_id( string $slug, string $env_prefix, string $suffix ): string {
+		return 'shipbg-' . $env_prefix . $slug . '-' . str_replace( '_', '-', $suffix );
+	}
+
+	/**
+	 * Whether a field's applies_when conditions are currently met.
+	 *
+	 * Dependency keys are wire keys; values are read from the storage-keyed
+	 * defaults bag. A missing dependency value counts as not met — the
+	 * settings JS re-evaluates visibility on load and on change, so this only
+	 * controls the initial server-rendered state.
+	 *
+	 * @param string $slug       Carrier slug.
+	 * @param array  $defaults   Saved default values (storage-keyed).
+	 * @param array  $conditions Map of dependency wire key to expected value.
+	 * @return bool True when every condition matches.
+	 */
+	private function applies_when_met( string $slug, array $defaults, array $conditions ): bool {
+		foreach ( $conditions as $dep_wire => $expected ) {
+			$dep_storage = (string) $dep_wire;
+			$current     = isset( $defaults[ $dep_storage ] ) ? (string) $defaults[ $dep_storage ] : '';
+
+			if ( $current !== (string) $expected ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Dispatch a manifest field to the correct settings-surface renderer.
+	 *
+	 * @param string $slug       Carrier slug.
+	 * @param string $env_prefix Environment prefix.
+	 * @param array  $defaults   Saved default values (storage-keyed).
+	 * @param array  $field      Manifest field descriptor.
 	 * @return void
 	 */
 	private function render_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
-		$type = $field['type'] ?? 'text';
+		$type     = (string) ( $field['type'] ?? 'text' );
+		$wire_key = (string) ( $field['wire_key'] ?? $field['key'] );
+		$widget   = $this->get_field_widget_config( $slug, $wire_key );
 
-		switch ( $type ) {
-			case 'text':
-				$this->render_text_field( $slug, $env_prefix, $defaults, $field );
-				return;
-			case 'select':
-				$this->render_select_field( $slug, $env_prefix, $defaults, $field );
-				return;
-			case 'checkbox':
-				$this->render_checkbox_field( $slug, $env_prefix, $defaults, $field );
-				return;
-			case 'office_search':
-				$this->render_office_search_field( $slug, $env_prefix, $defaults, $field );
-				return;
-			case 'agreement_search':
-				$this->render_agreement_search_field( $slug, $env_prefix, $defaults, $field );
-				return;
-			case 'conditional_group':
-				$this->render_conditional_group_field( $slug, $env_prefix, $defaults, $field );
-				return;
-		}
-	}
-
-	/**
-	 * Render a text input field.
-	 *
-	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix.
-	 * @param array  $defaults     Saved default values.
-	 * @param array  $field        Field definition.
-	 * @return void
-	 */
-	private function render_text_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
-		$key         = $field['key'];
-		$value       = isset( $defaults[ $key ] ) ? (string) $defaults[ $key ] : (string) ( $field['default'] ?? '' );
-		$id_suffix   = $field['id_suffix'] ?? str_replace( '_', '-', $key );
-		$input_id    = 'shipbg-' . $env_prefix . $slug . '-' . $id_suffix;
-		$input_class = $field['input_class'] ?? 'regular-text shipbg-setting-field';
-		?>
-		<tr>
-			<th scope="row">
-				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $field['label'] ); ?></label>
-			</th>
-			<td>
-				<input
-					type="text"
-					id="<?php echo esc_attr( $input_id ); ?>"
-					class="<?php echo esc_attr( $input_class ); ?>"
-					data-setting="<?php echo esc_attr( $key ); ?>"
-					value="<?php echo esc_attr( $value ); ?>"
-					<?php echo isset( $field['placeholder'] ) ? 'placeholder="' . esc_attr( $field['placeholder'] ) . '"' : ''; ?>
-					<?php echo isset( $field['maxlength'] ) ? 'maxlength="' . esc_attr( (string) $field['maxlength'] ) . '"' : ''; ?>
-				/>
-				<?php if ( ! empty( $field['description'] ) ) { ?>
-					<p class="description"><?php echo esc_html( $field['description'] ); ?></p>
-				<?php } ?>
-			</td>
-		</tr>
-		<?php
-	}
-
-	/**
-	 * Render a select dropdown field.
-	 *
-	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix.
-	 * @param array  $defaults     Saved default values.
-	 * @param array  $field        Field definition.
-	 * @return void
-	 */
-	private function render_select_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
-		$key         = $field['key'];
-		$value       = isset( $defaults[ $key ] ) ? (string) $defaults[ $key ] : (string) ( $field['default'] ?? '' );
-		$id_suffix   = $field['id_suffix'] ?? str_replace( '_', '-', $key );
-		$input_id    = 'shipbg-' . $env_prefix . $slug . '-' . $id_suffix;
-		$input_class = $field['input_class'] ?? 'shipbg-setting-field';
-		$input_style = $field['input_style'] ?? '';
-		$options     = $field['options'] ?? array();
-
-		if ( ! empty( $field['wrapper_class'] ) ) {
-			?>
-			<div class="<?php echo esc_attr( $field['wrapper_class'] ); ?>" style="margin-bottom: 8px;">
-				<label for="<?php echo esc_attr( $input_id ); ?>" style="display: block; margin-bottom: 4px; font-weight: 600;"><?php echo esc_html( $field['label'] ); ?></label>
-				<select id="<?php echo esc_attr( $input_id ); ?>" class="<?php echo esc_attr( $input_class ); ?>" data-setting="<?php echo esc_attr( $key ); ?>"<?php echo '' !== $input_style ? ' style="' . esc_attr( $input_style ) . '"' : ''; ?>>
-					<?php foreach ( $options as $option_value => $option_label ) { ?>
-						<option value="<?php echo esc_attr( (string) $option_value ); ?>" <?php selected( $value, (string) $option_value ); ?>><?php echo esc_html( $option_label ); ?></option>
-					<?php } ?>
-				</select>
-			</div>
-			<?php
+		// Carrier-specific search widgets (office/agreement panels, HS-code
+		// select2) are JS-coupled settings-page chrome the manifest schema
+		// cannot express; they stay here. Everything else — the plain
+		// data-driven text/select/checkbox rows — is rendered by the shared
+		// CarrierFieldRenderer (SSOT) so the settings and metabox surfaces can
+		// never drift.
+		if ( 'office_search' === $type ) {
+			$this->render_office_search_field( $slug, $env_prefix, $defaults, $field, $widget );
 			return;
 		}
+
+		if ( 'async_select' === $type ) {
+			$this->render_async_select_field( $slug, $env_prefix, $defaults, $field, $widget );
+			return;
+		}
+
+		if ( isset( $widget['style'] ) && 'search_select' === $widget['style'] ) {
+			$this->render_search_select_field( $slug, $env_prefix, $defaults, $field, $widget );
+			return;
+		}
+
+		// Plain manifest fields → shared renderer. The renderer resolves the
+		// storage key, element id and label itself; the caller resolves the
+		// current value (legacy storage-key precedence) and passes it in.
+		$value = $this->resolve_field_value( $slug, $defaults, $field );
+
+		echo wp_kses(
+			( new CarrierFieldRenderer( $slug ) )
+				->for_settings( $env_prefix )
+				->render( $field, 'settings', $value, true ),
+			$this->settings_field_kses()
+		);
+	}
+
+	/**
+	 * Allowed-HTML map for settings-surface field rows emitted by
+	 * CarrierFieldRenderer, so the delegated markup passes through wp_kses
+	 * unchanged while satisfying the output-escaping standard.
+	 *
+	 * @return array<string, array<string, bool>> wp_kses allowed-tags map.
+	 */
+	private function settings_field_kses(): array {
+		return array(
+			'tr'     => array(),
+			'th'     => array( 'scope' => true ),
+			'td'     => array(),
+			'label'  => array( 'for' => true ),
+			'input'  => array(
+				'type'         => true,
+				'id'           => true,
+				'class'        => true,
+				'data-setting' => true,
+				'value'        => true,
+				'checked'      => true,
+			),
+			'select' => array(
+				'id'           => true,
+				'class'        => true,
+				'data-setting' => true,
+			),
+			'option' => array(
+				'value'    => true,
+				'selected' => true,
+			),
+			'p'      => array( 'class' => true ),
+		);
+	}
+
+	/**
+	 * Render a value-seeded search select (options load via JS at runtime).
+	 *
+	 * Used for PostOne's HS-code lookup and insurance discovery: the <select>
+	 * starts with only the saved value (plus an optional placeholder option)
+	 * and the admin JS (select2 ajax / loadDynamicSelect) populates it.
+	 *
+	 * @param string $slug       Carrier slug.
+	 * @param string $env_prefix Environment prefix.
+	 * @param array  $defaults   Saved default values (storage-keyed).
+	 * @param array  $field      Manifest field descriptor.
+	 * @param array  $widget     Widget configuration (input_class/input_style/empty_label).
+	 * @return void
+	 */
+	private function render_search_select_field( string $slug, string $env_prefix, array $defaults, array $field, array $widget ): void {
+		$key         = (string) $field['key'];
+		$wire_key    = (string) ( $field['wire_key'] ?? $key );
+		$storage_key = $wire_key;
+		$value       = $this->resolve_field_value( $slug, $defaults, $field );
+		$input_id    = $this->field_input_id( $slug, $env_prefix, $storage_key );
+		$input_class = isset( $widget['input_class'] ) ? (string) $widget['input_class'] : 'shipbg-setting-field';
+		$input_style = isset( $widget['input_style'] ) ? (string) $widget['input_style'] : '';
+		$label       = CarrierFieldLabels::get( $slug . '.' . $key );
+		$description = $this->resolve_field_description( $field );
 		?>
 		<tr>
 			<th scope="row">
-				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $field['label'] ); ?></label>
+				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
 			</th>
 			<td>
-				<select id="<?php echo esc_attr( $input_id ); ?>" class="<?php echo esc_attr( $input_class ); ?>" data-setting="<?php echo esc_attr( $key ); ?>"<?php echo '' !== $input_style ? ' style="' . esc_attr( $input_style ) . '"' : ''; ?>>
-					<?php
-					if ( ! empty( $field['preserve_saved_value'] ) && '' !== $value ) {
-						?>
+				<select id="<?php echo esc_attr( $input_id ); ?>" class="<?php echo esc_attr( $input_class ); ?>" data-setting="<?php echo esc_attr( $storage_key ); ?>"<?php echo '' !== $input_style ? ' style="' . esc_attr( $input_style ) . '"' : ''; ?>>
+					<?php if ( isset( $widget['empty_label'] ) ) { ?>
+						<option value=""><?php echo esc_html( (string) $widget['empty_label'] ); ?></option>
+					<?php } ?>
+					<?php if ( '' !== $value ) { ?>
 						<option value="<?php echo esc_attr( $value ); ?>" selected><?php echo esc_html( $value ); ?></option>
-						<?php
-					}
-					?>
-					<?php foreach ( $options as $option_value => $option_label ) { ?>
-						<option value="<?php echo esc_attr( (string) $option_value ); ?>" <?php selected( $value, (string) $option_value ); ?>><?php echo esc_html( $option_label ); ?></option>
 					<?php } ?>
 				</select>
-				<?php if ( ! empty( $field['description'] ) ) { ?>
-					<p class="description"><?php echo esc_html( $field['description'] ); ?></p>
+				<?php if ( '' !== $description ) { ?>
+					<p class="description"><?php echo esc_html( $description ); ?></p>
 				<?php } ?>
 			</td>
 		</tr>
@@ -1001,172 +1188,87 @@ class CarrierSettings {
 	}
 
 	/**
-	 * Render a checkbox field.
+	 * Render an office/pickup-point search field from a manifest descriptor.
 	 *
-	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix.
-	 * @param array  $defaults     Saved default values.
-	 * @param array  $field        Field definition.
+	 * Two widget styles exist, matching the legacy hand-rendered markup the
+	 * admin JS targets:
+	 *
+	 * - 'office_row_inline' (Speedy): a <tr> with th/td and a bare search
+	 *   select that carries data-setting + data-selected-office itself.
+	 * - 'office_row_panel' (Econt): a <tr> wrapping a panel with title, a
+	 *   search select, and a hidden input that carries data-setting.
+	 *
+	 * Unmapped office_search fields render a minimal value-seeded select so
+	 * the saved value still round-trips visibly.
+	 *
+	 * @param string $slug       Carrier slug.
+	 * @param string $env_prefix Environment prefix.
+	 * @param array  $defaults   Saved default values (storage-keyed).
+	 * @param array  $field      Manifest field descriptor.
+	 * @param array  $widget     Widget configuration.
 	 * @return void
 	 */
-	private function render_checkbox_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
-		$key       = $field['key'];
-		$value     = isset( $defaults[ $key ] ) ? (string) $defaults[ $key ] : (string) ( $field['default'] ?? '0' );
-		$id_suffix = $field['id_suffix'] ?? str_replace( '_', '-', $key );
-		$input_id  = 'shipbg-' . $env_prefix . $slug . '-' . $id_suffix;
-		?>
-		<tr>
-			<th scope="row">
-				<?php echo esc_html( $field['label'] ); ?>
-			</th>
-			<td>
-				<label>
-					<input
-						type="checkbox"
-						id="<?php echo esc_attr( $input_id ); ?>"
-						class="shipbg-setting-field"
-						data-setting="<?php echo esc_attr( $key ); ?>"
-						value="1"
-						<?php checked( '1', $value ); ?>
-					/>
-					<?php echo esc_html( $field['label_inline'] ?? '' ); ?>
-				</label>
-			</td>
-		</tr>
-		<?php
-	}
+	private function render_office_search_field( string $slug, string $env_prefix, array $defaults, array $field, array $widget ): void {
+		$key          = (string) $field['key'];
+		$wire_key     = (string) ( $field['wire_key'] ?? $key );
+		$storage_key  = $wire_key;
+		$value        = $this->resolve_field_value( $slug, $defaults, $field );
+		$label        = CarrierFieldLabels::get( $slug . '.' . $key );
+		$style        = isset( $widget['style'] ) ? (string) $widget['style'] : '';
+		$applies_when = isset( $field['applies_when'] ) && is_array( $field['applies_when'] ) ? $field['applies_when'] : array();
+		$depends      = ! empty( $applies_when ) ? $applies_when : ( isset( $widget['depends'] ) && is_array( $widget['depends'] ) ? $widget['depends'] : array() );
+		$row_hidden   = ! empty( $depends ) && ! $this->applies_when_met( $slug, $defaults, $depends );
+		$aw_json      = ! empty( $applies_when ) ? (string) wp_json_encode( $applies_when ) : '';
 
-	/**
-	 * Render an office/pickup-point search field.
-	 *
-	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix.
-	 * @param array  $defaults     Saved default values.
-	 * @param array  $field        Field definition.
-	 * @return void
-	 */
-	private function render_office_search_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
-		$key          = $field['key'];
-		$id_suffix    = $field['id_suffix'] ?? str_replace( '_', '-', $key );
-		$select_id    = 'shipbg-' . $env_prefix . $slug . '-' . $id_suffix;
-		$search_style = $field['search_style'] ?? '';
-		$search_class = $field['search_class'] ?? '';
-		$error_class  = $field['error_class'] ?? '';
-		$saved_value  = isset( $defaults[ $key ] ) ? (string) $defaults[ $key ] : '';
-
-		if ( ! empty( $field['panel_title'] ) ) {
+		if ( 'office_row_inline' === $style ) {
+			$row_id       = $this->field_input_id( $slug, $env_prefix, (string) $widget['row_id'] );
+			$select_id    = $this->field_input_id( $slug, $env_prefix, (string) $widget['select_id'] );
+			$search_style = isset( $widget['search_style'] ) ? (string) $widget['search_style'] : '';
+			$error_class  = isset( $widget['error_class'] ) ? (string) $widget['error_class'] : '';
 			?>
-			<h4 style="margin: 0 0 8px;"><?php echo esc_html( $field['panel_title'] ); ?></h4>
-			<p class="description" style="margin: 0 0 8px;"><?php echo esc_html( $field['panel_description'] ?? '' ); ?></p>
-			<?php
-		}
-
-		if ( ! empty( $field['hidden_key'] ) ) {
-			$hidden_key       = $field['hidden_key'];
-			$hidden_id_suffix = $field['hidden_id_suffix'] ?? str_replace( '_', '-', $hidden_key );
-			$hidden_id        = 'shipbg-' . $env_prefix . $slug . '-' . $hidden_id_suffix;
-			$hidden_value     = isset( $defaults[ $hidden_key ] ) ? (string) $defaults[ $hidden_key ] : '';
-			?>
-			<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( $search_class ); ?>"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>></select>
-			<input
-				type="hidden"
-				id="<?php echo esc_attr( $hidden_id ); ?>"
-				class="shipbg-setting-field"
-				data-setting="<?php echo esc_attr( $hidden_key ); ?>"
-				value="<?php echo esc_attr( $hidden_value ); ?>"
-			/>
-			<?php if ( '' !== $error_class ) { ?>
-				<p class="<?php echo esc_attr( $error_class ); ?> description" style="color:#a00; display:none;"></p>
-			<?php } ?>
+			<tr id="<?php echo esc_attr( $row_id ); ?>"<?php echo '' !== $aw_json ? ' data-shipbg-applies-when="' . esc_attr( $aw_json ) . '"' : ''; ?><?php echo $row_hidden ? ' style="display:none;"' : ''; ?>>
+				<th scope="row">
+					<label for="<?php echo esc_attr( $select_id ); ?>"><?php echo esc_html( $label ); ?></label>
+				</th>
+				<td>
+					<select
+						id="<?php echo esc_attr( $select_id ); ?>"
+						class="shipbg-setting-field <?php echo esc_attr( (string) $widget['search_class'] ); ?>"
+						data-setting="<?php echo esc_attr( $storage_key ); ?>"
+						data-selected-office="<?php echo esc_attr( $value ); ?>"
+						<?php echo '' !== $search_style ? 'style="' . esc_attr( $search_style ) . '"' : ''; ?>
+					></select>
+					<?php if ( '' !== $error_class ) { ?>
+						<p class="<?php echo esc_attr( $error_class ); ?> description" style="color:#a00; display:none;"></p>
+					<?php } ?>
+				</td>
+			</tr>
 			<?php
 			return;
 		}
-		?>
-		<th scope="row">
-			<label for="<?php echo esc_attr( $select_id ); ?>"><?php echo esc_html( $field['label'] ); ?></label>
-		</th>
-		<td>
-			<select
-				id="<?php echo esc_attr( $select_id ); ?>"
-				class="shipbg-setting-field <?php echo esc_attr( $search_class ); ?>"
-				data-setting="<?php echo esc_attr( $key ); ?>"
-				data-selected-office="<?php echo esc_attr( $saved_value ); ?>"
-				<?php echo '' !== $search_style ? 'style="' . esc_attr( $search_style ) . '"' : ''; ?>
-			></select>
-			<?php if ( ! empty( $field['description'] ) ) { ?>
-				<p class="description"><?php echo esc_html( $field['description'] ); ?></p>
-			<?php } ?>
-			<?php if ( '' !== $error_class ) { ?>
-				<p class="<?php echo esc_attr( $error_class ); ?> description" style="color:#a00; display:none;"></p>
-			<?php } ?>
-		</td>
-		<?php
-	}
 
-	/**
-	 * Render an agreement search field.
-	 *
-	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix.
-	 * @param array  $defaults     Saved default values.
-	 * @param array  $field        Field definition.
-	 * @return void
-	 */
-	private function render_agreement_search_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
-		$id_suffix        = $field['id_suffix'] ?? 'cod-agreement';
-		$select_id        = 'shipbg-' . $env_prefix . $slug . '-' . $id_suffix;
-		$hidden_key       = $field['hidden_key'];
-		$hidden_id_suffix = $field['hidden_id_suffix'] ?? str_replace( '_', '-', $hidden_key );
-		$hidden_id        = 'shipbg-' . $env_prefix . $slug . '-' . $hidden_id_suffix;
-		$search_style     = $field['search_style'] ?? '';
-		$hidden_value     = isset( $defaults[ $hidden_key ] ) ? (string) $defaults[ $hidden_key ] : '';
-		?>
-		<div class="shipbg-econt-agreement-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-			<h4 style="margin: 0 0 8px;"><?php echo esc_html( $field['panel_title'] ); ?></h4>
-			<p class="description" style="margin: 0 0 8px;"><?php echo esc_html( $field['panel_description'] ); ?></p>
-			<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( $field['search_class'] ); ?>"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>>
-				<option value=""><?php esc_html_e( '— Loading agreements… —', 'shipbg-for-woocommerce' ); ?></option>
-			</select>
-			<input
-				type="hidden"
-				id="<?php echo esc_attr( $hidden_id ); ?>"
-				class="shipbg-setting-field"
-				data-setting="<?php echo esc_attr( $hidden_key ); ?>"
-				value="<?php echo esc_attr( $hidden_value ); ?>"
-			/>
-			<p class="<?php echo esc_attr( $field['error_class'] ); ?> description" style="color:#a00; display:none;"></p>
-		</div>
-		<?php
-	}
-
-	/**
-	 * Render a group of fields whose visibility depends on another setting.
-	 *
-	 * @param string $slug         Carrier slug.
-	 * @param string $env_prefix   Environment prefix.
-	 * @param array  $defaults     Saved default values.
-	 * @param array  $field        Field definition.
-	 * @return void
-	 */
-	private function render_conditional_group_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
-		$depends_on    = $field['depends_on'] ?? '';
-		$depends_value = isset( $defaults[ $depends_on ] ) ? (string) $defaults[ $depends_on ] : '';
-		$show_when     = isset( $field['show_when'] ) ? (string) $field['show_when'] : null;
-		$show_when_not = isset( $field['show_when_not'] ) ? (string) $field['show_when_not'] : null;
-		$container_id  = $field['container_id'] ?? '';
-		$container     = 'shipbg-' . $env_prefix . $slug . '-' . $container_id;
-
-		if ( ! empty( $field['container_class'] ) ) {
-			$style = $field['container_style'] ?? '';
-			if ( null !== $show_when && $depends_value !== $show_when ) {
-				$style .= ( '' !== $style ? ' ' : '' ) . 'display:none;';
-			}
+		if ( 'office_row_panel' === $style ) {
+			$row_id       = $this->field_input_id( $slug, $env_prefix, (string) $widget['row_id'] );
+			$select_id    = $this->field_input_id( $slug, $env_prefix, (string) $widget['select_id'] );
+			$hidden_id    = $this->field_input_id( $slug, $env_prefix, (string) $widget['hidden_id'] );
+			$search_style = isset( $widget['search_style'] ) ? (string) $widget['search_style'] : '';
+			$error_class  = isset( $widget['error_class'] ) ? (string) $widget['error_class'] : '';
 			?>
-			<tr id="<?php echo esc_attr( $container ); ?>"<?php echo null !== $show_when && $depends_value !== $show_when ? ' style="display:none;"' : ''; ?>>
+			<tr id="<?php echo esc_attr( $row_id ); ?>"<?php echo '' !== $aw_json ? ' data-shipbg-applies-when="' . esc_attr( $aw_json ) . '"' : ''; ?><?php echo $row_hidden ? ' style="display:none;"' : ''; ?>>
 				<td colspan="2" style="padding: 0;">
-					<div class="<?php echo esc_attr( $field['container_class'] ); ?>"<?php echo '' !== ( $field['container_style'] ?? '' ) ? ' style="' . esc_attr( $field['container_style'] ) . '"' : ''; ?>>
-						<?php foreach ( $field['children'] as $child ) { ?>
-							<?php $this->render_field( $slug, $env_prefix, $defaults, $child ); ?>
+					<div class="<?php echo esc_attr( (string) $widget['panel_class'] ); ?>" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
+						<h4 style="margin: 0 0 8px;"><?php echo esc_html( $label ); ?></h4>
+						<p class="description" style="margin: 0 0 8px;"><?php echo esc_html( (string) ( $widget['panel_description'] ?? '' ) ); ?></p>
+						<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( (string) $widget['search_class'] ); ?>"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>></select>
+						<input
+							type="hidden"
+							id="<?php echo esc_attr( $hidden_id ); ?>"
+							class="shipbg-setting-field"
+							data-setting="<?php echo esc_attr( $storage_key ); ?>"
+							value="<?php echo esc_attr( $value ); ?>"
+						/>
+						<?php if ( '' !== $error_class ) { ?>
+							<p class="<?php echo esc_attr( $error_class ); ?> description" style="color:#a00; display:none;"></p>
 						<?php } ?>
 					</div>
 				</td>
@@ -1175,37 +1277,141 @@ class CarrierSettings {
 			return;
 		}
 
-		if ( false !== strpos( $container_id, 'obp-sub-fields' ) ) {
+		// Unmapped office_search: no JS hooks exist for it, so render a plain
+		// value-seeded select — the saved value round-trips and the missing
+		// search wiring is visible rather than silently dropped.
+		$input_id = $this->field_input_id( $slug, $env_prefix, $storage_key );
+		?>
+		<tr<?php echo '' !== $aw_json ? ' data-shipbg-applies-when="' . esc_attr( $aw_json ) . '"' : ''; ?><?php echo $row_hidden ? ' style="display:none;"' : ''; ?>>
+			<th scope="row">
+				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
+			</th>
+			<td>
+				<select id="<?php echo esc_attr( $input_id ); ?>" class="shipbg-setting-field" data-setting="<?php echo esc_attr( $storage_key ); ?>">
+					<?php if ( '' !== $value ) { ?>
+						<option value="<?php echo esc_attr( $value ); ?>" selected><?php echo esc_html( $value ); ?></option>
+					<?php } ?>
+				</select>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Render an async_select field from a manifest descriptor.
+	 *
+	 * With an 'agreement_panel' widget config (Econt COD agreement) this
+	 * reproduces the legacy standalone panel: a lookup select the admin JS
+	 * populates, plus a hidden input that carries data-setting. Unmapped
+	 * async_select fields render a minimal value-seeded select.
+	 *
+	 * @param string $slug       Carrier slug.
+	 * @param string $env_prefix Environment prefix.
+	 * @param array  $defaults   Saved default values (storage-keyed).
+	 * @param array  $field      Manifest field descriptor.
+	 * @param array  $widget     Widget configuration.
+	 * @return void
+	 */
+	private function render_async_select_field( string $slug, string $env_prefix, array $defaults, array $field, array $widget ): void {
+		$key         = (string) $field['key'];
+		$wire_key    = (string) ( $field['wire_key'] ?? $key );
+		$storage_key = $wire_key;
+		$value       = $this->resolve_field_value( $slug, $defaults, $field );
+		$style       = isset( $widget['style'] ) ? (string) $widget['style'] : '';
+
+		if ( 'agreement_panel' === $style ) {
+			$select_id    = $this->field_input_id( $slug, $env_prefix, (string) $widget['select_id'] );
+			$hidden_id    = $this->field_input_id( $slug, $env_prefix, (string) $widget['hidden_id'] );
+			$search_style = isset( $widget['search_style'] ) ? (string) $widget['search_style'] : '';
 			?>
-			<tr>
-				<td colspan="2" style="padding: 0;">
-					<div id="<?php echo esc_attr( $container ); ?>" style="<?php echo esc_attr( $field['container_style'] ?? 'display: none; padding: 0 12px;' ); ?>">
-						<table class="form-table" style="margin: 0;">
-							<tbody>
-								<?php foreach ( $field['children'] as $child ) { ?>
-									<?php $this->render_field( $slug, $env_prefix, $defaults, $child ); ?>
-								<?php } ?>
-							</tbody>
-						</table>
-					</div>
-				</td>
-			</tr>
+			<div class="<?php echo esc_attr( (string) $widget['panel_class'] ); ?>" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
+				<h4 style="margin: 0 0 8px;"><?php echo esc_html( (string) ( $widget['panel_title'] ?? '' ) ); ?></h4>
+				<p class="description" style="margin: 0 0 8px;"><?php echo esc_html( (string) ( $widget['panel_description'] ?? '' ) ); ?></p>
+				<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( (string) $widget['search_class'] ); ?>"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>>
+					<option value=""><?php esc_html_e( '— Loading agreements… —', 'shipbg-for-woocommerce' ); ?></option>
+				</select>
+				<input
+					type="hidden"
+					id="<?php echo esc_attr( $hidden_id ); ?>"
+					class="shipbg-setting-field"
+					data-setting="<?php echo esc_attr( $storage_key ); ?>"
+					value="<?php echo esc_attr( $value ); ?>"
+				/>
+				<p class="<?php echo esc_attr( (string) $widget['error_class'] ); ?> description" style="color:#a00; display:none;"></p>
+			</div>
 			<?php
 			return;
 		}
 
-		$style = '';
-		if ( null !== $show_when && $depends_value !== $show_when ) {
-			$style = 'display:none;';
-		}
-		if ( null !== $show_when_not && $depends_value === $show_when_not ) {
-			$style = 'display:none;';
-		}
+		// Unmapped async_select: no JS hooks exist for it — render a plain
+		// value-seeded select so the saved value still round-trips visibly.
+		$label    = CarrierFieldLabels::get( $slug . '.' . $key );
+		$input_id = $this->field_input_id( $slug, $env_prefix, $storage_key );
 		?>
-		<tr id="<?php echo esc_attr( $container ); ?>"<?php echo '' !== $style ? ' style="' . esc_attr( $style ) . '"' : ''; ?>>
-			<?php foreach ( $field['children'] as $child ) { ?>
-				<?php $this->render_field( $slug, $env_prefix, $defaults, $child ); ?>
-			<?php } ?>
+		<div style="margin: 8px 0;">
+			<label for="<?php echo esc_attr( $input_id ); ?>" style="display: block; margin-bottom: 4px; font-weight: 600;"><?php echo esc_html( $label ); ?></label>
+			<select id="<?php echo esc_attr( $input_id ); ?>" class="shipbg-setting-field" data-setting="<?php echo esc_attr( $storage_key ); ?>">
+				<?php if ( '' !== $value ) { ?>
+					<option value="<?php echo esc_attr( $value ); ?>" selected><?php echo esc_html( $value ); ?></option>
+				<?php } ?>
+			</select>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Resolve a manifest field description through the label catalog.
+	 *
+	 * Manifest descriptions may be literal text or a label-catalog key (e.g.
+	 * 'econt.holiday_delivery_day.desc'); CarrierFieldLabels::get() returns
+	 * the input unchanged on a catalog miss, so both cases pass through.
+	 *
+	 * @param array $field Manifest field descriptor.
+	 * @return string Resolved description ('' when none).
+	 */
+	private function resolve_field_description( array $field ): string {
+		$description = isset( $field['description'] ) ? (string) $field['description'] : '';
+
+		return '' !== $description ? CarrierFieldLabels::get( $description ) : '';
+	}
+
+	/**
+	 * Render the BoxNow COD gate checkbox.
+	 *
+	 * Plugin-local, deliberately NOT manifest-driven: `cod_enabled` never
+	 * reaches a carrier wire body. It is a plugin-side safety gate consumed by
+	 * ShipBGShippingMethod, which forces payment_mode back to 'prepaid' when
+	 * the merchant has no BoxNow COD contract (BoxNow rejects ineligible COD
+	 * shipments with error P411). Because it is not a carrier option, the
+	 * backend manifest does not list it — it is hand-rendered here with its
+	 * legacy data-setting key.
+	 *
+	 * @param string $env_prefix Environment prefix.
+	 * @param array  $defaults   Saved default values (storage-keyed).
+	 * @return void
+	 */
+	private function render_boxnow_cod_gate_row( string $env_prefix, array $defaults ): void {
+		$value      = isset( $defaults['cod_enabled'] ) ? (string) $defaults['cod_enabled'] : '0';
+		$is_checked = '' !== $value && '0' !== $value;
+		$input_id   = $this->field_input_id( 'boxnow', $env_prefix, 'cod-enabled' );
+		?>
+		<tr>
+			<th scope="row">
+				<?php esc_html_e( 'Cash on Delivery', 'shipbg-for-woocommerce' ); ?>
+			</th>
+			<td>
+				<label>
+					<input
+						type="checkbox"
+						id="<?php echo esc_attr( $input_id ); ?>"
+						class="shipbg-setting-field"
+						data-setting="cod_enabled"
+						value="1"
+						<?php checked( $is_checked ); ?>
+					/>
+					<?php esc_html_e( 'Enable COD for BoxNow (requires BoxNow contract with COD)', 'shipbg-for-woocommerce' ); ?>
+				</label>
+			</td>
 		</tr>
 		<?php
 	}
@@ -1229,14 +1435,14 @@ class CarrierSettings {
 				return array(
 					'wrapper_class' => 'shipbg-postone-defaults',
 					'title'         => __( 'PostOne Shipment Defaults', 'shipbg-for-woocommerce' ),
-					'description'   => __( 'Default values applied to all PostOne shipments. Can be overridden per order.', 'shipbg-for-woocommerce' ),
+					'description'   => __( 'Default options applied to all PostOne shipments. These can be overridden per order.', 'shipbg-for-woocommerce' ),
 					'table_style'   => 'margin: 0;',
 				);
 			case 'speedy':
 				return array(
 					'wrapper_class' => 'shipbg-speedy-defaults',
 					'title'         => __( 'Speedy Shipment Defaults', 'shipbg-for-woocommerce' ),
-					'description'   => __( 'Default values applied to all Speedy shipments. Can be overridden per order.', 'shipbg-for-woocommerce' ),
+					'description'   => __( 'Default options applied to all Speedy shipments. These can be overridden per order.', 'shipbg-for-woocommerce' ),
 					'table_style'   => 'margin: 0;',
 				);
 			case 'econt':
@@ -1245,6 +1451,20 @@ class CarrierSettings {
 					'title'         => __( 'Econt Shipment Defaults', 'shipbg-for-woocommerce' ),
 					'description'   => __( 'Default options applied to all Econt shipments. These can be overridden per order.', 'shipbg-for-woocommerce' ),
 					'table_style'   => '',
+				);
+			case 'sameday':
+				return array(
+					'wrapper_class' => 'shipbg-sameday-defaults',
+					'title'         => __( 'Sameday Shipment Defaults', 'shipbg-for-woocommerce' ),
+					'description'   => __( 'Default options applied to all Sameday shipments. These can be overridden per order.', 'shipbg-for-woocommerce' ),
+					'table_style'   => 'margin: 0;',
+				);
+			case 'pigeon':
+				return array(
+					'wrapper_class' => 'shipbg-pigeon-defaults',
+					'title'         => __( 'Pigeon Shipment Defaults', 'shipbg-for-woocommerce' ),
+					'description'   => __( 'Default options applied to all Pigeon shipments. These can be overridden per order.', 'shipbg-for-woocommerce' ),
+					'table_style'   => 'margin: 0;',
 				);
 			default:
 				return array();

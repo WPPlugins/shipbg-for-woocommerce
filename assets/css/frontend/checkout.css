@@ -181,8 +181,16 @@
   display: block;
 }
 .shipbg-pickup-search-results .shipbg-search-result-item {
-  padding: 10px 12px;
+  width: 100%;
+  margin: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  border: 0;
   border-bottom: 1px solid #f0f0f0;
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 10px 12px;
   cursor: pointer;
   display: flex;
   align-items: center;

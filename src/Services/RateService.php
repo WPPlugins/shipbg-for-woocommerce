@@ -197,30 +197,6 @@ class RateService {
 	}
 
 	/**
-	 * Get the cheapest rate, optionally filtered by service type.
-	 *
-	 * @param  array<int, array<string, mixed>> $rates  Rate data.
-	 * @param  string                           $service_type  Optional service type filter.
-	 * @return array<string, mixed>|null
-	 */
-	public function get_cheapest_rate( array $rates, string $service_type = '' ): ?array {
-		if ( '' !== $service_type ) {
-			$rates = array_values(
-				array_filter(
-					$rates,
-					static function ( $rate ) use ( $service_type ) {
-						return is_array( $rate ) && isset( $rate['service_type'] ) && $service_type === (string) $rate['service_type'];
-					}
-				)
-			);
-		}
-
-		$rates = $this->sort_rates_by_amount( $rates );
-
-		return isset( $rates[0] ) ? $rates[0] : null;
-	}
-
-	/**
 	 * Get rates filtered by carrier slug.
 	 *
 	 * @param  array<int, array<string, mixed>> $rates  Rate data.

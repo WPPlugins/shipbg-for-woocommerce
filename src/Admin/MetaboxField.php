@@ -35,6 +35,11 @@ class MetaboxField {
 		);
 		if ( ! $is_create ) {
 			$attrs['disabled'] = 'disabled';
+			// Marks the field as locked by the create-state (a shipment exists),
+			// so the visibility evaluator never re-enables it when showing a
+			// conditional field. Without this, applyVisibility's `disabled =
+			// !show` would defeat the read-only state of a generated shipment.
+			$attrs['data-shipbg-locked'] = '1';
 		}
 		return array_merge( $attrs, $extra );
 	}

@@ -55,6 +55,30 @@ class ShipBGBlocksExtend {
 
 		$this->add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( $this, 'update_order_from_request' ), 10, 2 );
 		$this->add_filter( 'woocommerce_cart_shipping_packages', array( $this, 'add_pickup_point_to_packages' ) );
+
+		// Flag block-checkout context once per page request, at template_redirect:
+		// the main query has run so get_queried_object() reliably resolves to the
+		// rendered page, and the flag then persists through the cart preload (where
+		// get_post()/has_block() are unstable inside the inner REST dispatch). Fires
+		// only for front-end page renders — never for the classic checkout shortcode
+		// (no checkout block) nor for Store API XHRs (those skip template_redirect
+		// and are covered by is_store_api_request()).
+		$this->add_action( 'template_redirect', array( $this, 'maybe_mark_block_render' ) );
+	}
+
+	/**
+	 * Mark the request as block-checkout context when the rendered page contains
+	 * the checkout block.
+	 */
+	public function maybe_mark_block_render(): void {
+		if ( ! \function_exists( 'has_block' ) || ! \function_exists( 'get_queried_object' ) ) {
+			return;
+		}
+
+		$queried = \get_queried_object();
+		if ( null !== $queried && \has_block( 'woocommerce/checkout', $queried ) ) {
+			BlockCheckoutContext::mark_block_render();
+		}
 	}
 
 	/**
@@ -217,7 +241,16 @@ class ShipBGBlocksExtend {
 		$pickup_carrier  = '';
 
 		if ( \is_array( $pickup_point ) ) {
-			$pickup_point_id = isset( $pickup_point['id'] ) ? (string) $pickup_point['id'] : '';
+			// Prefer the carrier's NATIVE office id (carrier_point_id): the backend
+			// resolves it to each carrier's wire office field for EVERY carrier
+			// (sameday lockerLastMile, pigeon delivery_office_id, boxnow destination,
+			// econt id->code). The universal pickup_points UUID is only resolved
+			// server-side for Econt, so persisting the bare UUID left non-Econt
+			// door-to-office shipments with no office (carrier 400s). Classic
+			// checkout likewise persists the native carrier id.
+			$native_id       = isset( $pickup_point['carrier_point_id'] ) ? (string) $pickup_point['carrier_point_id'] : '';
+			$universal_id    = isset( $pickup_point['id'] ) ? (string) $pickup_point['id'] : '';
+			$pickup_point_id = '' !== $native_id ? $native_id : $universal_id;
 			$pickup_carrier  = isset( $pickup_point['carrier'] ) ? (string) $pickup_point['carrier'] : '';
 		}
 
@@ -230,14 +263,26 @@ class ShipBGBlocksExtend {
 		// which must never be treated as a free-text fallback.
 		$original_id_empty = ( '' === $pickup_point_id );
 
-		// Guard against a pickup point from a different carrier (stale session).
-		// Skip the guard when id is empty (free-text fallback point has no id).
-		if ( '' !== $pickup_point_id && '' !== $pickup_carrier && \strpos( $pickup_point_id, $pickup_carrier ) !== 0 ) {
+		// Guard against a stale pickup point from a different carrier. This
+		// applies ONLY to the legacy composite id format (`carrier:type:pointid`),
+		// where the carrier is encoded as the id prefix. The universal format is
+		// a bare pickup_points UUID that carries no carrier prefix — the carrier
+		// travels in its own field — so the prefix check would wrongly zero every
+		// real UUID office (the block checkout always sends UUIDs). Skip the guard
+		// when id is empty (free-text fallback point has no id).
+		$is_legacy_composite = ( false !== \strpos( $pickup_point_id, ':' ) );
+		if (
+			'' !== $pickup_point_id
+			&& '' !== $pickup_carrier
+			&& $is_legacy_composite
+			&& \strpos( $pickup_point_id, $pickup_carrier ) !== 0
+		) {
 			$pickup_point_id = '';
 		}
 
 		if ( '' !== $pickup_point_id ) {
-			// (a) Real office: id present and matches carrier prefix.
+			// (a) Real office: a universal pickup_points UUID, or a legacy
+			// composite id whose carrier prefix matched.
 			$order->update_meta_data( '_shipbg_pickup_point_id', $pickup_point_id );
 
 			$pp_name = $pickup_name;
@@ -436,8 +481,19 @@ class ShipBGBlocksExtend {
 			$pickup_id = (string) $pickup_point['id'];
 		}
 
+		// Surface discriminator: WooCommerce caches shipping rates by a hash of
+		// the package, and classic + block checkout otherwise produce an
+		// identical hash (same cart, same destination). Whichever surface
+		// computes rates first then leaks its shape to the other from the shared
+		// cache — block checkout would show the classic binary
+		// to_address/pickup_point rates instead of the per-carrier set (until a
+		// refresh recomputed in block context). Tagging the package with the
+		// surface keeps block-context rates in their own cache entry.
+		$surface = BlockCheckoutContext::is_block_request() ? 'block' : 'classic';
+
 		foreach ( $packages as &$package ) {
 			$package['shipbg_pickup_point'] = $pickup_id;
+			$package['shipbg_surface']      = $surface;
 		}
 
 		return $packages;

@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
+class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
 {
     public static $prefixLengthsPsr4 = array (
         'S' =>
@@ -45,7 +45,6 @@ class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
         'ShipBG\\WooCommerce\\API\\Endpoints\\ShippingZoneEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/ShippingZoneEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\TrackingEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/TrackingEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\TrackingRefreshEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/TrackingRefreshEndpoint.php',
-        'ShipBG\\WooCommerce\\API\\Endpoints\\WebhookEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/WebhookEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\WizardEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/WizardEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Exceptions\\ApiException' => __DIR__ . '/../..' . '/src/API/Exceptions/ApiException.php',
         'ShipBG\\WooCommerce\\API\\Exceptions\\AuthenticationException' => __DIR__ . '/../..' . '/src/API/Exceptions/AuthenticationException.php',
@@ -56,7 +55,9 @@ class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
         'ShipBG\\WooCommerce\\API\\Exceptions\\ValidationException' => __DIR__ . '/../..' . '/src/API/Exceptions/ValidationException.php',
         'ShipBG\\WooCommerce\\API\\RestController' => __DIR__ . '/../..' . '/src/API/RestController.php',
         'ShipBG\\WooCommerce\\Admin\\BulkOperationsPage' => __DIR__ . '/../..' . '/src/Admin/BulkOperationsPage.php',
+        'ShipBG\\WooCommerce\\Admin\\CarrierFieldLabels' => __DIR__ . '/../..' . '/src/Admin/CarrierFieldLabels.php',
         'ShipBG\\WooCommerce\\Admin\\CarrierFieldRegistry' => __DIR__ . '/../..' . '/src/Admin/CarrierFieldRegistry.php',
+        'ShipBG\\WooCommerce\\Admin\\CarrierFieldRenderer' => __DIR__ . '/../..' . '/src/Admin/CarrierFieldRenderer.php',
         'ShipBG\\WooCommerce\\Admin\\CarrierRoutingPage' => __DIR__ . '/../..' . '/src/Admin/CarrierRoutingPage.php',
         'ShipBG\\WooCommerce\\Admin\\CarrierSettings' => __DIR__ . '/../..' . '/src/Admin/CarrierSettings.php',
         'ShipBG\\WooCommerce\\Admin\\CheckoutFieldsNotice' => __DIR__ . '/../..' . '/src/Admin/CheckoutFieldsNotice.php',
@@ -70,6 +71,7 @@ class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
         'ShipBG\\WooCommerce\\Admin\\SetupWizard' => __DIR__ . '/../..' . '/src/Admin/SetupWizard.php',
         'ShipBG\\WooCommerce\\Admin\\ShippingCalculationNotice' => __DIR__ . '/../..' . '/src/Admin/ShippingCalculationNotice.php',
         'ShipBG\\WooCommerce\\Admin\\ShippingZoneSetup' => __DIR__ . '/../..' . '/src/Admin/ShippingZoneSetup.php',
+        'ShipBG\\WooCommerce\\Blocks\\BlockCheckoutContext' => __DIR__ . '/../..' . '/src/Blocks/BlockCheckoutContext.php',
         'ShipBG\\WooCommerce\\Blocks\\ShipBGBlocksExtend' => __DIR__ . '/../..' . '/src/Blocks/ShipBGBlocksExtend.php',
         'ShipBG\\WooCommerce\\Blocks\\ShipBGBlocksIntegration' => __DIR__ . '/../..' . '/src/Blocks/ShipBGBlocksIntegration.php',
         'ShipBG\\WooCommerce\\Core\\Activator' => __DIR__ . '/../..' . '/src/Core/Activator.php',
@@ -122,9 +124,9 @@ class ComposerStaticInit7dca3e2789ba21a03e674d0986739554
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit7dca3e2789ba21a03e674d0986739554::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit7dca3e2789ba21a03e674d0986739554::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit7dca3e2789ba21a03e674d0986739554::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitf1276c6aff57dd7fcef11e491da58998::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitf1276c6aff57dd7fcef11e491da58998::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitf1276c6aff57dd7fcef11e491da58998::$classMap;
 
         }, null, ClassLoader::class);
     }
