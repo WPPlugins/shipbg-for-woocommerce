@@ -45,8 +45,23 @@ $shipbg_location_name = ! empty( $option['location_name'] )
 
 $shipbg_price       = isset( $option['price'] ) && is_array( $option['price'] ) ? $option['price'] : array();
 $shipbg_price_cents = isset( $shipbg_price['amount'] ) ? (int) $shipbg_price['amount'] : 0;
+$shipbg_price_value = $shipbg_price_cents / 100;
+
+$shipbg_wc   = function_exists( 'WC' ) ? WC() : null;
+$shipbg_cart = is_object( $shipbg_wc ) && isset( $shipbg_wc->cart ) ? $shipbg_wc->cart : null;
+if (
+	function_exists( 'wc_tax_enabled' )
+	&& wc_tax_enabled()
+	&& is_object( $shipbg_cart )
+	&& method_exists( $shipbg_cart, 'display_prices_including_tax' )
+	&& $shipbg_cart->display_prices_including_tax()
+	&& class_exists( 'WC_Tax' )
+) {
+	$shipbg_price_value += array_sum( \WC_Tax::calc_shipping_tax( $shipbg_price_value, \WC_Tax::get_shipping_tax_rates() ) );
+}
+
 // Format the price using WC helpers so it picks up the site's currency format.
-$shipbg_price_formatted = wc_price( $shipbg_price_cents / 100 );
+$shipbg_price_formatted = wc_price( $shipbg_price_value );
 
 $shipbg_card_classes = array( 'shipbg-recommendation' );
 if ( $is_selected ) {

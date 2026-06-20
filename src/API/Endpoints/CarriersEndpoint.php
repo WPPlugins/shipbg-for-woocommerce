@@ -413,6 +413,21 @@ class CarriersEndpoint extends RestController {
 			}
 		}
 
+		$settings_payload = $this->normalise_carrier_settings( (string) $carrier, $carrier_settings );
+		$missing_sender   = $this->missing_sender_fields( $settings_payload );
+		if ( ! empty( $missing_sender ) ) {
+			return $this->error_response(
+				'missing_sender',
+				sprintf(
+					/* translators: %s: comma-separated sender fields. */
+					__( 'Sender details are required for this carrier: %s', 'shipbg-for-woocommerce' ),
+					implode( ', ', $missing_sender )
+				),
+				400,
+				array( 'missing_fields' => $missing_sender )
+			);
+		}
+
 		try {
 			$account = null;
 			$updated = false;
@@ -425,57 +440,8 @@ class CarriersEndpoint extends RestController {
 				if ( ! empty( $credentials ) || $verify ) {
 					$update_data['credentials'] = $credentials;
 				}
-				if ( ! empty( $carrier_settings ) ) {
-					$settings_payload = array();
-
-					if ( isset( $carrier_settings['allowed_delivery_methods'] ) ) {
-						$raw_methods                                  = $carrier_settings['allowed_delivery_methods'];
-						$settings_payload['allowed_delivery_methods'] = '' !== $raw_methods
-						? array_filter( explode( ',', $raw_methods ) )
-						: array();
-						unset( $carrier_settings['allowed_delivery_methods'] );
-					}
-
-					if ( isset( $carrier_settings['excluded_countries'] ) ) {
-						$raw_countries                          = trim( (string) $carrier_settings['excluded_countries'] );
-						$settings_payload['excluded_countries'] = '' !== $raw_countries
-						? array_values( array_filter( array_map( 'strtoupper', array_map( 'trim', explode( ',', $raw_countries ) ) ) ) )
-						: array();
-						unset( $carrier_settings['excluded_countries'] );
-					}
-
-					if ( 'speedy' === $carrier && array_key_exists( 'sender_account', $carrier_settings ) ) {
-						$raw_sender = (string) $carrier_settings['sender_account'];
-						if ( 'private_person' === $raw_sender ) {
-							$settings_payload['sender_config'] = array(
-								'sender_type' => 'private_person',
-								'client_id'   => null,
-							);
-						} elseif ( '' !== $raw_sender ) {
-							$settings_payload['sender_config'] = array(
-								'sender_type' => 'company',
-								'client_id'   => (int) $raw_sender,
-							);
-						}
-						unset( $carrier_settings['sender_account'] );
-					}
-
-					if ( 'sameday' === $carrier && array_key_exists( 'pickup_point_id', $carrier_settings ) ) {
-						$raw_pickup                                = trim( (string) $carrier_settings['pickup_point_id'] );
-						$existing_sender_config                    = isset( $settings_payload['sender_config'] ) && is_array( $settings_payload['sender_config'] )
-							? $settings_payload['sender_config']
-							: array();
-						$existing_sender_config['pickup_point_id'] = '' === $raw_pickup ? null : $raw_pickup;
-						$settings_payload['sender_config']         = $existing_sender_config;
-						unset( $carrier_settings['pickup_point_id'] );
-					}
-
-					if ( ! empty( $carrier_settings ) ) {
-						$settings_key                      = $carrier . '_defaults';
-						$settings_payload[ $settings_key ] = $carrier_settings;
-					}
-
-						$update_data['settings'] = $settings_payload;
+				if ( ! empty( $settings_payload ) ) {
+					$update_data['settings'] = $settings_payload;
 				}
 
 				try {
@@ -498,7 +464,8 @@ class CarriersEndpoint extends RestController {
 					$carrier,
 					$name,
 					$credentials,
-					$is_test
+					$is_test,
+					$settings_payload
 				);
 			}
 
@@ -515,6 +482,95 @@ class CarriersEndpoint extends RestController {
 		} catch ( \InvalidArgumentException $e ) {
 			return $this->error_response( 'invalid_argument', $e->getMessage(), 400 );
 		}
+	}
+
+	/**
+	 * Normalize flat plugin form settings into backend courier_accounts.settings.
+	 *
+	 * @param string               $carrier Carrier slug.
+	 * @param array<string, mixed> $carrier_settings Raw form settings.
+	 * @return array<string, mixed>
+	 */
+	private function normalise_carrier_settings( string $carrier, array $carrier_settings ): array {
+		$settings_payload = array();
+
+		if ( isset( $carrier_settings['sender'] ) && is_array( $carrier_settings['sender'] ) ) {
+			$settings_payload['sender'] = array_filter(
+				$carrier_settings['sender'],
+				static fn( $value ): bool => null !== $value && '' !== $value
+			);
+			unset( $carrier_settings['sender'] );
+		}
+
+		if ( isset( $carrier_settings['allowed_delivery_methods'] ) ) {
+			$raw_methods                                  = $carrier_settings['allowed_delivery_methods'];
+			$settings_payload['allowed_delivery_methods'] = '' !== $raw_methods
+				? array_filter( explode( ',', $raw_methods ) )
+				: array();
+			unset( $carrier_settings['allowed_delivery_methods'] );
+		}
+
+		if ( isset( $carrier_settings['excluded_countries'] ) ) {
+			$raw_countries                          = trim( (string) $carrier_settings['excluded_countries'] );
+			$settings_payload['excluded_countries'] = '' !== $raw_countries
+				? array_values( array_filter( array_map( 'strtoupper', array_map( 'trim', explode( ',', $raw_countries ) ) ) ) )
+				: array();
+			unset( $carrier_settings['excluded_countries'] );
+		}
+
+		if ( 'speedy' === $carrier && array_key_exists( 'sender_account', $carrier_settings ) ) {
+			$raw_sender = (string) $carrier_settings['sender_account'];
+			if ( 'private_person' === $raw_sender ) {
+				$settings_payload['sender_config'] = array(
+					'sender_type' => 'private_person',
+					'client_id'   => null,
+				);
+			} elseif ( '' !== $raw_sender ) {
+				$settings_payload['sender_config'] = array(
+					'sender_type' => 'company',
+					'client_id'   => (int) $raw_sender,
+				);
+			}
+			unset( $carrier_settings['sender_account'] );
+		}
+
+		if ( 'sameday' === $carrier && array_key_exists( 'pickup_point_id', $carrier_settings ) ) {
+			$raw_pickup                                = trim( (string) $carrier_settings['pickup_point_id'] );
+			$existing_sender_config                    = isset( $settings_payload['sender_config'] ) && is_array( $settings_payload['sender_config'] )
+				? $settings_payload['sender_config']
+				: array();
+			$existing_sender_config['pickup_point_id'] = '' === $raw_pickup ? null : $raw_pickup;
+			$settings_payload['sender_config']         = $existing_sender_config;
+			unset( $carrier_settings['pickup_point_id'] );
+		}
+
+		if ( ! empty( $carrier_settings ) ) {
+			$settings_key                      = $carrier . '_defaults';
+			$settings_payload[ $settings_key ] = $carrier_settings;
+		}
+
+		return $settings_payload;
+	}
+
+	/**
+	 * Return required sender fields that are missing from the account settings.
+	 *
+	 * @param array<string, mixed> $settings Account settings payload.
+	 * @return list<string>
+	 */
+	private function missing_sender_fields( array $settings ): array {
+		$sender = isset( $settings['sender'] ) && is_array( $settings['sender'] )
+			? $settings['sender']
+			: array();
+
+		$missing = array();
+		foreach ( array( 'name', 'phone', 'city', 'country_code' ) as $field ) {
+			if ( empty( $sender[ $field ] ) ) {
+				$missing[] = $field;
+			}
+		}
+
+		return $missing;
 	}
 
 	/**

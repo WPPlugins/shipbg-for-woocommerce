@@ -812,6 +812,132 @@
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
 }
+.shipbg-rate-scenario-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+}
+.shipbg-rate-scenario-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-shrink: 0;
+}
+.shipbg-rate-scenario.is-editing .shipbg-rate-scenario-actions {
+	display: none;
+}
+.shipbg-rate-address-summary {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 24px;
+	color: #50575e;
+	font-size: 13px;
+	line-height: 1.4;
+}
+.shipbg-rate-address-summary .dashicons {
+	width: 16px;
+	height: 16px;
+	color: #787c82;
+	font-size: 16px;
+}
+.shipbg-rate-scenario.is-editing .shipbg-rate-address-summary {
+	display: none;
+}
+.shipbg-rate-address-form {
+	display: none;
+	grid-template-columns: repeat( 6, minmax( 0, 1fr ) );
+	gap: 8px;
+	padding: 10px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+.shipbg-rate-scenario.is-editing .shipbg-rate-address-form {
+	display: grid;
+}
+.shipbg-rate-address-field {
+	display: flex;
+	flex-direction: column;
+	grid-column: span 2;
+	gap: 4px;
+	min-width: 0;
+}
+.shipbg-rate-address-field.is-short {
+	grid-column: span 1;
+}
+.shipbg-rate-address-field.is-wide {
+	grid-column: 1 / -1;
+}
+.shipbg-rate-address-field span {
+	color: #50575e;
+	font-size: 12px;
+	line-height: 1.2;
+}
+.shipbg-rate-address-field input.regular-text,
+.shipbg-rate-address-field select {
+	width: 100%;
+	min-height: 32px;
+	margin: 0;
+}
+.shipbg-rate-address-field .select2-container,
+.shipbg-rate-address-field .selectWoo-container {
+	width: 100% !important;
+}
+.shipbg-rate-address-field select.select2-hidden-accessible {
+	position: absolute !important;
+	width: 1px !important;
+	height: 1px !important;
+	min-height: 1px !important;
+	padding: 0 !important;
+	margin: -1px !important;
+	overflow: hidden !important;
+	clip: rect(0, 0, 0, 0) !important;
+	border: 0 !important;
+}
+.shipbg-rate-address-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	grid-column: 1 / -1;
+	gap: 8px 10px;
+	margin-top: 2px;
+}
+.shipbg-rate-address-form .select2-dropdown,
+.shipbg-rate-address-form .selectWoo-dropdown {
+	min-width: 100%;
+	z-index: 100100;
+}
+.shipbg-rate-address-form .select2-results__option,
+.shipbg-rate-address-form .selectWoo-results__option {
+	margin: 0;
+	padding: 6px 8px;
+}
+
+@media (max-width: 782px) {
+	.shipbg-rate-scenario-head {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.shipbg-rate-scenario-actions {
+		justify-content: flex-start;
+	}
+	.shipbg-rate-address-form {
+		grid-template-columns: repeat( 2, minmax( 0, 1fr ) );
+	}
+	.shipbg-rate-address-field,
+	.shipbg-rate-address-field.is-short {
+		grid-column: span 1;
+	}
+	.shipbg-rate-address-field.is-wide {
+		grid-column: 1 / -1;
+	}
+	.shipbg-rate-address-actions {
+		align-items: center;
+		flex-direction: row;
+	}
+}
 
 /* Loading spinner — used in rate-verification and preflight check headers */
 .shipbg-spinner {
@@ -863,6 +989,15 @@
 #shipbg-rate-verification.is-complete.has-failure {
 	border: 1px solid #f4c2c2;
 	background: #fcf4f4;
+	border-radius: 6px;
+}
+
+/* When a state class turns the section into a bordered box, the base only sets
+   padding-top — give it full padding so the heading/desc/rows aren't glued to
+   the box edges. */
+#shipbg-rate-verification.is-loading,
+#shipbg-rate-verification.is-complete.has-failure {
+	padding: 16px 18px;
 }
 
 .shipbg-preflight-loading {

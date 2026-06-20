@@ -47,11 +47,13 @@ class CarrierService {
 		'econt'   => 'Econt Express',
 		'speedy'  => 'Speedy',
 		'boxnow'  => 'BoxNow',
+		'pigeon'  => 'Pigeon',
 		'sameday' => 'Sameday',
+		'postone' => 'PostOne',
+		// Coming soon — kept last so they sort to the bottom everywhere
+		// (wizard + settings iterate this map's order via get_supported_carriers()).
 		'bgpost'  => 'Bulgarian Posts',
 		'a1post'  => 'A1 Post',
-		'postone' => 'PostOne',
-		'pigeon'  => 'Pigeon',
 	);
 
 	/**
@@ -263,11 +265,12 @@ class CarrierService {
 	 * @param  string                $name  Human-readable label for the account.
 	 * @param  array<string, string> $credentials  Carrier-specific credentials.
 	 * @param  bool                  $is_test  Whether this is a sandbox/test account.
+	 * @param  array<string, mixed>  $settings Account settings.
 	 * @return array<string, mixed> Created carrier account data.
 	 *
 	 * @throws \InvalidArgumentException If the carrier slug is not supported.
 	 */
-	public function create_account( string $carrier, string $name, array $credentials, bool $is_test = false ): array {
+	public function create_account( string $carrier, string $name, array $credentials, bool $is_test = false, array $settings = array() ): array {
 		if ( ! isset( self::CARRIERS[ $carrier ] ) ) {
 			throw new \InvalidArgumentException(
 				sprintf(
@@ -294,6 +297,7 @@ class CarrierService {
 				'carrier'     => $carrier,
 				'name'        => $name,
 				'credentials' => $credentials,
+				'settings'    => $settings,
 				'is_test'     => $is_test,
 				'is_active'   => true,
 			)

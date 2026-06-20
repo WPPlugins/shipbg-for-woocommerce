@@ -188,8 +188,68 @@
 	border: 1px solid #d63638;
 }
 
+.shipbg-concierge-offer.notice {
+	display: flex;
+	align-items: flex-start;
+	flex-direction: column;
+	gap: 12px;
+	max-width: 760px;
+	margin: 0 0 18px;
+	padding: 12px 44px 12px 14px;
+	border-left-color: #72aee6;
+	position: relative;
+}
+
+.shipbg-step-card .shipbg-concierge-offer {
+	max-width: none;
+	margin: 16px 0 20px;
+}
+
+.shipbg-concierge-offer.notice.is-pending {
+	border-left-color: #00a32a;
+}
+
+.shipbg-concierge-offer__content {
+	min-width: 0;
+}
+
+.shipbg-concierge-offer__content strong {
+	display: block;
+	margin: 0 0 4px;
+	color: #151c28;
+	font-size: 14px;
+	line-height: 1.35;
+}
+
+.shipbg-concierge-offer__content p,
+.shipbg-concierge-offer__message {
+	margin: 0;
+	color: #50575e;
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+.shipbg-concierge-offer__actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 8px;
+}
+
+.shipbg-concierge-offer__message {
+	flex-basis: 100%;
+}
+
+.shipbg-concierge-offer__message.is-error {
+	color: #b32d2e;
+}
+
 
 @media (max-width: 782px) {
+	.shipbg-concierge-offer__actions {
+		flex-wrap: wrap;
+	}
+
 	/* Modal */
 	#shipbg-rule-modal-inner, .shipbg-modal-inner {
 		min-width: unset !important;

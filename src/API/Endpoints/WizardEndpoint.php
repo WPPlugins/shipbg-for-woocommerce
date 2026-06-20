@@ -17,10 +17,10 @@ use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Admin\CheckoutFieldsNotice;
 use ShipBG\WooCommerce\Admin\ShippingZoneSetup;
 use ShipBG\WooCommerce\Core\Plugin;
-use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\RecipientAddressMapper;
 
 /**
  * Wizard Endpoint class
@@ -82,18 +82,6 @@ class WizardEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'check_carriers' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
-				),
-			)
-		);
-
-		register_rest_route(
-			$this->namespace,
-			'/' . $this->rest_base . '/sender',
-			array(
-				array(
-					'methods'             => \WP_REST_Server::CREATABLE,
-					'callback'            => array( $this, 'save_sender' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 				),
 			)
@@ -180,7 +168,7 @@ class WizardEndpoint extends RestController {
 	 */
 	public function save_step( \WP_REST_Request $request ) {
 		$step = $request->get_param( 'step' );
-		update_option( 'shipbg_wizard_step', max( 1, min( 6, $step ) ) );
+		update_option( 'shipbg_wizard_step', max( 1, min( 5, $step ) ) );
 
 		return $this->success_response();
 	}
@@ -199,40 +187,6 @@ class WizardEndpoint extends RestController {
 
 		$selected = CarrierService::filter_available_carriers( array_map( 'sanitize_text_field', $selected ) );
 		update_option( 'shipbg_wizard_selected_carriers', $selected );
-
-		return $this->success_response();
-	}
-
-	/**
-	 * Save sender address.
-	 *
-	 * @param \WP_REST_Request $request Full details about the request.
-	 * @return \WP_REST_Response
-	 */
-	public function save_sender( \WP_REST_Request $request ) {
-		$fields = array(
-			'sender_name',
-			'sender_company',
-			'sender_phone',
-			'sender_email',
-			'sender_country_code',
-			'sender_city',
-			'sender_postal_code',
-			'sender_street',
-			'sender_street_number',
-			'sender_apartment',
-			'sender_floor',
-			'sender_entrance',
-			'sender_block',
-			'sender_note',
-		);
-
-		foreach ( $fields as $field ) {
-			$value = $request->get_param( $field );
-			if ( null !== $value ) {
-				update_option( $field, sanitize_text_field( wp_unslash( $value ) ) );
-			}
-		}
 
 		return $this->success_response();
 	}
@@ -312,49 +266,7 @@ class WizardEndpoint extends RestController {
 	 * @return \WP_REST_Response
 	 */
 	public function check_preflight() {
-		$checkout_notice = new CheckoutFieldsNotice();
-		$issues          = $checkout_notice->get_issues();
-		$phone_ok        = 'required' === get_option( 'woocommerce_checkout_phone_field', 'optional' );
-		$zones_ok        = get_option( 'shipbg_shipping_zone_setup_done' ) === '1';
-		$blocks_checkout = $checkout_notice->is_blocks_checkout();
-
-		$checks = array(
-			'phone'    => array(
-				'ok'        => $phone_ok,
-				'label'     => __( 'Phone number required in checkout', 'shipbg-for-woocommerce' ),
-				'fixable'   => true,
-				'fixAction' => 'fix_phone',
-			),
-			'zones'    => array(
-				'ok'        => $zones_ok,
-				'label'     => __( 'ShipBG added to shipping zones', 'shipbg-for-woocommerce' ),
-				'fixable'   => true,
-				'fixAction' => 'setup_zones',
-			),
-			'parcel'   => array(
-				'ok'      => true,
-				'label'   => __( 'Default parcel settings configured', 'shipbg-for-woocommerce' ),
-				'fixable' => false,
-			),
-			'checkout' => array(
-				'ok'      => ! $blocks_checkout,
-				'label'   => __( 'Classic checkout enabled (Blocks checkout not supported)', 'shipbg-for-woocommerce' ),
-				'fixable' => false,
-			),
-		);
-
-		foreach ( $issues as $issue ) {
-			$label = $issue['label'];
-			if ( ! empty( $issue['detail'] ) ) {
-				$label .= ' — ' . $issue['detail'];
-			}
-			$checks[] = array(
-				'ok'        => false,
-				'label'     => $label,
-				'fixable'   => ! empty( $issue['fix_phone'] ),
-				'fixAction' => ! empty( $issue['fix_phone'] ) ? 'fix_phone' : '',
-			);
-		}
+		$checks = ( new CheckoutFieldsNotice() )->get_preflight_checks();
 
 		return $this->success_response( $checks );
 	}
@@ -362,13 +274,15 @@ class WizardEndpoint extends RestController {
 	/**
 	 * Run a real rate calculation against every active carrier account.
 	 *
-	 * Uses the merchant's configured sender address (real) and a canonical
-	 * Bulgaria destination (ул. Мир 6, Varna 9000) to call `/delivery-options`
-	 * exactly the way checkout does. Returns per-carrier results split by
-	 * delivery type (home / pickup) plus the raw request and response so
-	 * support can debug failures without re-deriving the call.
+	 * Uses the merchant's configured sender address and editable destination
+	 * scenarios to call `/checkout/options` the way checkout does. Returns
+	 * per-carrier results grouped by delivery method plus the raw request and
+	 * response so support can debug failures without re-deriving the call.
+	 *
+	 * @param \WP_REST_Request|null $request REST request with optional scenario overrides.
+	 * @return \WP_REST_Response
 	 */
-	public function verify_rates() {
+	public function verify_rates( ?\WP_REST_Request $request = null ) {
 		$auth  = new AuthService();
 		$token = $auth->get_token();
 
@@ -409,9 +323,6 @@ class WizardEndpoint extends RestController {
 
 		$default_carrier_options = $this->resolve_default_carrier_options( $carrier_service, $accounts );
 
-		$sender_settings = new SenderSettings();
-		$sender          = $sender_settings->get_sender_address();
-
 		$display_currency = strtoupper( (string) get_option( 'woocommerce_currency', '' ) );
 		if ( '' === $display_currency ) {
 			return $this->error_response(
@@ -428,7 +339,15 @@ class WizardEndpoint extends RestController {
 			'height' => 10,
 		);
 
-		$scenarios = $this->build_rate_test_scenarios( $active );
+		$scenarios = $this->build_rate_test_scenarios( $client, $active );
+		$scenarios = $this->merge_rate_test_scenario_overrides(
+			$scenarios,
+			null !== $request ? $request->get_param( 'scenarios' ) : null
+		);
+		$scenarios = $this->filter_rate_test_scenarios(
+			$scenarios,
+			null !== $request ? $request->get_param( 'scenario_ids' ) : null
+		);
 
 		if ( empty( $scenarios ) ) {
 			return $this->error_response(
@@ -448,7 +367,7 @@ class WizardEndpoint extends RestController {
 			}
 
 			$payload = array(
-				'sender'    => $sender,
+				'sender'    => array(),
 				'recipient' => $scenario['recipient'],
 				'parcel'    => $parcel,
 				'carriers'  => $scenario_carriers,
@@ -491,23 +410,30 @@ class WizardEndpoint extends RestController {
 			foreach ( $scenario_carriers as $slug ) {
 				$home   = array_values( array_filter( $home_options, static fn( $opt ): bool => ( $opt['carrier'] ?? null ) === $slug ) );
 				$pickup = array_values( array_filter( $pickup_options, static fn( $opt ): bool => ( $opt['carrier'] ?? null ) === $slug ) );
+				$groups = $this->group_rate_options_by_delivery_method( $home, $pickup );
+				$groups = $this->filter_rate_groups_by_delivery_types(
+					$groups,
+					$scenario['delivery_types_by_carrier'][ $slug ] ?? array()
+				);
 
 				$results[] = array(
-					'carrier'      => $slug,
-					'name'         => $carrier_names[ $slug ] ?? $slug,
-					'home_rates'   => $home,
-					'pickup_rates' => $pickup,
-					'ok'           => ! empty( $home ) || ! empty( $pickup ),
+					'carrier'         => $slug,
+					'name'            => $carrier_names[ $slug ] ?? $slug,
+					'home_rates'      => $home,
+					'pickup_rates'    => $pickup,
+					'delivery_groups' => $groups,
+					'ok'              => $this->rate_groups_have_options( $groups ),
 				);
 			}
 
 			$scenario_responses[] = array(
-				'id'        => $scenario['id'],
-				'name'      => $scenario['name'],
-				'recipient' => $scenario['recipient'],
-				'results'   => $results,
-				'error'     => $api_error,
-				'debug'     => array(
+				'id'                => $scenario['id'],
+				'name'              => $scenario['name'],
+				'recipient'         => $scenario['recipient'],
+				'default_recipient' => $scenario['default_recipient'] ?? $scenario['recipient'],
+				'results'           => $results,
+				'error'             => $api_error,
+				'debug'             => array(
 					'request'  => $payload,
 					'response' => $response,
 					'error'    => $api_error,
@@ -589,10 +515,8 @@ class WizardEndpoint extends RestController {
 					break;
 
 				case 'sameday':
-					$id = $first['id'] ?? $first['service_id'] ?? null;
-					if ( is_int( $id ) || ( is_string( $id ) && ctype_digit( (string) $id ) ) ) {
-						$options[ $slug ] = array( 'service_id' => (int) $id );
-					}
+					// Sameday service IDs are route-sensitive. Let the backend
+					// pick domestic/cross-border and home/locker services.
 					break;
 
 				case 'postone':
@@ -614,112 +538,330 @@ class WizardEndpoint extends RestController {
 	}
 
 	/**
-	 * Build the destinations to rate-test per carrier.
+	 * Build rate-test scenarios from backend-derived carrier destinations.
 	 *
-	 * Each scenario lists the carriers it makes sense for (domestic vs.
-	 * international). We intersect with the merchant's active carriers
-	 * before issuing the API call so a merchant who has not configured
-	 * a given carrier doesn't get a misleading "no rates" row for it in
-	 * an international scenario.
-	 *
-	 * @param  array<int, string> $active_carriers Slugs of carriers currently active for this merchant.
-	 * @return array<int, array{id: string, name: string, recipient: array<string, mixed>, carriers: array<int, string>}>
+	 * @param  Client            $client Backend API client.
+	 * @param  array<int,string> $active_carriers Active carrier slugs.
+	 * @return array<int, array{id: string, name: string, recipient: array<string, mixed>, carriers: array<int, string>, delivery_types_by_carrier: array<string, array<int, string>>}>
 	 */
-	private function build_rate_test_scenarios( array $active_carriers ): array {
-		$scenarios = array(
-			array(
-				'id'        => 'bg',
-				'name'      => __( 'Bulgaria — Varna (domestic)', 'shipbg-for-woocommerce' ),
-				'recipient' => array(
-					'name'          => 'Test Customer',
-					'phone'         => '+359898000000',
-					'city'          => 'Varna',
-					'postal_code'   => '9000',
-					'country_code'  => 'BG',
-					'street'        => 'ул. Мир',
-					'street_number' => '6',
-					'latitude'      => 43.2192,
-					'longitude'     => 27.9270,
-				),
-				'carriers'  => array( 'speedy', 'econt', 'boxnow', 'sameday', 'bgpost' ),
-			),
-			array(
-				'id'        => 'ro',
-				'name'      => __( 'Romania — Bucharest (regional)', 'shipbg-for-woocommerce' ),
-				'recipient' => array(
-					'name'          => 'Ion Popescu',
-					'phone'         => '+40212312345',
-					'city'          => 'Bucuresti',
-					'postal_code'   => '030068',
-					'country_code'  => 'RO',
-					'street'        => 'Bulevardul Unirii',
-					'street_number' => '1',
-					'latitude'      => 44.4264,
-					'longitude'     => 26.1037,
-				),
-				'carriers'  => array( 'speedy', 'econt', 'sameday', 'bgpost', 'a1post', 'postone' ),
-			),
-			array(
-				'id'        => 'cy',
-				'name'      => __( 'Cyprus — Lefkosia (Econt regional)', 'shipbg-for-woocommerce' ),
-				'recipient' => array(
-					'name'          => 'Andreas Constantinou',
-					'phone'         => '+35722123456',
-					'city'          => 'Lefkosia',
-					'postal_code'   => '1010',
-					'country_code'  => 'CY',
-					'street'        => 'Eleftheriou Venizelou',
-					'street_number' => '1',
-					'latitude'      => 35.1856,
-					'longitude'     => 33.3823,
-				),
-				'carriers'  => array( 'econt', 'bgpost', 'a1post', 'postone' ),
-			),
-			array(
-				'id'        => 'de',
-				'name'      => __( 'Germany — Berlin (EU international)', 'shipbg-for-woocommerce' ),
-				'recipient' => array(
-					'name'          => 'Max Mustermann',
-					'phone'         => '+4915123456789',
-					'city'          => 'Berlin',
-					'postal_code'   => '10178',
-					'country_code'  => 'DE',
-					'street'        => 'Alexanderplatz',
-					'street_number' => '1',
-					'latitude'      => 52.5215,
-					'longitude'     => 13.4124,
-				),
-				'carriers'  => array( 'speedy', 'bgpost', 'a1post', 'postone' ),
-			),
-			array(
-				'id'        => 'us',
-				'name'      => __( 'USA — Cupertino (international)', 'shipbg-for-woocommerce' ),
-				'recipient' => array(
-					'name'          => 'John Smith',
-					'phone'         => '+14155551234',
-					'city'          => 'Cupertino',
-					'postal_code'   => '95014',
-					'country_code'  => 'US',
-					'street'        => 'Apple Park Way',
-					'street_number' => '1',
-					'latitude'      => 37.3371,
-					'longitude'     => -122.0108,
-				),
-				'carriers'  => array( 'a1post', 'postone' ),
-			),
+	private function build_rate_test_scenarios( Client $client, array $active_carriers ): array {
+		$response = $client->get(
+			'/carriers/verification-destinations',
+			array( 'carriers' => array_values( $active_carriers ) )
 		);
 
-		foreach ( $scenarios as $index => $scenario ) {
-			$scenario['carriers'] = CarrierService::filter_available_carriers( $scenario['carriers'] );
-			if ( empty( $scenario['carriers'] ) ) {
-				unset( $scenarios[ $index ] );
+		if ( ! is_array( $response ) ) {
+			return array();
+		}
+
+		$scenarios = array();
+		foreach ( $response as $scenario ) {
+			if ( ! is_array( $scenario ) ) {
 				continue;
 			}
 
-			$scenarios[ $index ] = $scenario;
+			$id        = $this->sanitize_rate_test_scenario_id( $scenario['id'] ?? '' );
+			$recipient = is_array( $scenario['recipient'] ?? null ) ? $scenario['recipient'] : array();
+			$carriers  = isset( $scenario['carriers'] ) && is_array( $scenario['carriers'] ) ? $scenario['carriers'] : array();
+			if ( '' === $id || empty( $recipient ) || empty( $carriers ) ) {
+				continue;
+			}
+
+			$clean_carriers = array();
+			foreach ( $carriers as $carrier ) {
+				if ( is_string( $carrier ) && in_array( $carrier, $active_carriers, true ) ) {
+					$clean_carriers[] = $carrier;
+				}
+			}
+
+			$scenario_carriers = CarrierService::filter_available_carriers( array_values( array_unique( $clean_carriers ) ) );
+			if ( empty( $scenario_carriers ) ) {
+				continue;
+			}
+
+			$delivery_types_by_carrier = array();
+			$raw_delivery_types        = is_array( $scenario['delivery_types_by_carrier'] ?? null )
+				? $scenario['delivery_types_by_carrier']
+				: array();
+			foreach ( $scenario_carriers as $carrier ) {
+				$delivery_types_by_carrier[ $carrier ] = $this->sanitize_delivery_types(
+					is_array( $raw_delivery_types[ $carrier ] ?? null ) ? $raw_delivery_types[ $carrier ] : array()
+				);
+			}
+
+			$scenarios[] = array(
+				'id'                        => $id,
+				'name'                      => (string) ( $scenario['name'] ?? $id ),
+				'recipient'                 => $recipient,
+				'carriers'                  => $scenario_carriers,
+				'delivery_types_by_carrier' => $delivery_types_by_carrier,
+			);
 		}
 
-		return array_values( $scenarios );
+		return $scenarios;
+	}
+
+	/**
+	 * Merge editable recipient fields from the setup wizard into known scenarios.
+	 *
+	 * @param  array<int, array<string,mixed>> $scenarios Default scenarios.
+	 * @param  mixed                           $overrides Posted scenario overrides.
+	 * @return array<int, array<string,mixed>>
+	 */
+	private function merge_rate_test_scenario_overrides( array $scenarios, $overrides ): array {
+		foreach ( $scenarios as $index => $scenario ) {
+			$scenarios[ $index ]['default_recipient'] = $scenario['recipient'];
+		}
+
+		if ( ! is_array( $overrides ) ) {
+			return $scenarios;
+		}
+
+		$by_id = array();
+		foreach ( $overrides as $override ) {
+			if ( ! is_array( $override ) ) {
+				continue;
+			}
+
+			$id = $this->sanitize_rate_test_scenario_id( $override['id'] ?? '' );
+			if ( '' === $id ) {
+				continue;
+			}
+
+			$recipient = isset( $override['recipient'] ) && is_array( $override['recipient'] )
+				? $override['recipient']
+				: $override;
+
+			$by_id[ $id ] = $this->sanitize_rate_test_recipient_override( $recipient );
+		}
+
+		foreach ( $scenarios as $index => $scenario ) {
+			$id = isset( $scenario['id'] ) ? (string) $scenario['id'] : '';
+			if ( '' === $id || ! isset( $by_id[ $id ] ) ) {
+				continue;
+			}
+
+			$recipient = array_merge( $scenario['recipient'], $by_id[ $id ] );
+
+			if ( ! array_key_exists( 'latitude', $by_id[ $id ] ) ) {
+				unset( $recipient['latitude'] );
+			}
+			if ( ! array_key_exists( 'longitude', $by_id[ $id ] ) ) {
+				unset( $recipient['longitude'] );
+			}
+
+			$scenarios[ $index ]['recipient'] = $recipient;
+		}
+
+		return $scenarios;
+	}
+
+	/**
+	 * Keep only requested rate-test scenarios.
+	 *
+	 * @param  array<int, array<string,mixed>> $scenarios Default scenarios.
+	 * @param  mixed                           $scenario_ids Posted scenario IDs.
+	 * @return array<int, array<string,mixed>>
+	 */
+	private function filter_rate_test_scenarios( array $scenarios, $scenario_ids ): array {
+		if ( ! is_array( $scenario_ids ) || empty( $scenario_ids ) ) {
+			return $scenarios;
+		}
+
+		$allowed = array();
+		foreach ( $scenario_ids as $scenario_id ) {
+			$id = $this->sanitize_rate_test_scenario_id( $scenario_id );
+			if ( '' !== $id ) {
+				$allowed[ $id ] = true;
+			}
+		}
+
+		if ( empty( $allowed ) ) {
+			return $scenarios;
+		}
+
+		return array_values(
+			array_filter(
+				$scenarios,
+				static fn( array $scenario ): bool => isset( $allowed[ (string) ( $scenario['id'] ?? '' ) ] )
+			)
+		);
+	}
+
+	/**
+	 * Sanitize editable recipient fields used for live rate verification.
+	 *
+	 * @param  array<string,mixed> $recipient Raw recipient override.
+	 * @return array<string,mixed>
+	 */
+	private function sanitize_rate_test_recipient_override( array $recipient ): array {
+		$fields = array(
+			'name',
+			'phone',
+			'city',
+			'postcode',
+			'postal_code',
+			'country',
+			'country_code',
+			'address_1',
+			'address_2',
+			'street',
+			'street_number',
+			'address_line',
+			'state',
+			'region',
+		);
+
+		$clean = array();
+		foreach ( $fields as $field ) {
+			if ( ! array_key_exists( $field, $recipient ) ) {
+				continue;
+			}
+
+			$value = sanitize_text_field( wp_unslash( (string) $recipient[ $field ] ) );
+			if ( 'country_code' === $field ) {
+				$value = strtoupper( substr( $value, 0, 2 ) );
+			}
+
+			$clean[ $field ] = $value;
+		}
+
+		$clean = RecipientAddressMapper::to_shipbg_recipient( $clean, false );
+
+		foreach ( array( 'latitude', 'longitude' ) as $field ) {
+			if ( isset( $recipient[ $field ] ) && is_numeric( $recipient[ $field ] ) ) {
+				$clean[ $field ] = (float) $recipient[ $field ];
+			}
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * Sanitize a scenario ID without relying on WordPress' sanitize_key in tests.
+	 *
+	 * @param  mixed $scenario_id Raw scenario ID.
+	 * @return string
+	 */
+	private function sanitize_rate_test_scenario_id( $scenario_id ): string {
+		return strtolower( preg_replace( '/[^a-zA-Z0-9_-]/', '', (string) $scenario_id ) ?? '' );
+	}
+
+	/**
+	 * Sanitize backend-declared delivery type groups.
+	 *
+	 * @param  array<int, mixed> $delivery_types Raw delivery type groups.
+	 * @return array<int, string>
+	 */
+	private function sanitize_delivery_types( array $delivery_types ): array {
+		$clean = array();
+		foreach ( $delivery_types as $delivery_type ) {
+			if ( ! is_string( $delivery_type ) ) {
+				continue;
+			}
+
+			$normalized = strtolower( trim( $delivery_type ) );
+			if ( in_array( $normalized, array( 'home', 'pickup' ), true ) ) {
+				$clean[] = $normalized;
+			}
+		}
+
+		return array_values( array_unique( $clean ) );
+	}
+
+	/**
+	 * Group returned options by the checkout delivery method they represent.
+	 *
+	 * @param  array<int, array<string,mixed>> $home_options Home delivery options.
+	 * @param  array<int, array<string,mixed>> $pickup_options Pickup point options.
+	 * @return array<string, array<int, array<string,mixed>>>
+	 */
+	private function group_rate_options_by_delivery_method( array $home_options, array $pickup_options ): array {
+		$groups = array(
+			'address' => array(),
+			'office'  => array(),
+			'locker'  => array(),
+			'postbox' => array(),
+			'pickup'  => array(),
+		);
+
+		foreach ( $home_options as $option ) {
+			if ( ! is_array( $option ) ) {
+				continue;
+			}
+			$groups[ $this->rate_delivery_group( $option, 'address' ) ][] = $option;
+		}
+
+		foreach ( $pickup_options as $option ) {
+			if ( ! is_array( $option ) ) {
+				continue;
+			}
+			$groups[ $this->rate_delivery_group( $option, 'pickup' ) ][] = $option;
+		}
+
+		return array_filter(
+			$groups,
+			static fn( array $options ): bool => ! empty( $options )
+		);
+	}
+
+	/**
+	 * Whether any normalized delivery group contains rates.
+	 *
+	 * @param  array<string, array<int, array<string,mixed>>> $groups Delivery groups.
+	 * @return bool
+	 */
+	private function rate_groups_have_options( array $groups ): bool {
+		foreach ( $groups as $options ) {
+			if ( ! empty( $options ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Keep only rate groups relevant to backend-declared verification delivery types.
+	 *
+	 * @param  array<string, array<int, array<string,mixed>>> $groups Delivery groups.
+	 * @param  array<int, string>                             $delivery_types Backend delivery groups: home/pickup.
+	 * @return array<string, array<int, array<string,mixed>>>
+	 */
+	private function filter_rate_groups_by_delivery_types( array $groups, array $delivery_types ): array {
+		if ( empty( $delivery_types ) ) {
+			return $groups;
+		}
+
+		$allowed = array();
+		if ( in_array( 'home', $delivery_types, true ) ) {
+			$allowed['address'] = true;
+		}
+		if ( in_array( 'pickup', $delivery_types, true ) ) {
+			$allowed['office']  = true;
+			$allowed['locker']  = true;
+			$allowed['postbox'] = true;
+			$allowed['pickup']  = true;
+		}
+
+		return array_intersect_key( $groups, $allowed );
+	}
+
+	/**
+	 * Read the backend-normalized delivery group for wizard display.
+	 *
+	 * @param  array<string,mixed> $option Option returned by checkout/options.
+	 * @param  string              $fallback Group to use when delivery_group is absent.
+	 * @return string
+	 */
+	private function rate_delivery_group( array $option, string $fallback ): string {
+		$group = is_string( $option['delivery_group'] ?? null )
+			? strtolower( (string) $option['delivery_group'] )
+			: '';
+
+		return in_array( $group, array( 'address', 'office', 'locker', 'postbox', 'pickup' ), true )
+			? $group
+			: $fallback;
 	}
 
 	/**

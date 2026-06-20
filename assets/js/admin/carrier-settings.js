@@ -73,14 +73,25 @@
 			}
 
 			if ( $( this ).is( ':checkbox' ) ) {
-				settings[ key ] = $( this ).is( ':checked' ) ? '1' : '0';
+				setSettingValue( settings, key, $( this ).is( ':checked' ) ? '1' : '0' );
 				return;
 			}
 
-			settings[ key ] = $( this ).val();
+			setSettingValue( settings, key, $( this ).val() );
 		} );
 
 		return settings;
+	}
+
+	function setSettingValue( settings, key, value ) {
+		var parts = String( key ).split( '.' );
+		if ( parts.length === 1 ) {
+			settings[ key ] = value;
+			return;
+		}
+
+		settings[ parts[ 0 ] ] = settings[ parts[ 0 ] ] || {};
+		settings[ parts[ 0 ] ][ parts[ 1 ] ] = value;
 	}
 
 	function bindCarrierActions() {
@@ -448,24 +459,9 @@
 		$( '.shipbg-speedy-sender-contract' ).each( function() {
 			var $select = $( this );
 			var $form = $select.closest( '.shipbg-carrier-config-form' );
-			var $clientId = $form.find( 'input[data-field="client_id"]' );
-			var $senderType = $form.find( 'input[data-field="sender_type"]' );
 			var $error = $form.find( '.shipbg-speedy-contracts-error' );
 			var accountId = $form.data( 'account-id' ) || '';
-			var storedClientId = String( $clientId.val() || '' );
-
-			$select.on( 'change', function() {
-				var value = String( $( this ).val() || '' );
-
-				if ( value === 'private_person' || value === '' ) {
-					$clientId.val( '' );
-					$senderType.val( 'private_person' );
-					return;
-				}
-
-				$clientId.val( value.replace( /^contract_/, '' ) );
-				$senderType.val( 'contract' );
-			} );
+			var storedClientId = String( $select.data( 'shipbg-saved-value' ) || '' );
 
 			window.ShipBGRestClient.get( 'carriers/lookup/speedy-contracts', { account_id: accountId } ).then( function( response ) {
 				$select.empty();
@@ -473,14 +469,14 @@
 				if ( response.success && response.data.contracts && response.data.contracts.length ) {
 					$.each( response.data.contracts, function( index, contract ) {
 						var label = contract.clientName + ' (' + contract.clientId + ')';
-						$select.append( $( '<option>' ).val( 'contract_' + contract.clientId ).text( label ) );
+						$select.append( $( '<option>' ).val( String( contract.clientId ) ).text( label ) );
 					} );
 				}
 
 				$select.append( $( '<option>' ).val( 'private_person' ).text( i18n.sendAsPrivatePerson || 'Send as private person' ) );
 
 				if ( storedClientId ) {
-					$select.val( 'contract_' + storedClientId );
+					$select.val( storedClientId );
 				} else {
 					$select.val( 'private_person' );
 				}

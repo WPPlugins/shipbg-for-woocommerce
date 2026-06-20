@@ -73,6 +73,74 @@ const normalizePoint = ( item ) => {
 const resolvePoints = ( response ) =>
 	Array.isArray( response?.data?.items ) ? response.data.items : [];
 
+const normalizeDeliveryType = ( value ) =>
+	[ 'pickup', 'pickup_point', 'office', 'locker', 'postbox' ].includes(
+		String( value || '' )
+	)
+		? 'pickup_point'
+		: 'address';
+
+const stripRateInstance = ( rateId ) =>
+	String( rateId || '' ).replace( /:\d+$/, '' );
+
+const deliveryTypeFromRateId = ( rateId ) => {
+	const base = stripRateInstance( rateId );
+
+	if ( ! base.startsWith( 'shipbg_' ) ) {
+		return '';
+	}
+
+	if (
+		base.endsWith( '_office' ) ||
+		base.endsWith( '_locker' ) ||
+		base.endsWith( '_postbox' ) ||
+		base.endsWith( '_pickup_point' )
+	) {
+		return 'pickup_point';
+	}
+
+	return 'address';
+};
+
+const selectedShipbgRateDeliveryType = ( cartData ) => {
+	const packages = cartData?.shippingRates || [];
+	for ( const pkg of packages ) {
+		const rates = pkg?.shipping_rates || [];
+		const selected = rates.find(
+			( rate ) =>
+				rate?.selected &&
+				String( rate?.rate_id || '' ).startsWith( 'shipbg_' )
+		);
+		const type = deliveryTypeFromRateId( selected?.rate_id || '' );
+		if ( type ) {
+			return type;
+		}
+	}
+
+	return '';
+};
+
+const checkoutStoreKey = () =>
+	window?.wc?.wcBlocksData?.checkoutStore || 'wc/store/checkout';
+
+const disableCheckoutFor = ( promise ) => {
+	let checkoutActions = null;
+
+	try {
+		checkoutActions = dispatch( checkoutStoreKey() );
+	} catch ( e ) {
+		return promise;
+	}
+
+	if ( typeof checkoutActions?.disableCheckoutFor !== 'function' ) {
+		return promise;
+	}
+
+	return checkoutActions.disableCheckoutFor( async () => {
+		await promise;
+	} );
+};
+
 // ---------------------------------------------------------------------------
 // Layout — Option A. Place our toggle ABOVE the native rate radios and the
 // office finder BETWEEN the toggle and the radios; render the two delivery-type
@@ -119,8 +187,7 @@ const ShipBGCheckoutBlock = () => {
 		// Changing the payment method re-quotes shipping server-side (COD
 		// surcharge / per-method carrier whitelist), so show the same rates
 		// loader the toggle / office-pick use while the round-trip is in flight.
-		setBusy( true );
-		apiFetch( {
+		track( apiFetch( {
 			path: '/wc/store/v1/cart/extensions',
 			method: 'POST',
 			data: {
@@ -130,7 +197,7 @@ const ShipBGCheckoutBlock = () => {
 		} ).then( ( cart ) => {
 			const { shipping_address, billing_address, ...rest } = cart;
 			dispatch( 'wc/store/cart' ).receiveCart( rest );
-		} ).catch( () => {} ).finally( () => setBusy( false ) );
+		} ).catch( () => {} ) );
 	}, [ activePaymentMethod ] );
 
 	// ── extension data (server-owned delivery state) ─────────────────────────
@@ -140,7 +207,13 @@ const ShipBGCheckoutBlock = () => {
 		return cartData.extensions?.shipbg || {};
 	}, [] );
 
-	const deliveryType = shipbgExtension.delivery_type || 'address';
+	const selectedRateDeliveryType = useSelect( ( select ) => {
+		const cartStore = select( 'wc/store/cart' );
+		const cartData = cartStore?.getCartData?.() || {};
+		return selectedShipbgRateDeliveryType( cartData );
+	}, [] );
+
+	const deliveryType = normalizeDeliveryType( shipbgExtension.delivery_type );
 	const savedPoint = shipbgExtension.selected_pickup_point || null;
 	const isFallback = Boolean( shipbgExtension.is_fallback );
 
@@ -188,8 +261,27 @@ const ShipBGCheckoutBlock = () => {
 	// promise locally and OR it with the native rate-select flag.
 	const track = ( promise ) => {
 		setBusy( true );
-		return Promise.resolve( promise ).finally( () => setBusy( false ) );
+		const tracked = Promise.resolve( promise ).finally( () => setBusy( false ) );
+
+		return disableCheckoutFor( tracked );
 	};
+
+	useEffect( () => {
+		if (
+			! selectedRateDeliveryType ||
+			selectedRateDeliveryType === deliveryType ||
+			isUpdating
+		) {
+			return;
+		}
+
+		track(
+			shipbgCartUpdate( {
+				namespace: 'shipbg',
+				data: { delivery_type: selectedRateDeliveryType },
+			} )
+		);
+	}, [ selectedRateDeliveryType, deliveryType, isUpdating ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// Find the native per-carrier rate id (shipbg_<carrier>_<delivery_type>) for
 	// a carrier among the rates the server emitted, so picking an office selects
@@ -485,6 +577,8 @@ const ShipBGCheckoutBlock = () => {
 				<div
 					data-testid="shipbg-rates-spinner"
 					className="shipbg-rates-spinner"
+					role="status"
+					aria-live="polite"
 					style={ {
 						position: 'absolute',
 						inset: 0,
@@ -493,11 +587,12 @@ const ShipBGCheckoutBlock = () => {
 						display: 'flex',
 						alignItems: 'center',
 						justifyContent: 'center',
-						gap: '6px',
 					} }
 				>
 					<Spinner />
-					<span>{ __( 'Updating rates…', 'shipbg-for-woocommerce' ) }</span>
+					<span className="screen-reader-text">
+						{ __( 'Loading rates…', 'shipbg-for-woocommerce' ) }
+					</span>
 				</div>
 			) }
 

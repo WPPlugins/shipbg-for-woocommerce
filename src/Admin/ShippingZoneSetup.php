@@ -25,8 +25,7 @@ class ShippingZoneSetup {
 
 	const OPTION_SHOW_PROMPT = 'shipbg_show_shipping_zone_prompt';
 	const OPTION_SETUP_DONE  = 'shipbg_shipping_zone_setup_done';
-	const AJAX_ACTION        = 'shipbg_setup_shipping_zone';
-	const AJAX_DISMISS       = 'shipbg_dismiss_shipping_zone_prompt';
+	const NOTICE_ID          = 'shipping_zone_setup';
 
 	/**
 	 * Register WordPress hooks.
@@ -71,6 +70,10 @@ class ShippingZoneSetup {
 			return;
 		}
 
+		if ( DismissibleNotices::is_dismissed( self::NOTICE_ID ) ) {
+			return;
+		}
+
 		$zone_info = $this->analyze_zones();
 
 		wp_enqueue_script(
@@ -92,6 +95,7 @@ class ShippingZoneSetup {
 
 		wp_register_script( 'shipbg-shipping-zone-setup', false, array( 'shipbg-rest-client' ), defined( 'SHIPBG_VERSION' ) ? SHIPBG_VERSION : '1.0.0', true );
 		wp_enqueue_script( 'shipbg-shipping-zone-setup' );
+		DismissibleNotices::enqueue_assets();
 
 		$script = '(function($){'
 			. '$("#shipbg-setup-zone-btn").on("click",function(){'
@@ -111,15 +115,15 @@ class ShippingZoneSetup {
 			. '$btn.prop("disabled",false).text(' . wp_json_encode( __( 'Enable ShipBG Shipping', 'shipbg-for-woocommerce' ) ) . ');'
 			. '});'
 			. '});'
-			. '$("#shipbg-dismiss-zone-btn, #shipbg-shipping-zone-notice .notice-dismiss").on("click",function(){'
-			. 'window.ShipBGRestClient.post("shipping-zone/dismiss",{});'
+			. '$("#shipbg-skip-zone-setup-btn").on("click",function(){'
+			. 'window.ShipBGRestClient.post("shipping-zone/skip",{});'
 			. '$("#shipbg-shipping-zone-notice").fadeOut(200);'
 			. '});'
 			. '})(jQuery);';
 
 		wp_add_inline_script( 'shipbg-shipping-zone-setup', $script );
 		?>
-		<div class="notice notice-info is-dismissible" id="shipbg-shipping-zone-notice">
+		<div class="notice notice-info is-dismissible" id="shipbg-shipping-zone-notice" <?php echo wp_kses_post( DismissibleNotices::container_attrs( self::NOTICE_ID ) ); ?>>
 			<p>
 				<strong><?php esc_html_e( 'ShipBG is connected!', 'shipbg-for-woocommerce' ); ?></strong>
 				<?php if ( ! empty( $zone_info['bg_zones'] ) ) : ?>
@@ -141,34 +145,13 @@ class ShippingZoneSetup {
 				<button type="button" class="button button-primary" id="shipbg-setup-zone-btn">
 					<?php esc_html_e( 'Enable ShipBG Shipping', 'shipbg-for-woocommerce' ); ?>
 				</button>
-				<button type="button" class="button button-secondary" id="shipbg-dismiss-zone-btn" style="margin-left: 8px;">
+				<button type="button" class="button button-secondary" id="shipbg-skip-zone-setup-btn" style="margin-left: 8px;">
 					<?php esc_html_e( 'I\'ll set it up manually', 'shipbg-for-woocommerce' ); ?>
 				</button>
 				<span id="shipbg-zone-setup-status" style="margin-left: 12px;"></span>
 			</p>
 		</div>
 		<?php
-	}
-
-	/**
-	 * AJAX handler: add ShipBG to relevant shipping zones.
-	 *
-	 * @return void
-	 */
-	public function ajax_setup_zone(): void {
-		check_ajax_referer( self::AJAX_ACTION, 'nonce' );
-
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'shipbg-for-woocommerce' ) ) );
-		}
-
-		$result = self::setup_zone();
-
-		if ( is_wp_error( $result ) ) {
-			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
-		}
-
-		wp_send_json_success( $result );
 	}
 
 	/**
@@ -222,21 +205,15 @@ class ShippingZoneSetup {
 	}
 
 	/**
-	 * AJAX handler: dismiss the shipping-zone setup notice.
+	 * Mark the automatic shipping-zone setup prompt as intentionally skipped.
 	 *
-	 * @return void
+	 * @return array<string, string> Success data.
 	 */
-	public function ajax_dismiss(): void {
-		check_ajax_referer( self::AJAX_DISMISS, 'nonce' );
-
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'shipbg-for-woocommerce' ) ) );
-		}
-
+	public static function skip_automatic_setup(): array {
 		delete_option( self::OPTION_SHOW_PROMPT );
 		update_option( self::OPTION_SETUP_DONE, 'yes' );
 
-		wp_send_json_success();
+		return array( 'message' => __( 'Automatic shipping-zone setup skipped.', 'shipbg-for-woocommerce' ) );
 	}
 
 	/**
@@ -307,5 +284,21 @@ class ShippingZoneSetup {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Whether a ShipBG shipping method is present in at least one WooCommerce
+	 * shipping zone right now.
+	 *
+	 * This is the source of truth for the wizard preflight "zones" check — it
+	 * inspects live zone configuration rather than trusting the
+	 * `shipbg_shipping_zone_setup_done` flag, so a green checkmark always means
+	 * ShipBG is genuinely offered at checkout.
+	 *
+	 * @since  1.7.2
+	 * @return bool True when ShipBG is configured in a zone.
+	 */
+	public static function is_configured(): bool {
+		return ( new self() )->shipbg_exists_in_any_zone();
 	}
 }

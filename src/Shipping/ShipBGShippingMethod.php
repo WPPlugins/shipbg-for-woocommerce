@@ -22,6 +22,7 @@ use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\RateService;
+use ShipBG\WooCommerce\Services\RecipientAddressMapper;
 use ShipBG\WooCommerce\Services\UnitConverter;
 
 defined( 'ABSPATH' ) || exit;
@@ -185,30 +186,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$delivery_options = null;
 		}
 
-		// Fallback safety net: when the live rate-calc returns nothing OR the
-		// backend call failed (backend down, carrier API timeouts, destination
-		// unsupported) we inject flat rates for every carrier the merchant
-		// enabled in Settings → Fallback Rates. Without this the customer would
-		// see "no shipping methods available" and likely abandon the cart.
-		if ( null === $delivery_options || $this->is_delivery_options_empty( $delivery_options ) ) {
-			$delivery_options = $this->build_fallback_delivery_options( $delivery_options );
+		// Fallback safety net: only when no usable API payload exists. A valid
+		// empty 200 response means "ShipBG has no rates", so we must let
+		// WooCommerce behave natively and register no ShipBG rates.
+		if ( null === $delivery_options ) {
+			$delivery_options = $this->build_fallback_delivery_options( null );
 		}
 
 		if ( null !== $delivery_options ) {
 			$this->process_delivery_options( $delivery_options, $package, $destination );
 		}
-	}
-
-	/**
-	 * True if the delivery-options payload has neither home nor pickup rates.
-	 *
-	 * @param  array<string, mixed> $delivery_options  Backend response.
-	 */
-	private function is_delivery_options_empty( array $delivery_options ): bool {
-		$home   = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
-		$pickup = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
-
-		return count( $home ) === 0 && count( $pickup ) === 0;
 	}
 	/**
 	 * Build rate snapshot for tracing pricing rules.
@@ -435,8 +422,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 		$selected_carrier_prefix = '';
 		if ( '' !== $selected_id ) {
-			$parts                   = explode( ':', $selected_id );
-			$selected_carrier_prefix = isset( $parts[0] ) ? (string) $parts[0] : '';
+			$selected_carrier_prefix = self::carrier_slug_from_option_id( $selected_id );
 		}
 
 		if ( null !== $home_min_amount ) {
@@ -855,21 +841,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @return array<string, mixed>
 	 */
 	private function build_sender_payload(): array {
-		$sender = $this->sender_settings->get_sender_address();
-
-		$payload = array(
-			'city'         => isset( $sender['city'] ) ? (string) $sender['city'] : '',
-			'postal_code'  => isset( $sender['postal_code'] ) ? (string) $sender['postal_code'] : '',
-			'country_code' => isset( $sender['country_code'] ) ? \strtoupper( (string) $sender['country_code'] ) : 'BG',
-		);
-
-		foreach ( array( 'name', 'phone', 'email', 'company', 'street', 'street_number', 'apartment', 'floor', 'entrance', 'block', 'note' ) as $key ) {
-			if ( isset( $sender[ $key ] ) && '' !== (string) $sender[ $key ] ) {
-				$payload[ $key ] = (string) $sender[ $key ];
-			}
-		}
-
-		return $payload;
+		return array();
 	}
 
 	/**
@@ -879,32 +851,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @return array<string, mixed>
 	 */
 	private function build_recipient_payload( array $destination ): array {
-		$address_1 = isset( $destination['address_1'] ) ? trim( (string) $destination['address_1'] ) : '';
-		$address_2 = isset( $destination['address_2'] ) ? trim( (string) $destination['address_2'] ) : '';
-
-		if ( '' === $address_1 && isset( $destination['address'] ) ) {
-			$address_1 = trim( (string) $destination['address'] );
-		}
-
-		$state = isset( $destination['state'] ) ? (string) $destination['state'] : '';
-
-		$payload = array(
-			'city'         => isset( $destination['city'] ) ? (string) $destination['city'] : '',
-			'postal_code'  => isset( $destination['postcode'] ) ? (string) $destination['postcode'] : '',
-			'country_code' => isset( $destination['country'] ) ? \strtoupper( (string) $destination['country'] ) : 'BG',
-		);
-
-		if ( '' !== $address_1 ) {
-			$payload['street'] = $address_1;
-		}
-
-		if ( '' !== $address_2 ) {
-			$payload['address_line'] = $address_2;
-		}
-
-		if ( '' !== $state ) {
-			$payload['state'] = $state;
-		}
+		$payload = RecipientAddressMapper::to_shipbg_recipient( $destination );
 
 		$carrier_point_id = $this->resolve_carrier_point_id();
 
@@ -1358,6 +1305,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 *   `shipbg_<carrier>_<type>:<pointId>` (e.g. `shipbg_econt_office:39816`).
 	 *   The carrier is the second underscore-delimited segment, matching the
 	 *   rate-id parsing in RateRowRenderer and OptimizedSubFormRenderer.
+	 * - Fallback rates emit `fallback_<carrier>_<type>` (e.g.
+	 *   `fallback_econt_office`). The real chosen carrier is still the middle
+	 *   segment; the order carrier is later stored as `fallback`.
 	 * - Standard checkout emits the backend delivery-option id
 	 *   `<carrier>:<service>:<type>:<pointId>` (e.g. `econt:1:office:39816`).
 	 *   The carrier is the first colon-delimited segment.
@@ -1383,6 +1333,12 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		if ( 0 === strpos( $head, 'shipbg_' ) ) {
+			$parts = explode( '_', $head );
+
+			return isset( $parts[1] ) ? (string) $parts[1] : '';
+		}
+
+		if ( 0 === strpos( $head, 'fallback_' ) ) {
 			$parts = explode( '_', $head );
 
 			return isset( $parts[1] ) ? (string) $parts[1] : '';

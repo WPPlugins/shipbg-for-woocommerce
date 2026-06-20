@@ -244,22 +244,10 @@ class RateService {
 	 * Normalize recipient address for API request.
 	 *
 	 * @param  array<string, mixed> $recipient  Raw recipient data.
-	 * @return array<string, string>
+	 * @return array<string, mixed>
 	 */
 	private function normalize_recipient( array $recipient ): array {
-		$normalized = array(
-			'city'         => isset( $recipient['city'] ) ? (string) $recipient['city'] : '',
-			'postal_code'  => isset( $recipient['postal_code'] ) ? (string) $recipient['postal_code'] : '',
-			'country_code' => ( isset( $recipient['country_code'] ) && '' !== (string) $recipient['country_code'] ) ? strtoupper( (string) $recipient['country_code'] ) : 'BG',
-		);
-
-		foreach ( array( 'name', 'phone', 'email', 'street', 'address_line', 'office_id', 'locker_id' ) as $key ) {
-			if ( isset( $recipient[ $key ] ) && '' !== (string) $recipient[ $key ] ) {
-				$normalized[ $key ] = (string) $recipient[ $key ];
-			}
-		}
-
-		return $normalized;
+		return RecipientAddressMapper::to_shipbg_recipient( $recipient );
 	}
 
 	/**

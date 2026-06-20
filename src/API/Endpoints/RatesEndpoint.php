@@ -13,7 +13,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 
-use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\RestController;
@@ -175,32 +174,9 @@ class RatesEndpoint extends RestController {
 				);
 			}
 
-			$client          = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
-			$sender_settings = new SenderSettings();
-			$sender          = $sender_settings->get_sender_address();
-
-			$required = array( 'name', 'phone', 'city', 'postal_code', 'street', 'country_code' );
-			$missing  = array();
-			foreach ( $required as $field ) {
-				if ( empty( $sender[ $field ] ) ) {
-					$missing[] = $field;
-				}
-			}
-
-			if ( ! empty( $missing ) ) {
-				return $this->error_response(
-					'shipbg_sender_incomplete',
-					sprintf(
-						/* translators: %s: comma-separated list of missing sender fields */
-						__( 'Sender address is incomplete. Configure these fields in WooCommerce → Settings → ShipBG → Sender: %s', 'shipbg-for-woocommerce' ),
-						implode( ', ', $missing )
-					),
-					400,
-					array( 'missing_fields' => $missing )
-				);
-			}
-
+			$client       = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$rate_service = new RateService( $client );
+			$sender       = array();
 
 			$recipient = array(
 				'city'         => $params['destination_city'],

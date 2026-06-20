@@ -1707,7 +1707,9 @@
 			// Re-evaluate after each WC update_checkout. WC's own debounce on
 			// address inputs means update_checkout already fires at the
 			// right moment — no extra timers here.
-			$( document.body ).on( 'updated_checkout', () => this.maybeResolve() );
+			$( document.body ).on( 'updated_checkout', () => {
+				this.maybeResolve();
+			} );
 			this.maybeResolve();
 		},
 
@@ -1733,14 +1735,49 @@
 				.toLowerCase();
 		},
 
-		writeCoords( lat, lng ) {
-			$( '#shipbg_recipient_lat' ).val( lat );
-			$( '#shipbg_recipient_lng' ).val( lng );
+		coordsEqual( a, b ) {
+			const left = parseFloat( a );
+			const right = parseFloat( b );
+			if ( Number.isNaN( left ) || Number.isNaN( right ) ) {
+				return String( a || '' ) === String( b || '' );
+			}
+			return Math.abs( left - right ) < 0.000001;
 		},
 
-		clearCoords() {
-			$( '#shipbg_recipient_lat' ).val( '' );
-			$( '#shipbg_recipient_lng' ).val( '' );
+		writeCoordsIfChanged( lat, lng ) {
+			const $lat = $( '#shipbg_recipient_lat' );
+			const $lng = $( '#shipbg_recipient_lng' );
+			if ( ! $lat.length || ! $lng.length ) {
+				return false;
+			}
+
+			const currentLat = $lat.val() || '';
+			const currentLng = $lng.val() || '';
+			if (
+				this.coordsEqual( currentLat, lat ) &&
+				this.coordsEqual( currentLng, lng )
+			) {
+				return false;
+			}
+
+			$lat.val( lat );
+			$lng.val( lng );
+			return true;
+		},
+
+		clearCoordsIfChanged() {
+			const $lat = $( '#shipbg_recipient_lat' );
+			const $lng = $( '#shipbg_recipient_lng' );
+			if ( ! $lat.length || ! $lng.length ) {
+				return false;
+			}
+
+			const changed = $lat.val() !== '' || $lng.val() !== '';
+			if ( changed ) {
+				$lat.val( '' );
+				$lng.val( '' );
+			}
+			return changed;
 		},
 
 		readCache( key ) {
@@ -1793,13 +1830,7 @@
 			const cached = this.readCache( key );
 			if ( cached ) {
 				this._lastAddressKey = key;
-				const currentLat = $( '#shipbg_recipient_lat' ).val() || '';
-				const currentLng = $( '#shipbg_recipient_lng' ).val() || '';
-				if (
-					String( currentLat ) !== String( cached.lat ) ||
-					String( currentLng ) !== String( cached.lng )
-				) {
-					this.writeCoords( cached.lat, cached.lng );
+				if ( this.writeCoordsIfChanged( cached.lat, cached.lng ) ) {
 					$( document.body ).trigger( 'update_checkout' );
 				}
 				return;
@@ -1832,22 +1863,29 @@
 							response.data.features ) ||
 						[];
 					if ( ! features.length || ! features[ 0 ].geometry ) {
-						self.clearCoords();
+						if ( self.clearCoordsIfChanged() ) {
+							$( document.body ).trigger( 'update_checkout' );
+						}
 						return;
 					}
 					const coords = features[ 0 ].geometry.coordinates;
 					if ( ! coords || coords.length < 2 ) {
-						self.clearCoords();
+						if ( self.clearCoordsIfChanged() ) {
+							$( document.body ).trigger( 'update_checkout' );
+						}
 						return;
 					}
 					const lng = coords[ 0 ];
 					const lat = coords[ 1 ];
 					self.writeCache( key, lat, lng );
-					self.writeCoords( lat, lng );
-					$( document.body ).trigger( 'update_checkout' );
+					if ( self.writeCoordsIfChanged( lat, lng ) ) {
+						$( document.body ).trigger( 'update_checkout' );
+					}
 				} )
 				.fail( function () {
-					self.clearCoords();
+					if ( self.clearCoordsIfChanged() ) {
+						$( document.body ).trigger( 'update_checkout' );
+					}
 				} )
 				.always( function () {
 					self._inflight = false;

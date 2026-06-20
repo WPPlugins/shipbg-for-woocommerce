@@ -33,6 +33,7 @@ use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Emails\TrackingEmail;
 use ShipBG\WooCommerce\API\Endpoints\CarriersEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\CancelEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ConciergeEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderAddressEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ReturnEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderShipmentsEndpoint;
@@ -225,9 +226,7 @@ class Plugin {
 		// registered in Activator; this is just the listener that does the work.
 		add_action( 'shipbg_hourly_health_check', array( $this, 'run_health_check' ) );
 
-		// Admin-side surfacing: warn merchants about configuration gaps that
-		// silently cause empty rate responses or broken shipment creation.
-		add_action( 'admin_notices', array( $this, 'maybe_show_sender_notice' ) );
+		// Admin-side surfacing: warn merchants when the backend is down.
 		add_action( 'admin_notices', array( $this, 'maybe_show_health_notice' ) );
 
 		// WooCommerce may not be loaded yet at this point (alphabetical plugin loading).
@@ -438,6 +437,7 @@ class Plugin {
 			new CheckoutFieldsEndpoint(),
 			new WebhookEndpoint(),
 			new WizardEndpoint(),
+			new ConciergeEndpoint(),
 		);
 
 		$client = $this->get_api_client();
@@ -834,73 +834,6 @@ class Plugin {
 		// 90 minutes — slightly longer than the hourly schedule, so a single
 		// missed cron run does not blank the cached status.
 		set_transient( 'shipbg_api_health', $payload, 90 * MINUTE_IN_SECONDS );
-	}
-
-	/**
-	 * Show admin notice when the sender address is incomplete.
-	 *
-	 * Empty/incomplete sender silently produces empty rate responses and
-	 * broken shipment creation, which is exactly the "silent fallback" pattern
-	 * the plugin's conventions forbid. Surface it loudly instead.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @return void
-	 */
-	public function maybe_show_sender_notice(): void {
-		if ( ! is_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
-			return;
-		}
-
-		$auth = new AuthService();
-		if ( ! $auth->is_connected() ) {
-			return;
-		}
-
-		$sender   = new \ShipBG\WooCommerce\Admin\SenderSettings();
-		$address  = $sender->get_sender_address();
-		$required = array( 'name', 'phone', 'city', 'postal_code', 'street', 'country_code' );
-
-		$missing = array();
-		foreach ( $required as $field ) {
-			if ( empty( $address[ $field ] ) ) {
-				$missing[] = $field;
-			}
-		}
-
-		if ( empty( $missing ) ) {
-			return;
-		}
-
-		// Persistent dismissal, keyed to the exact set of missing fields so the
-		// notice returns if a different field later goes missing.
-		$sorted_missing = $missing;
-		sort( $sorted_missing );
-		$signature = md5( implode( '|', $sorted_missing ) );
-
-		if ( DismissibleNotices::is_dismissed( 'sender_incomplete', $signature ) ) {
-			return;
-		}
-
-		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=sender' );
-		?>
-		<div class="notice notice-warning" <?php echo wp_kses_post( DismissibleNotices::container_attrs( 'sender_incomplete', $signature ) ); ?>>
-			<p>
-				<strong><?php esc_html_e( 'ShipBG:', 'shipbg-for-woocommerce' ); ?></strong>
-				<?php
-				printf(
-					/* translators: %s: comma-separated list of missing sender fields */
-					esc_html__( 'Sender address is incomplete (missing: %s). Rate calculation and shipment creation will fail until this is fixed.', 'shipbg-for-woocommerce' ),
-					esc_html( implode( ', ', $missing ) )
-				);
-				?>
-				<a href="<?php echo esc_url( $settings_url ); ?>">
-					<?php esc_html_e( 'Configure sender address', 'shipbg-for-woocommerce' ); ?>
-				</a>
-				<?php echo wp_kses_post( DismissibleNotices::dismiss_button() ); ?>
-			</p>
-		</div>
-		<?php
 	}
 
 	/**

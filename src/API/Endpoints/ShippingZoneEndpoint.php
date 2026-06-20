@@ -16,7 +16,7 @@ use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Admin\ShippingZoneSetup;
 
 /**
- * REST endpoint for one-click ShipBG shipping zone setup and prompt dismissal.
+ * REST endpoint for one-click ShipBG shipping zone setup and manual setup skip.
  *
  * @since 1.0.0
  */
@@ -49,11 +49,11 @@ class ShippingZoneEndpoint extends RestController {
 
 		register_rest_route(
 			$this->namespace,
-			'/' . $this->rest_base . '/dismiss',
+			'/' . $this->rest_base . '/skip',
 			array(
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
-					'callback'            => array( $this, 'dismiss' ),
+					'callback'            => array( $this, 'skip' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 				),
 			)
@@ -80,16 +80,11 @@ class ShippingZoneEndpoint extends RestController {
 	}
 
 	/**
-	 * Dismiss the shipping zone setup prompt.
+	 * Skip the automatic shipping-zone setup prompt.
 	 *
 	 * @return \WP_REST_Response
 	 */
-	public function dismiss() {
-		delete_option( ShippingZoneSetup::OPTION_SHOW_PROMPT );
-		update_option( ShippingZoneSetup::OPTION_SETUP_DONE, 'yes' );
-
-		return $this->success_response(
-			array( 'message' => __( 'Dismissed.', 'shipbg-for-woocommerce' ) )
-		);
+	public function skip() {
+		return $this->success_response( ShippingZoneSetup::skip_automatic_setup() );
 	}
 }

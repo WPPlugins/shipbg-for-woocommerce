@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 
 use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\Admin\ConciergeOffer;
 use ShipBG\WooCommerce\Admin\PricingRulesPage;
 use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
 use ShipBG\WooCommerce\Services\AiKeyCrypto;
@@ -165,7 +166,6 @@ class Settings extends \WC_Settings_Page {
 		return array(
 			''                      => __( 'Connection', 'shipbg-for-woocommerce' ),
 			'general'               => __( 'General', 'shipbg-for-woocommerce' ),
-			'sender'                => __( 'Sender Address', 'shipbg-for-woocommerce' ),
 			'carriers'              => __( 'Carriers', 'shipbg-for-woocommerce' ),
 			'fallback_rates'        => __( 'Fallback Rates', 'shipbg-for-woocommerce' ),
 			'pricing_rules'         => __( 'Pricing Rules', 'shipbg-for-woocommerce' ),
@@ -183,10 +183,6 @@ class Settings extends \WC_Settings_Page {
 	public function get_settings( $current_section = '' ): array {
 		if ( 'general' === $current_section ) {
 			return $this->get_general_settings();
-		}
-
-		if ( 'sender' === $current_section ) {
-			return $this->get_sender_settings();
 		}
 
 		if ( 'address_normalization' === $current_section ) {
@@ -465,102 +461,6 @@ class Settings extends \WC_Settings_Page {
 	}
 
 	/**
-	 * Get sender address settings fields.
-	 *
-	 * Uses the same option keys that SenderSettings reads via get_option().
-	 *
-	 * @return array<int, array<string, mixed>>
-	 */
-	private function get_sender_settings(): array {
-		return apply_filters(
-			'shipbg_sender_settings',
-			array(
-				array(
-					'title' => __( 'Sender Address', 'shipbg-for-woocommerce' ),
-					'desc'  => __( 'This address will appear as the sender on all shipments created through ShipBG.', 'shipbg-for-woocommerce' ),
-					'type'  => 'title',
-					'id'    => 'shipbg_sender_title',
-				),
-				array(
-					'title' => __( 'Name', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_name',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Company', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_company',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Phone', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_phone',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Email', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_email',
-					'type'  => 'email',
-				),
-				array(
-					'title' => __( 'Country Code', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_country_code',
-					'type'  => 'text',
-					'desc'  => __( 'ISO 3166-1 alpha-2 code, e.g. BG', 'shipbg-for-woocommerce' ),
-				),
-				array(
-					'title' => __( 'City', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_city',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Postal Code', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_postal_code',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Street', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_street',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Street Number', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_street_number',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Apartment', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_apartment',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Floor', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_floor',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Entrance', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_entrance',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Block', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_block',
-					'type'  => 'text',
-				),
-				array(
-					'title' => __( 'Note', 'shipbg-for-woocommerce' ),
-					'id'    => 'sender_note',
-					'type'  => 'text',
-				),
-				array(
-					'type' => 'sectionend',
-					'id'   => 'shipbg_sender_end',
-				),
-			)
-		);
-	}
-
-	/**
 	 * Get address normalization settings fields.
 	 *
 	 * @return array<int, array<string, mixed>>
@@ -644,6 +544,8 @@ class Settings extends \WC_Settings_Page {
 	 * @param  array<string, mixed> $value  Field value from settings array.
 	 */
 	public function render_connection_field( $value ): void {
+		ConciergeOffer::render( 'settings' );
+
 		$data = self::prepare_connection_data();
 		// phpcs:ignore WordPress.PHP.DontExtract.extract_extract
 		extract( $data, EXTR_SKIP );
@@ -743,6 +645,42 @@ class Settings extends \WC_Settings_Page {
 			array( 'jquery', 'wc-enhanced-select' ),
 			$version,
 			true
+		);
+
+		wp_enqueue_script(
+			'shipbg-rest-client',
+			$plugin_url . 'assets/js/utils/rest-client.js',
+			array( 'jquery' ),
+			$version,
+			true
+		);
+		wp_localize_script(
+			'shipbg-rest-client',
+			'shipbg_rest',
+			array(
+				'base_url'   => esc_url_raw( rest_url( 'shipbg/v1/' ) ),
+				'rest_nonce' => wp_create_nonce( 'wp_rest' ),
+			)
+		);
+
+		wp_enqueue_script(
+			'shipbg-concierge-offer',
+			$plugin_url . 'assets/js/admin/concierge-offer.js',
+			array( 'jquery', 'shipbg-rest-client' ),
+			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/js/admin/concierge-offer.js' ),
+			true
+		);
+		wp_localize_script(
+			'shipbg-concierge-offer',
+			'shipbgConcierge',
+			array(
+				'i18n' => array(
+					'sending'   => __( 'Sending...', 'shipbg-for-woocommerce' ),
+					'sentTitle' => __( 'Thanks - we\'ll be in touch', 'shipbg-for-woocommerce' ),
+					'sentBody'  => __( 'Your request was sent to the ShipBG team.', 'shipbg-for-woocommerce' ),
+					'error'     => __( 'Couldn\'t send the request. Try again.', 'shipbg-for-woocommerce' ),
+				),
+			)
 		);
 
 		wp_localize_script(
@@ -855,7 +793,7 @@ class Settings extends \WC_Settings_Page {
 			return;
 		}
 
-		// Connection, General, and Sender all use the standard WC settings output.
+		// Connection and General use the standard WC settings output.
 		parent::output();
 	}
 

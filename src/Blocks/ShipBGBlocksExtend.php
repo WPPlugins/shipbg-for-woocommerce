@@ -117,9 +117,12 @@ class ShipBGBlocksExtend {
 	public function get_cart_data(): array {
 		$stored      = $this->get_session_value( 'shipbg_delivery_options', array() );
 		$is_fallback = \is_array( $stored ) && ! empty( $stored['is_fallback'] );
+		$delivery    = $this->normalize_delivery_type(
+			$this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' )
+		);
 
 		return array(
-			'delivery_type'         => $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' ),
+			'delivery_type'         => $delivery,
 			'selected_pickup_point' => $this->get_session_value( self::PICKUP_POINT_KEY, null ),
 			'is_fallback'           => $is_fallback,
 		);
@@ -142,8 +145,7 @@ class ShipBGBlocksExtend {
 		$delivery_type_changed = false;
 
 		if ( isset( $data['delivery_type'] ) ) {
-			$delivery_type = (string) $data['delivery_type'];
-			$delivery_type = \in_array( $delivery_type, array( 'address', 'pickup_point' ), true ) ? $delivery_type : 'address';
+			$delivery_type = $this->normalize_delivery_type( $data['delivery_type'] );
 
 			$selected_pickup_point = isset( $data['selected_pickup_point'] ) ? $this->sanitize_pickup_point( $data['selected_pickup_point'] ) : null;
 
@@ -200,6 +202,25 @@ class ShipBGBlocksExtend {
 
 		// Also clear session-level package cache.
 		$this->set_session_value( 'shipping_for_package_0', null );
+	}
+
+	/**
+	 * Normalize legacy/session delivery values to the Blocks UI values.
+	 *
+	 * Classic checkout historically stores "pickup"; carrier rate metadata can
+	 * carry "office" / "locker" / "postbox". The block RadioControl only knows
+	 * "address" and "pickup_point", so never expose raw legacy values.
+	 *
+	 * @param mixed $value Raw delivery type value.
+	 */
+	private function normalize_delivery_type( mixed $value ): string {
+		$value = \is_scalar( $value ) ? (string) $value : '';
+
+		if ( 'pickup_point' === $value || ServiceType::is_pickup( $value ) ) {
+			return 'pickup_point';
+		}
+
+		return 'address';
 	}
 
 	/**

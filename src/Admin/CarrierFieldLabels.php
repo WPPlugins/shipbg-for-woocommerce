@@ -54,6 +54,8 @@ final class CarrierFieldLabels {
 			'econt.sms_notification.desc'           => __( 'Econt sends the recipient an SMS with delivery details.', 'shipbg-for-woocommerce' ),
 			'econt.delivery_to_floor'               => __( 'Delivery to floor', 'shipbg-for-woocommerce' ),
 			'econt.delivery_to_floor.desc'          => __( 'Ask the courier to carry the parcel to the recipient\'s floor (surcharge may apply).', 'shipbg-for-woocommerce' ),
+			'econt.send_date'                       => __( 'Send date', 'shipbg-for-woocommerce' ),
+			'econt.send_date.desc'                  => __( 'Shipment handover date. Leave empty unless Econt asks you to choose a delivery day.', 'shipbg-for-woocommerce' ),
 			'econt.delivery_time'                   => __( 'Delivery Time Window', 'shipbg-for-woocommerce' ),
 			'econt.delivery_time.desc'              => __( 'Preferred delivery date and time for this shipment.', 'shipbg-for-woocommerce' ),
 			'econt.partial_delivery'                => __( 'Allow partial delivery', 'shipbg-for-woocommerce' ),

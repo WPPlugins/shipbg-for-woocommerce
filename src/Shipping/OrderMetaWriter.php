@@ -121,6 +121,9 @@ class OrderMetaWriter {
 	 * @return string
 	 */
 	private function resolve_carrier( $item, ?array $chosen_option ): string {
+		if ( null !== $chosen_option && true === ( $chosen_option['metadata']['fallback'] ?? false ) ) {
+			return 'fallback';
+		}
 		if ( null !== $chosen_option && isset( $chosen_option['carrier'] ) && '' !== (string) $chosen_option['carrier'] ) {
 			return (string) $chosen_option['carrier'];
 		}

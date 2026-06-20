@@ -8,9 +8,12 @@
 	var selectedCarriers = config.selectedCarriers || [];
 	// verifiedCarriers[slug] === true means the merchant has successfully saved + live-tested
 	// the carrier's credentials in this session, or their pre-existing credentials passed
-	// re-verification on step 4 mount. The Next button on step 4 stays disabled until every
+	// re-verification on configure-step mount. The Next button stays disabled until every
 	// entry in selectedCarriers has verifiedCarriers[slug] === true.
 	var verifiedCarriers = {};
+	var rateScenarioState = [];
+	var rateScenarioDefaults = {};
+	var rateScenarioCurrent = {};
 
 	// editingState[slug + '-' + env] === true means the merchant has explicitly clicked Edit
 	// to expand a connected card and replace credentials. Default (undefined) means: render
@@ -61,7 +64,7 @@
 
 	function updateNav() {
 		$( '#shipbg-wizard-back' ).toggle( currentStep > 1 );
-		$( '#shipbg-wizard-next' ).toggle( currentStep < 6 );
+		$( '#shipbg-wizard-next' ).toggle( currentStep < 5 );
 		refreshNextButton();
 	}
 
@@ -79,14 +82,21 @@
 
 	function refreshNextButton() {
 		var $next = $( '#shipbg-wizard-next' );
-		if ( currentStep !== 4 ) {
+		var $configError = $( '#shipbg-carrier-config-error' );
+		if ( currentStep !== 3 ) {
 			$next.prop( 'disabled', false ).removeAttr( 'title' );
+			$configError.hide();
 			return;
 		}
 		if ( allSelectedCarriersVerified() ) {
 			$next.prop( 'disabled', false ).removeAttr( 'title' );
+			$configError.hide();
 		} else {
+			// Surface the "why you can't continue" message proactively — not just
+			// on a Next click — so merchants with pre-configured (but untested)
+			// carriers immediately see they must Re-test each one.
 			$next.prop( 'disabled', true ).attr( 'title', config.i18n.nextDisabledReason || 'Save and verify every selected carrier before continuing.' );
+			$configError.show();
 		}
 	}
 
@@ -99,7 +109,7 @@
 			return;
 		}
 		saveStepData( currentStep );
-		if ( currentStep < 6 ) {
+		if ( currentStep < 5 ) {
 			showStep( currentStep + 1 );
 		}
 	}
@@ -116,16 +126,6 @@
 			return false;
 		}
 		if ( step === 2 ) {
-			var required = [ 'sender_name', 'sender_phone', 'sender_city', 'sender_country_code' ];
-			for ( var i = 0; i < required.length; i++ ) {
-				var val = $( '#shipbg-' + required[ i ].replace( /_/g, '-' ) ).val();
-				if ( ! val || ! val.trim() ) {
-					alert( config.i18n.senderRequired );
-					return false;
-				}
-			}
-		}
-		if ( step === 3 ) {
 			var nextSelected = [];
 			$( '.shipbg-carrier-check:checked' ).each( function () {
 				nextSelected.push( $( this ).val() );
@@ -136,7 +136,7 @@
 			}
 			$( '#shipbg-carrier-selection-error' ).hide();
 			// Drop any prior verifications for carriers that are no longer selected so a
-			// deselect+reselect forces a fresh save+test on step 4. Without this, removing
+			// deselect+reselect forces a fresh save+test on configure step. Without this, removing
 			// a carrier on step 3 then re-adding it could carry an old verified flag.
 			var kept = {};
 			for ( var k = 0; k < nextSelected.length; k++ ) {
@@ -147,7 +147,7 @@
 			verifiedCarriers = kept;
 			selectedCarriers = nextSelected;
 		}
-		if ( step === 4 ) {
+		if ( step === 3 ) {
 			if ( ! allSelectedCarriersVerified() ) {
 				$( '#shipbg-carrier-config-error' ).show();
 				return false;
@@ -159,9 +159,6 @@
 
 	function saveStepData( step ) {
 		if ( step === 2 ) {
-			saveSender();
-		}
-		if ( step === 3 ) {
 			saveCarriersSelection();
 		}
 	}
@@ -169,55 +166,18 @@
 	function renderStep( step ) {
 		switch ( step ) {
 			case 2:
-				renderStep2();
-				break;
-			case 3:
 				renderStep3();
 				break;
-			case 4:
+			case 3:
 				renderStep4();
 				break;
-			case 5:
+			case 4:
 				renderStep5();
 				break;
-			case 6:
+			case 5:
 				renderStep6();
 				break;
 		}
-	}
-
-	function renderStep2() {
-		var data = config.senderData || {};
-		$( '#shipbg-sender-name' ).val( data.name || '' );
-		$( '#shipbg-sender-company' ).val( data.company || '' );
-		$( '#shipbg-sender-phone' ).val( data.phone || '' );
-		$( '#shipbg-sender-email' ).val( data.email || '' );
-		$( '#shipbg-sender-country-code' ).val( data.country_code || 'BG' );
-		$( '#shipbg-sender-city' ).val( data.city || '' );
-		$( '#shipbg-sender-postal-code' ).val( data.postal_code || '' );
-		$( '#shipbg-sender-street' ).val( data.street || '' );
-		$( '#shipbg-sender-street-number' ).val( data.street_number || '' );
-
-		var displayName = data.name || data.company || '';
-		if ( displayName ) {
-			var greeting = ( config.i18n.senderGreeting || 'Great to know you, {name}' ).replace( '{name}', displayName );
-			$( '#shipbg-sender-heading' ).text( greeting );
-		}
-	}
-
-	function saveSender() {
-		var data = {
-			sender_name: $( '#shipbg-sender-name' ).val(),
-			sender_company: $( '#shipbg-sender-company' ).val(),
-			sender_phone: $( '#shipbg-sender-phone' ).val(),
-			sender_email: $( '#shipbg-sender-email' ).val(),
-			sender_country_code: $( '#shipbg-sender-country-code' ).val(),
-			sender_city: $( '#shipbg-sender-city' ).val(),
-			sender_postal_code: $( '#shipbg-sender-postal-code' ).val(),
-			sender_street: $( '#shipbg-sender-street' ).val(),
-			sender_street_number: $( '#shipbg-sender-street-number' ).val(),
-		};
-		window.ShipBGRestClient.post( 'wizard/sender', data );
 	}
 
 	function renderStep3() {
@@ -329,6 +289,7 @@
 			} );
 
 			html += '</div>';
+			html += renderSenderFields();
 			if ( info.supports_sandbox === true ) {
 				html += '<div class="shipbg-carrier-sandbox">';
 				html += '<label class="shipbg-sandbox-label">';
@@ -433,6 +394,30 @@
 		return hasUnset;
 	}
 
+	function renderSenderFields() {
+		var fields = {
+			name: 'Name',
+			company: 'Company',
+			phone: 'Phone',
+			email: 'Email',
+			country_code: 'Country Code',
+			city: 'City',
+			postal_code: 'Postal Code',
+			street: 'Street',
+			street_number: 'Street Number',
+		};
+		var required = { name: true, phone: true, country_code: true, city: true };
+		var html = '<div class="shipbg-carrier-sender"><h4>Sender</h4><p class="shipbg-field-description">Sender details for this carrier account only.</p>';
+		$.each( fields, function ( key, label ) {
+			html += '<div class="shipbg-carrier-field">';
+			html += '<label>' + escapeHtml( label ) + ( required[ key ] ? ' *' : '' ) + '</label>';
+			html += '<input type="' + ( key === 'email' ? 'email' : 'text' ) + '" class="shipbg-sender-input regular-text" data-key="' + key + '" />';
+			html += '</div>';
+		} );
+		html += '</div>';
+		return html;
+	}
+
 	function hasUnsetRequiredDynamicField( $card, info, isTest ) {
 		return hasUnsetRequiredDynamicFieldForInfo( $card.data( 'slug' ), info, isTest );
 	}
@@ -449,6 +434,7 @@
 		var slug = $card.data( 'slug' );
 		var env = isTest ? 'sandbox' : 'prod';
 		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
+		var sender = isTest ? ( info.sandbox_sender || {} ) : ( info.production_sender || {} );
 		var hasAccount = isTest ? !! info.has_sandbox_credentials : !! info.has_prod_credentials;
 		var placeholder = hasAccount ? ( config.i18n.leaveBlankToKeep || '' ) : '';
 		var isEditing = !! editingState[ slug + '-' + env ];
@@ -496,6 +482,12 @@
 					$input.data( 'shipbg-saved-value', prefill );
 				}
 			}
+		} );
+
+		$card.find( '.shipbg-sender-input' ).each( function () {
+			var $input = $( this );
+			var key = $input.data( 'key' );
+			$input.val( sender && sender[ key ] != null ? sender[ key ] : '' );
 		} );
 
 		var $status = $card.find( '.shipbg-carrier-status' );
@@ -547,8 +539,8 @@
 				var emptyLabel = $select.data( 'dynamic-empty-label' ) || config.i18n.dynamicEmpty || '— Select —';
 				var rows = Array.isArray( payload[ source ] ) ? payload[ source ] : [];
 				var savedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
-				var $card = $select.closest( '.shipbg-carrier-config' );
-				var slug = $card.data( 'slug' );
+				var $selectCard = $select.closest( '.shipbg-carrier-config' );
+				var slug = $selectCard.data( 'slug' );
 				var key = $select.data( 'key' );
 				var field = ( ( config.carrierFields || {} )[ slug ] || {} )[ key ] || {};
 				var staticOptions = field.options && typeof field.options === 'object' ? field.options : {};
@@ -591,6 +583,7 @@
 				}
 				// Do NOT auto-select the only option for source='contracts' — empty value ("Send as private person") must remain the explicit user choice.
 			} );
+			syncLoadedDynamicFields( $card );
 		} ).catch( function () {
 			$selects.each( function () {
 				var $select = $( this );
@@ -599,6 +592,39 @@
 				$select.append( $( '<option>' ).val( '' ).text( emptyLabel ) );
 			} );
 		} );
+	}
+
+	function syncLoadedDynamicFields( $card ) {
+		var slug = $card.data( 'slug' );
+		var info = ( config.carriers || {} )[ slug ];
+		if ( ! info ) {
+			return;
+		}
+
+		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var senderConfigKey = isTest ? 'sandbox_sender_config' : 'production_sender_config';
+		info[ senderConfigKey ] = info[ senderConfigKey ] || {};
+
+		$card.find( '.shipbg-credential-input[data-dynamic-source]' ).each( function () {
+			var $select = $( this );
+			var key = $select.data( 'key' );
+			var value = $select.val();
+			if ( key && value != null && value !== '' ) {
+				info[ senderConfigKey ][ key ] = value;
+			}
+		} );
+
+		if ( hasUnsetRequiredDynamicFieldForInfo( slug, info, isTest ) ) {
+			return;
+		}
+
+		verifiedCarriers[ slug ] = true;
+		$card.removeClass( 'is-pending-config' );
+		$card.find( '.shipbg-carrier-msg-summary, .shipbg-carrier-msg-pending' )
+			.text( '✓ ' + ( ( config.i18n || {} ).verified || 'Verified' ) )
+			.removeClass( 'is-error is-stale' )
+			.addClass( 'is-success' );
+		refreshNextButton();
 	}
 
 	function getCarrierFormData( $card ) {
@@ -631,12 +657,26 @@
 			}
 
 			if ( isSettings ) {
-				settings[ key ] = value;
+				setSettingValue( settings, key, value );
 			} else {
 				credentials[ key ] = value;
 			}
 		} );
+		$card.find( '.shipbg-sender-input' ).each( function () {
+			setSettingValue( settings, 'sender.' + $( this ).data( 'key' ), $( this ).val() );
+		} );
 		return { credentials: credentials, settings: settings };
+	}
+
+	function setSettingValue( settings, key, value ) {
+		var parts = String( key ).split( '.' );
+		if ( parts.length === 1 ) {
+			settings[ key ] = value;
+			return;
+		}
+
+		settings[ parts[ 0 ] ] = settings[ parts[ 0 ] ] || {};
+		settings[ parts[ 0 ] ][ parts[ 1 ] ] = value;
 	}
 
 	function saveAndTestCarrier( $card ) {
@@ -698,7 +738,11 @@
 				info[ senderConfigKey ][ k ] = formData.credentials[ k ];
 			} );
 			Object.keys( formData.settings || {} ).forEach( function ( k ) {
-				info[ senderConfigKey ][ k ] = formData.settings[ k ];
+				if ( k === 'sender' ) {
+					info[ isTest ? 'sandbox_sender' : 'production_sender' ] = formData.settings[ k ];
+				} else {
+					info[ senderConfigKey ][ k ] = formData.settings[ k ];
+				}
 			} );
 			delete editingState[ slug + '-' + ( isTest ? 'sandbox' : 'prod' ) ];
 			populateCredentialFields( $card, info, isTest );
@@ -901,96 +945,101 @@
 
 	function renderStep5() {
 		setStepLoading( true );
-		$( '#shipbg-step-5 .shipbg-support-box' ).remove();
+		$( '#shipbg-step-4 .shipbg-support-box' ).remove();
 
 		var ratePromise = runRateVerification();
-		$( '#shipbg-rate-verification-rerun' ).off( 'click' ).on( 'click', runRateVerification );
+		$( '#shipbg-rate-verification-rerun' ).off( 'click' ).on( 'click', function () {
+			runRateVerification();
+		} );
 
 		var $list = $( '#shipbg-preflight-list' );
-		$list.html( '<p class="shipbg-preflight-loading"><span class="shipbg-spinner" aria-hidden="true"></span> ' + escapeHtml( config.i18n.checking || 'Checking...' ) + '</p>' );
-
 		var preflightFailed = false;
-		var preflightPromise = window.ShipBGRestClient.get( 'wizard/preflight' ).then( function ( res ) {
-			if ( res.success && res.data ) {
-				var checks = res.data;
-				var html = '';
-				var hasBlocks = false;
 
-				$.each( checks, function ( id, check ) {
-					if ( ! check.ok && ! check.fixable ) {
-						preflightFailed = true;
-					}
-					var icon = check.ok ? '&#10004;' : ( check.fixable ? '&#128295;' : '&#9888;' );
-					var fixAttr = check.fixAction ? ' data-fix-action="' + check.fixAction + '"' : '';
-					html += '<div class="shipbg-preflight-item' + ( check.ok ? ' is-ok' : '' ) + ( check.fixable ? ' is-fixable' : '' ) + '" data-check="' + id + '"' + fixAttr + '>';
-					html += '<span class="shipbg-preflight-icon">' + icon + '</span>';
-					html += '<span class="shipbg-preflight-label">' + escapeHtml( check.label ) + '</span>';
-					if ( ! check.ok && check.fixable ) {
-						html += ' <button type="button" class="button button-small shipbg-fix-btn">Fix</button>';
-					}
-					html += '</div>';
+		// Fetch the preflight checks and render them. Every visible state —
+		// icon, label, fix button — comes straight from the backend response,
+		// so a green checkmark always reflects the real configuration. Pass
+		// autoFix=true to auto-apply the fixable checks on first load.
+		function loadPreflight( autoFix ) {
+			$list.html( '<p class="shipbg-preflight-loading"><span class="shipbg-spinner" aria-hidden="true"></span> ' + escapeHtml( config.i18n.checking || 'Checking...' ) + '</p>' );
 
-					if ( id === 'checkout' && ! check.ok ) {
-						hasBlocks = true;
-					}
-				} );
+			return window.ShipBGRestClient.get( 'wizard/preflight' ).then( function ( res ) {
+				preflightFailed = false;
+				if ( res.success && res.data ) {
+					var html = '';
 
-				$list.html( html );
-				$( '#shipbg-preflight-blocks' ).toggle( hasBlocks );
-
-				setTimeout( function () {
-					$( '.shipbg-fix-btn' ).each( function () {
-						$( this ).trigger( 'click' );
+					$.each( res.data, function ( id, check ) {
+						if ( ! check.ok && ! check.fixable ) {
+							preflightFailed = true;
+						}
+						var icon = check.ok ? '&#10004;' : ( check.fixable ? '&#128295;' : '&#9888;' );
+						var fixAttr = check.fixAction ? ' data-fix-action="' + check.fixAction + '"' : '';
+						var fixLabel = escapeHtml( check.fixLabel || 'Fix' );
+						html += '<div class="shipbg-preflight-item' + ( check.ok ? ' is-ok' : '' ) + ( check.fixable ? ' is-fixable' : '' ) + '" data-check="' + id + '"' + fixAttr + '>';
+						html += '<span class="shipbg-preflight-icon">' + icon + '</span>';
+						html += '<span class="shipbg-preflight-label">' + escapeHtml( check.label ) + '</span>';
+						if ( ! check.ok && check.fixable ) {
+							html += ' <button type="button" class="button button-small shipbg-fix-btn" data-fix-label="' + fixLabel + '">' + fixLabel + '</button>';
+						}
+						html += '</div>';
 					} );
-				}, 100 );
-			} else {
+
+					$list.html( html );
+
+					if ( autoFix ) {
+						$list.find( '.shipbg-fix-btn' ).trigger( 'click' );
+					}
+				} else {
+					preflightFailed = true;
+					$list.html( '<p class="shipbg-preflight-error">' + escapeHtml( config.i18n.preflightError || 'Preflight checks failed.' ) + '</p>' );
+				}
+			} ).catch( function () {
 				preflightFailed = true;
 				$list.html( '<p class="shipbg-preflight-error">' + escapeHtml( config.i18n.preflightError || 'Preflight checks failed.' ) + '</p>' );
+			} );
+		}
+
+		// Delegated handler bound once per render. On a successful fix we
+		// re-fetch the whole checklist instead of toggling the row client-side,
+		// so the label can never disagree with the icon (the "green ✓ but still
+		// says missing" bug).
+		$list.off( 'click.shipbgfix' ).on( 'click.shipbgfix', '.shipbg-fix-btn', function () {
+			var fixAction = $( this ).closest( '.shipbg-preflight-item' ).data( 'fix-action' );
+			var $btn = $( this );
+			var endpoint = 'fix_phone' === fixAction ? 'wizard/fix-phone' : ( 'setup_zones' === fixAction ? 'wizard/zone' : null );
+			if ( ! endpoint ) {
+				return;
 			}
-		} ).catch( function () {
-			preflightFailed = true;
-			$list.html( '<p class="shipbg-preflight-error">' + escapeHtml( config.i18n.preflightError || 'Preflight checks failed.' ) + '</p>' );
+			$btn.prop( 'disabled', true ).text( config.i18n.fixing || 'Fixing...' );
+			window.ShipBGRestClient.post( endpoint ).then( function () {
+				loadPreflight( false );
+			} ).catch( function () {
+				$btn.prop( 'disabled', false ).text( $btn.data( 'fix-label' ) || 'Fix' );
+			} );
 		} );
+
+		var preflightPromise = loadPreflight( true );
 
 		Promise.all( [ Promise.resolve( ratePromise ), Promise.resolve( preflightPromise ) ] ).finally( function () {
 			setStepLoading( false );
 			var rateFailed = $( '#shipbg-rate-verification' ).hasClass( 'has-failure' );
-			$( '#shipbg-step-5 .shipbg-support-box' ).remove();
+			$( '#shipbg-step-4 .shipbg-support-box' ).remove();
 			if ( preflightFailed || rateFailed ) {
 				$( '#shipbg-rate-verification' ).after( renderSupportBox() );
 			}
 		} );
-
-		$list.on( 'click', '.shipbg-fix-btn', function () {
-			var $item = $( this ).closest( '.shipbg-preflight-item' );
-			var fixAction = $item.data( 'fix-action' );
-			var $btn = $( this );
-			$btn.prop( 'disabled', true ).text( 'Fixing...' );
-
-			if ( fixAction === 'fix_phone' ) {
-				window.ShipBGRestClient.post( 'wizard/fix-phone' ).then( function () {
-					$item.addClass( 'is-ok' );
-					$item.find( '.shipbg-preflight-icon' ).html( '&#10004;' );
-					$btn.remove();
-				} );
-			} else if ( fixAction === 'setup_zones' ) {
-				window.ShipBGRestClient.post( 'wizard/zone' ).then( function () {
-					$item.addClass( 'is-ok' );
-					$item.find( '.shipbg-preflight-icon' ).html( '&#10004;' );
-					$btn.remove();
-				} );
-			}
-		} );
 	}
 
-	function runRateVerification() {
+	function runRateVerification( options ) {
+		options = options || {};
 		var $wrap = $( '#shipbg-rate-verification' );
 		var $list = $( '#shipbg-rate-verification-list' );
 		var $empty = $( '#shipbg-rate-verification-empty' );
 		var $debug = $( '#shipbg-rate-verification-debug' );
+		var payload = buildRateVerificationPayload( options );
+		var requestedScenarioIds = payload.scenario_ids || [];
 
 		$wrap.removeClass( 'has-failure is-complete' ).addClass( 'is-loading' );
-		$( '#shipbg-step-5 .shipbg-support-box' ).remove();
+		$( '#shipbg-step-4 .shipbg-support-box' ).remove();
 
 		$list.html(
 			'<div class="shipbg-rate-verification-loading">'
@@ -1003,7 +1052,7 @@
 
 		var $debugWrap = $( '.shipbg-rate-verification-debug' );
 
-		var ratePromise = window.ShipBGRestClient.post( 'wizard/verify-rates' ).then( function ( res ) {
+		var ratePromise = window.ShipBGRestClient.post( 'wizard/verify-rates', payload ).then( function ( res ) {
 			if ( ! res.success ) {
 				$wrap.addClass( 'has-failure' );
 				$list.html( '<p class="shipbg-rate-verification-error">' + escapeHtml( res.message || 'Rate verification failed.' ) + '</p>' );
@@ -1013,6 +1062,10 @@
 
 			var data = res.data || {};
 			var scenarios = data.scenarios || [];
+			if ( requestedScenarioIds.length && rateScenarioState.length ) {
+				scenarios = mergeRateScenarioState( rateScenarioState, scenarios );
+			}
+			rateScenarioState = scenarios;
 
 			if ( ! scenarios.length ) {
 				$wrap.addClass( 'has-failure' );
@@ -1027,8 +1080,10 @@
 			var hasFailure = false;
 
 			$.each( scenarios, function ( _, scenario ) {
-				html += '<div class="shipbg-rate-scenario">';
-				html += '<h4 class="shipbg-rate-scenario-title">' + escapeHtml( scenario.name ) + '</h4>';
+				html += '<div class="shipbg-rate-scenario" data-scenario-id="' + escapeHtml( String( scenario.id || '' ) ) + '">';
+				html += renderRateScenarioHeader( scenario );
+				html += renderRateScenarioAddressSummary( scenario );
+				html += renderRateScenarioAddressForm( scenario );
 
 				if ( scenario.error ) {
 					hasFailure = true;
@@ -1044,8 +1099,7 @@
 					html += '<strong>' + escapeHtml( row.name ) + '</strong>';
 					html += '</div>';
 
-					html += renderRateGroup( config.i18n.toAddress || 'To address', row.home_rates );
-					html += renderRateGroup( config.i18n.toPickupPoint || 'To pickup point', row.pickup_rates );
+					html += renderRateGroups( row );
 
 					if ( ! row.ok ) {
 						html += '<div class="shipbg-rate-row-error">' + escapeHtml( config.i18n.noRatesForCarrier || 'No rates returned for this carrier.' ) + '</div>';
@@ -1058,6 +1112,7 @@
 			} );
 
 			$list.html( html );
+			bindRateScenarioActions();
 
 			if ( anyOk ) {
 				$empty.hide();
@@ -1082,11 +1137,306 @@
 
 		var cleanup = function () {
 			$wrap.removeClass( 'is-loading' ).addClass( 'is-complete' );
-			if ( $wrap.hasClass( 'has-failure' ) && ! $( '#shipbg-step-5 .shipbg-support-box' ).length ) {
+			if ( $wrap.hasClass( 'has-failure' ) && ! $( '#shipbg-step-4 .shipbg-support-box' ).length ) {
 				$wrap.after( renderSupportBox() );
 			}
 		};
 		return ratePromise.then( cleanup, cleanup );
+	}
+
+	function buildRateVerificationPayload( options ) {
+		var scenarioIds = $.map( options.scenarioIds || [], function ( id ) {
+			return String( id || '' );
+		} ).filter( Boolean );
+		var payload = {};
+		var overrides = collectRateScenarioOverrides( scenarioIds );
+
+		if ( overrides.length ) {
+			payload.scenarios = overrides;
+		}
+		if ( scenarioIds.length ) {
+			payload.scenario_ids = scenarioIds;
+		}
+
+		return payload;
+	}
+
+	function collectRateScenarioOverrides( scenarioIds ) {
+		var only = {};
+		$.each( scenarioIds || [], function ( _, id ) {
+			only[ id ] = true;
+		} );
+
+		var overrides = [];
+		$( '.shipbg-rate-address-form' ).each( function () {
+			var $form = $( this );
+			var scenarioId = String( $form.data( 'scenario-id' ) || '' );
+			var defaults = rateScenarioDefaults[ scenarioId ] || {};
+			var recipient = {};
+			var changed = false;
+
+			if ( ! scenarioId || ( scenarioIds.length && ! only[ scenarioId ] ) ) {
+				return;
+			}
+
+			$form.find( '.shipbg-rate-address-input' ).each( function () {
+				var $input = $( this );
+				var field = String( $input.data( 'field' ) || '' );
+				var value = String( $input.val() || '' ).trim();
+
+				if ( ! field ) {
+					return;
+				}
+
+				if ( 'country' === field || 'country_code' === field ) {
+					value = value.toUpperCase().slice( 0, 2 );
+					$input.val( value );
+				}
+
+				recipient[ field ] = value;
+				if ( String( defaults[ field ] || '' ) !== value ) {
+					changed = true;
+				}
+			} );
+
+			if ( changed ) {
+				overrides.push( {
+					id: scenarioId,
+					recipient: recipient,
+				} );
+			}
+		} );
+
+		return overrides;
+	}
+
+	function mergeRateScenarioState( current, updates ) {
+		var byId = {};
+		$.each( updates || [], function ( _, scenario ) {
+			if ( scenario && scenario.id ) {
+				byId[ scenario.id ] = scenario;
+			}
+		} );
+
+		return $.map( current || [], function ( scenario ) {
+			return byId[ scenario.id ] || scenario;
+		} );
+	}
+
+	function bindRateScenarioActions() {
+		$( '#shipbg-rate-verification-list' )
+			.off( 'click.shipbgRates' )
+			.on( 'click.shipbgRates', '.shipbg-rate-scenario-edit', function () {
+				toggleRateScenarioEditing( String( $( this ).data( 'scenario-id' ) || '' ), true );
+			} )
+			.on( 'click.shipbgRates', '.shipbg-rate-scenario-cancel', function () {
+				var scenarioId = String( $( this ).data( 'scenario-id' ) || '' );
+				fillRateScenarioForm( scenarioId, rateScenarioCurrent[ scenarioId ] || {} );
+				toggleRateScenarioEditing( scenarioId, false );
+			} )
+			.on( 'click.shipbgRates', '.shipbg-rate-scenario-apply', function () {
+				var scenarioId = String( $( this ).data( 'scenario-id' ) || '' );
+				if ( scenarioId ) {
+					runRateVerification( { scenarioIds: [ scenarioId ] } );
+				}
+			} )
+			.on( 'click.shipbgRates', '.shipbg-rate-scenario-reset', function () {
+				fillRateScenarioForm( String( $( this ).data( 'scenario-id' ) || '' ), rateScenarioDefaults[ String( $( this ).data( 'scenario-id' ) || '' ) ] || {} );
+			} );
+	}
+
+	function toggleRateScenarioEditing( scenarioId, editing ) {
+		if ( ! scenarioId ) {
+			return;
+		}
+
+		$( '.shipbg-rate-scenario[data-scenario-id="' + scenarioId + '"]' ).toggleClass( 'is-editing', !! editing );
+		if ( editing ) {
+			initializeRateCountrySelects( $( '.shipbg-rate-scenario[data-scenario-id="' + scenarioId + '"]' ) );
+		}
+	}
+
+	function fillRateScenarioForm( scenarioId, recipient ) {
+		var $form = $( '.shipbg-rate-address-form[data-scenario-id="' + scenarioId + '"]' );
+		var formRecipient = normalizeRateScenarioFormRecipient( recipient );
+		$form.find( '.shipbg-rate-address-input' ).each( function () {
+			var $input = $( this );
+			var field = String( $input.data( 'field' ) || '' );
+			$input.val( formRecipient[ field ] || '' ).trigger( 'change' );
+		} );
+	}
+
+	function renderRateScenarioHeader( scenario ) {
+		var id = String( scenario.id || '' );
+		var html = '<div class="shipbg-rate-scenario-head">';
+		html += '<h4 class="shipbg-rate-scenario-title">' + escapeHtml( scenario.name || '' ) + '</h4>';
+		html += '<div class="shipbg-rate-scenario-actions">';
+		html += '<button type="button" class="button-link shipbg-rate-scenario-edit" data-scenario-id="' + escapeHtml( id ) + '">'
+			+ escapeHtml( config.i18n.editAddress || 'Edit address' )
+			+ '</button>';
+		html += '</div>';
+		html += '</div>';
+		return html;
+	}
+
+	function renderRateScenarioAddressSummary( scenario ) {
+		var recipient = scenario.recipient || {};
+		return '<div class="shipbg-rate-address-summary">'
+			+ '<span class="dashicons dashicons-location" aria-hidden="true"></span>'
+			+ '<span>' + escapeHtml( formatRateScenarioAddress( recipient ) ) + '</span>'
+			+ '</div>';
+	}
+
+	function normalizeRateScenarioFormRecipient( recipient ) {
+		recipient = recipient || {};
+
+		var streetParts = [ recipient.street || '', recipient.street_number || '' ];
+		var address1 = recipient.address_1 != null
+			? String( recipient.address_1 )
+			: streetParts.join( ' ' ).trim();
+
+		return {
+			country: String( recipient.country || recipient.country_code || '' ).toUpperCase(),
+			address_1: address1,
+			address_2: recipient.address_2 != null ? String( recipient.address_2 ) : String( recipient.address_line || '' ),
+			city: String( recipient.city || '' ),
+			state: recipient.state != null ? String( recipient.state ) : String( recipient.region || '' ),
+			postcode: recipient.postcode != null ? String( recipient.postcode ) : String( recipient.postal_code || '' ),
+			phone: String( recipient.phone || '' ),
+		};
+	}
+
+	function renderRateScenarioAddressForm( scenario ) {
+		var id = String( scenario.id || '' );
+		var recipient = scenario.recipient || {};
+		var formRecipient = normalizeRateScenarioFormRecipient( recipient );
+		rateScenarioDefaults[ id ] = normalizeRateScenarioFormRecipient( scenario.default_recipient || recipient );
+		rateScenarioCurrent[ id ] = recipient;
+
+		var fields = [
+			{ key: 'country', label: config.i18n.country || 'Country', type: 'country', wide: true },
+			{ key: 'address_1', label: config.i18n.addressLine1 || 'Street address', wide: true },
+			{ key: 'address_2', label: config.i18n.addressLine2 || 'Apartment, suite, etc. (optional)', wide: true },
+			{ key: 'city', label: config.i18n.city || 'City' },
+			{ key: 'state', label: config.i18n.state || 'State/County' },
+			{ key: 'postcode', label: config.i18n.postcode || config.i18n.postalCode || 'Postcode / ZIP' },
+			{ key: 'phone', label: config.i18n.phone || 'Phone' },
+		];
+
+		var html = '<div class="shipbg-rate-address-form" data-scenario-id="' + escapeHtml( id ) + '">';
+		$.each( fields, function ( _, field ) {
+			var value = formRecipient[ field.key ] == null ? '' : String( formRecipient[ field.key ] );
+			html += '<label class="shipbg-rate-address-field' + ( field.short ? ' is-short' : '' ) + ( field.wide ? ' is-wide' : '' ) + '">';
+			html += '<span>' + escapeHtml( field.label ) + '</span>';
+			if ( 'country' === field.type ) {
+				html += '<select class="wc-enhanced-select shipbg-rate-address-input shipbg-rate-country-select" data-field="' + escapeHtml( field.key ) + '">';
+				html += renderCountryOptions( value );
+				html += '</select>';
+			} else {
+				html += '<input type="text" class="regular-text shipbg-rate-address-input" data-field="' + escapeHtml( field.key ) + '" value="' + escapeHtml( value ) + '" autocomplete="off">';
+			}
+			html += '</label>';
+		} );
+		html += '<div class="shipbg-rate-address-actions">';
+		html += '<button type="button" class="button button-primary shipbg-rate-scenario-apply" data-scenario-id="' + escapeHtml( id ) + '">'
+			+ escapeHtml( config.i18n.applyAndTestAddress || 'Apply & test address' )
+			+ '</button>';
+		html += '<button type="button" class="button button-secondary shipbg-rate-scenario-reset" data-scenario-id="' + escapeHtml( id ) + '">'
+			+ escapeHtml( config.i18n.resetAddress || 'Reset' )
+			+ '</button>';
+		html += '<button type="button" class="button-link shipbg-rate-scenario-cancel" data-scenario-id="' + escapeHtml( id ) + '">'
+			+ escapeHtml( config.i18n.cancelEdit || 'Cancel edit' )
+			+ '</button>';
+		html += '</div>';
+		html += '</div>';
+
+		return html;
+	}
+
+	function formatRateScenarioAddress( recipient ) {
+		var address = normalizeRateScenarioFormRecipient( recipient );
+		var country = getCountryLabel( address.country || '' );
+		var city = [ address.city || '', address.state || '', country ].filter( Boolean ).join( ', ' );
+		var parts = [ city, address.address_1 || '', address.address_2 || '', address.postcode || '' ].filter( Boolean );
+
+		return parts.join( ' · ' );
+	}
+
+	function getCountryLabel( countryCode ) {
+		var countries = config.countries || {};
+		var code = String( countryCode || '' ).toUpperCase();
+		return countries[ code ] || code;
+	}
+
+	function renderCountryOptions( selected ) {
+		var countries = config.countries || {};
+		var selectedCode = String( selected || '' ).toUpperCase();
+		var html = '';
+
+		$.each( countries, function ( code, label ) {
+			code = String( code || '' ).toUpperCase();
+			html += '<option value="' + escapeHtml( code ) + '"' + ( code === selectedCode ? ' selected' : '' ) + '>'
+				+ escapeHtml( String( label || code ) )
+				+ '</option>';
+		} );
+
+		if ( selectedCode && ! countries[ selectedCode ] ) {
+			html = '<option value="' + escapeHtml( selectedCode ) + '" selected>' + escapeHtml( selectedCode ) + '</option>' + html;
+		}
+
+		return html;
+	}
+
+	function initializeRateCountrySelects( $scope ) {
+		$scope.find( '.shipbg-rate-country-select' ).each( function () {
+			var $select = $( this );
+			var $form = $select.closest( '.shipbg-rate-address-form' );
+			var options = {
+				width: '100%',
+				dropdownParent: $form.length ? $form : $( document.body ),
+			};
+
+			if ( $select.data( 'select2' ) || $select.data( 'selectWoo' ) ) {
+				return;
+			}
+
+			if ( $.isFunction( $select.selectWoo ) ) {
+				$select.selectWoo( options );
+				return;
+			}
+
+			if ( $.isFunction( $select.select2 ) ) {
+				$select.select2( options );
+			}
+		} );
+	}
+
+	function renderRateGroups( row ) {
+		var groups = row.delivery_groups || null;
+		var labels = getRateGroupLabels();
+		var order = [ 'address', 'office', 'locker', 'postbox', 'pickup' ];
+		var html = '';
+
+		if ( groups ) {
+			$.each( order, function ( _, key ) {
+				html += renderRateGroup( labels[ key ] || key, groups[ key ] || [] );
+			} );
+			return html;
+		}
+
+		html += renderRateGroup( config.i18n.toAddress || 'To address', row.home_rates );
+		html += renderRateGroup( config.i18n.toPickupPoint || 'To pickup point', row.pickup_rates );
+		return html;
+	}
+
+	function getRateGroupLabels() {
+		return {
+			address: config.i18n.rateGroupAddress || config.i18n.toAddress || 'To address',
+			office: config.i18n.rateGroupOffice || 'To office',
+			locker: config.i18n.rateGroupLocker || 'To locker',
+			postbox: config.i18n.rateGroupPostbox || 'To postbox',
+			pickup: config.i18n.toPickupPoint || 'To pickup point',
+		};
 	}
 
 	function renderRateGroup( label, rates ) {
@@ -1102,10 +1452,20 @@
 				? priceObj.amount
 				: ( typeof rate.price === 'number' ? rate.price : null );
 			var currency = ( priceObj && priceObj.currency ) || rate.currency || '';
-			var key = ( rate.service_code || rate.service_name || '' ) + '|' + ( priceCents != null ? priceCents : rate.price_formatted );
+			var key = [
+				rate.delivery_type || '',
+				rate.pickup_point_id || rate.carrier_point_id || rate.location_id || '',
+				rate.service_id || '',
+				rate.service_code || rate.service_name || '',
+				priceCents != null ? priceCents : rate.price_formatted,
+			].join( '|' );
 			if ( unique[ key ] ) { return; }
 			unique[ key ] = true;
 			var name = rate.service_name || rate.service_code || '—';
+			var location = rate.location_name || rate.pickup_point_name || rate.office_name || rate.locker_name || '';
+			if ( location ) {
+				name += ' — ' + location;
+			}
 			var amount = rate.price_formatted != null && rate.price_formatted !== ''
 				? rate.price_formatted
 				: ( priceCents != null ? ( priceCents / 100 ).toFixed( 2 ) : '—' );

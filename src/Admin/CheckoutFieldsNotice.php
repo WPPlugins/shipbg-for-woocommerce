@@ -276,6 +276,87 @@ class CheckoutFieldsNotice {
 	}
 
 	/**
+	 * Build the step-5 preflight checklist.
+	 *
+	 * Shared by the wizard page render (SetupWizard) and the live "re-test"
+	 * REST endpoint (WizardEndpoint) so both surfaces stay identical. Labels
+	 * are state-dependent: a failing check states the problem and that it can
+	 * be auto-fixed; a passing check states the resolved state.
+	 *
+	 * @since  1.7.1
+	 * @return array<string, array<string, mixed>>
+	 */
+	public function get_preflight_checks(): array {
+		$phone_ok        = 'required' === get_option( 'woocommerce_checkout_phone_field', 'optional' );
+		$zones_ok        = ShippingZoneSetup::is_configured();
+		$blocks_checkout = $this->is_blocks_checkout();
+
+		$parcel_detail = sprintf(
+			/* translators: 1: weight, 2: weight unit, 3: length, 4: width, 5: height, 6: dimension unit */
+			__( '%1$s %2$s, %3$s×%4$s×%5$s %6$s', 'shipbg-for-woocommerce' ),
+			get_option( 'shipbg_default_weight', '1' ),
+			get_option( 'woocommerce_weight_unit', 'kg' ),
+			get_option( 'shipbg_default_length', '20' ),
+			get_option( 'shipbg_default_width', '15' ),
+			get_option( 'shipbg_default_height', '10' ),
+			get_option( 'woocommerce_dimension_unit', 'cm' )
+		);
+
+		$checks = array(
+			'phone'    => array(
+				'ok'        => $phone_ok,
+				'label'     => $phone_ok
+					? __( 'Phone number is required at checkout', 'shipbg-for-woocommerce' )
+					: __( "Customers aren't asked for a phone number yet", 'shipbg-for-woocommerce' ),
+				'fixable'   => true,
+				'fixAction' => 'fix_phone',
+				'fixLabel'  => __( 'Make it required', 'shipbg-for-woocommerce' ),
+			),
+			'zones'    => array(
+				'ok'        => $zones_ok,
+				'label'     => $zones_ok
+					? __( 'ShipBG is active in your shipping zones', 'shipbg-for-woocommerce' )
+					: __( "ShipBG isn't offered at checkout yet", 'shipbg-for-woocommerce' ),
+				'fixable'   => true,
+				'fixAction' => 'setup_zones',
+				'fixLabel'  => __( 'Add it automatically', 'shipbg-for-woocommerce' ),
+			),
+			'parcel'   => array(
+				'ok'      => true,
+				'label'   => sprintf(
+					/* translators: %s: configured default parcel summary, e.g. "1 kg, 20×15×10 cm" */
+					__( 'Default parcel size set: %s', 'shipbg-for-woocommerce' ),
+					$parcel_detail
+				),
+				'fixable' => false,
+			),
+			'checkout' => array(
+				'ok'      => true,
+				'label'   => $blocks_checkout
+					? __( 'Blocks checkout detected and supported', 'shipbg-for-woocommerce' )
+					: __( 'Classic checkout detected and supported', 'shipbg-for-woocommerce' ),
+				'fixable' => false,
+			),
+		);
+
+		foreach ( $this->get_issues() as $issue ) {
+			$label = $issue['label'];
+			if ( ! empty( $issue['detail'] ) ) {
+				$label .= ' — ' . $issue['detail'];
+			}
+			$checks[] = array(
+				'ok'        => false,
+				'label'     => $label,
+				'fixable'   => ! empty( $issue['fix_phone'] ),
+				'fixAction' => ! empty( $issue['fix_phone'] ) ? 'fix_phone' : '',
+				'fixLabel'  => ! empty( $issue['fix_phone'] ) ? __( 'Make it required', 'shipbg-for-woocommerce' ) : '',
+			);
+		}
+
+		return $checks;
+	}
+
+	/**
 	 * Analyse the fully-filtered Classic Checkout field array for issues.
 	 *
 	 * Checks the combined billing + shipping field arrays after all plugins

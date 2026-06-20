@@ -71,10 +71,6 @@ class Activator {
 			update_option( 'shipbg_api_token', '' );
 		}
 
-		if ( ! get_option( 'shipbg_sender_address' ) ) {
-			update_option( 'shipbg_sender_address', '' );
-		}
-
 		if ( ! get_option( 'shipbg_carrier_list' ) ) {
 			update_option( 'shipbg_carrier_list', array() );
 		}

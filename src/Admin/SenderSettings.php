@@ -58,7 +58,6 @@ class SenderSettings {
 	 * Constructor
 	 */
 	public function __construct() {
-		$this->init_hooks();
 	}
 
 	/**
@@ -207,38 +206,7 @@ class SenderSettings {
 	 *               block, note, country_code
 	 */
 	public function get_sender_address() {
-		$sender = array(
-			'name'          => get_option( 'sender_name' ),
-			'phone'         => get_option( 'sender_phone' ),
-			'city'          => get_option( 'sender_city' ),
-			'email'         => get_option( 'sender_email' ),
-			'company'       => get_option( 'sender_company' ),
-			'postal_code'   => get_option( 'sender_postal_code' ),
-			'street'        => get_option( 'sender_street' ),
-			'street_number' => get_option( 'sender_street_number' ),
-			'apartment'     => get_option( 'sender_apartment' ),
-			'floor'         => get_option( 'sender_floor' ),
-			'entrance'      => get_option( 'sender_entrance' ),
-			'block'         => get_option( 'sender_block' ),
-			'note'          => get_option( 'sender_note' ),
-			'country_code'  => get_option( 'sender_country_code' ),
-		);
-
-		// Remove empty values.
-		$sender = array_filter( $sender );
-
-		/**
-		 * Filter sender address before use
-		 *
-		 * Allows modification of sender address data before it's used in API calls.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param array $sender Sender address array
-		 *
-		 * @return array Modified sender address array
-		 */
-		return apply_filters( 'shipbg_sender_address', $sender );
+		return array();
 	}
 
 	/**

@@ -220,8 +220,14 @@ class ClassicCheckoutHandler {
 
 		$has_home   = ! empty( $delivery_options['home_options'] );
 		$has_pickup = ! empty( $delivery_options['pickup_options'] );
+		if ( ! $has_home && ! $has_pickup ) {
+			return;
+		}
 
-		$recommendations = $this->build_recommendations( $delivery_options, $delivery_type, $selected_option_id );
+		$this->hydrate_exact_recipient_coordinates( $delivery_options );
+
+		$recommendations    = $this->build_recommendations( $delivery_options, $delivery_type, $selected_option_id );
+		$selected_option_id = $this->default_selection_from_recommendations( $recommendations, $delivery_type, $selected_option_id );
 
 		wc_get_template(
 			'checkout/pickup-point-selector.php',
@@ -519,6 +525,100 @@ class ClassicCheckoutHandler {
 
 		unset( $options['_schema_version'] );
 		return $options;
+	}
+
+	/**
+	 * Apply the server's default recommendation before rendering the checkout
+	 * fragment so the browser does not need a follow-up update_checkout just
+	 * to persist the same selection.
+	 *
+	 * @param  array<int, array<string, mixed>> $recommendations     Recommendation cards.
+	 * @param  string                           $delivery_type       'address' | 'pickup'.
+	 * @param  string                           $selected_option_id  Current selected option id.
+	 * @return string
+	 */
+	private function default_selection_from_recommendations( array $recommendations, string $delivery_type, string $selected_option_id ): string {
+		if ( '' !== $selected_option_id || empty( $recommendations[0]['id'] ) ) {
+			return $selected_option_id;
+		}
+
+		$option             = $recommendations[0];
+		$selected_option_id = (string) $option['id'];
+		$this->set_session_value( 'shipbg_selected_option_id', $selected_option_id );
+		$this->set_session_value( 'shipbg_delivery_type', $delivery_type );
+
+		if ( 'pickup' !== $delivery_type ) {
+			$this->set_session_value( 'shipbg_pickup_point_id', '' );
+			$this->set_session_value( 'shipbg_carrier_point_id', '' );
+			$this->set_session_value( 'shipbg_pickup_point_name', '' );
+			return $selected_option_id;
+		}
+
+		$carrier_point_id = $this->carrier_point_id_from_option( $option );
+		if ( '' === $carrier_point_id ) {
+			$this->set_session_value( 'shipbg_selected_option_id', '' );
+			$this->set_session_value( 'shipbg_delivery_type', 'pickup' );
+			$this->set_session_value( 'shipbg_pickup_point_id', '' );
+			$this->set_session_value( 'shipbg_carrier_point_id', '' );
+			$this->set_session_value( 'shipbg_pickup_point_name', '' );
+			return '';
+		}
+
+		$this->set_session_value( 'shipbg_pickup_point_id', $selected_option_id );
+		$this->set_session_value( 'shipbg_carrier_point_id', $carrier_point_id );
+		$this->set_session_value( 'shipbg_pickup_point_name', $this->pickup_point_name_from_option( $option ) );
+		return $selected_option_id;
+	}
+
+	/**
+	 * Resolve the carrier-native pickup-point id from a delivery option.
+	 *
+	 * @param  array<string, mixed> $option Delivery option.
+	 * @return string
+	 */
+	private function carrier_point_id_from_option( array $option ): string {
+		$metadata = isset( $option['metadata'] ) && is_array( $option['metadata'] ) ? $option['metadata'] : array();
+		return (string) ( $option['pickup_point_id'] ?? $metadata['pickup_point_id'] ?? $metadata['carrier_point_id'] ?? '' );
+	}
+
+	/**
+	 * Compose the human-readable pickup point label stored in session.
+	 *
+	 * @param  array<string, mixed> $option Delivery option.
+	 * @return string
+	 */
+	private function pickup_point_name_from_option( array $option ): string {
+		$name    = (string) ( $option['location_name'] ?? $option['name'] ?? '' );
+		$address = (string) ( $option['address'] ?? '' );
+		return '' !== $address ? $name . ', ' . $address : $name;
+	}
+
+	/**
+	 * Store backend-resolved exact recipient coordinates for the next checkout
+	 * quote. Fallback coordinates are deliberately ignored so Sofia centroid
+	 * data never masquerades as the customer's address.
+	 *
+	 * @param  array<string, mixed> $delivery_options  Current delivery options.
+	 * @return void
+	 */
+	private function hydrate_exact_recipient_coordinates( array $delivery_options ): void {
+		if ( 'exact' !== (string) ( $delivery_options['address_resolution'] ?? '' ) ) {
+			return;
+		}
+
+		$coordinates = $delivery_options['customer_coordinates'] ?? null;
+		if ( ! is_array( $coordinates ) ) {
+			return;
+		}
+
+		$latitude  = $coordinates['latitude'] ?? null;
+		$longitude = $coordinates['longitude'] ?? null;
+		if ( ! is_numeric( $latitude ) || ! is_numeric( $longitude ) ) {
+			return;
+		}
+
+		$this->set_session_value( 'shipbg_recipient_lat', (string) $latitude );
+		$this->set_session_value( 'shipbg_recipient_lng', (string) $longitude );
 	}
 
 	/**

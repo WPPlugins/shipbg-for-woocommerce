@@ -510,9 +510,33 @@ final class CarrierFieldRenderer {
 		string $value,
 		array $attrs
 	): string {
-		$input_type = isset( $field['input_type'] )
+		$input_type  = isset( $field['input_type'] )
 			? (string) $field['input_type']
 			: ( 'date' === $type ? 'datetime-local' : 'text' );
+		$description = $this->resolve_settings_description( $field );
+
+		if ( 'date' === $type ) {
+			ob_start();
+			?>
+			<p class="form-field <?php echo esc_attr( $id ); ?>_field">
+				<label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $label ); ?></label>
+				<input
+					type="<?php echo esc_attr( $input_type ); ?>"
+					class="<?php echo esc_attr( (string) ( $field['css_class'] ?? 'short' ) ); ?>"
+					name="<?php echo esc_attr( $id ); ?>"
+					id="<?php echo esc_attr( $id ); ?>"
+					value="<?php echo esc_attr( $value ); ?>"
+					<?php echo wp_kses_data( $this->render_html_attributes( $attrs ) ); ?>
+				/>
+				<?php
+				if ( '' !== $description ) {
+					echo wp_kses_post( wc_help_tip( $description ) );
+				}
+				?>
+			</p>
+			<?php
+			return (string) ob_get_clean();
+		}
 
 		ob_start();
 		woocommerce_wp_text_input(
@@ -524,13 +548,29 @@ final class CarrierFieldRenderer {
 				'type'              => $input_type,
 				'class'             => (string) ( $field['css_class'] ?? 'short' ),
 				'custom_attributes' => $attrs,
-				'description'       => $this->resolve_settings_description( $field ),
+				'description'       => $description,
 				// Render the help text as WooCommerce's native "?" tooltip next to
 				// the field (desc_tip) instead of inline text floating to the right.
-				'desc_tip'          => '' !== $this->resolve_settings_description( $field ),
+				'desc_tip'          => '' !== $description,
 			)
 		);
 		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Render HTML attributes.
+	 *
+	 * @param array<string,string> $attrs Attributes.
+	 * @return string HTML attributes.
+	 */
+	private function render_html_attributes( array $attrs ): string {
+		$html = '';
+
+		foreach ( $attrs as $name => $value ) {
+			$html .= sprintf( ' %s="%s"', esc_attr( $name ), esc_attr( $value ) );
+		}
+
+		return $html;
 	}
 
 	/**

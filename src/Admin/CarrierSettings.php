@@ -545,6 +545,13 @@ class CarrierSettings {
 				</tbody>
 			</table>
 
+			<?php
+			$sender = isset( $api_account['settings']['sender'] ) && is_array( $api_account['settings']['sender'] )
+				? $api_account['settings']['sender']
+				: array();
+			$this->render_sender_fields( $env_prefix, $sender );
+			?>
+
 			<?php if ( 'postone' === $slug && $is_connected ) { ?>
 				<?php
 				$raw_enabled = $api_account['sender_config']['enabled_products'] ?? null;
@@ -598,8 +605,13 @@ class CarrierSettings {
 
 			<?php if ( 'speedy' === $slug && $is_connected ) { ?>
 				<?php
-				$stored_client_id   = $api_account['sender_config']['client_id'] ?? '';
-				$stored_sender_type = $api_account['sender_config']['sender_type'] ?? 'private_person';
+				$speedy_sender_config = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
+					? $api_account['sender_config']
+					: array();
+				$speedy_sender_type   = (string) ( $speedy_sender_config['sender_type'] ?? '' );
+				$stored_client_id     = ( in_array( $speedy_sender_type, array( 'company', 'contract' ), true ) && ! empty( $speedy_sender_config['client_id'] ) )
+					? (string) $speedy_sender_config['client_id']
+					: '';
 				?>
 				<div class="shipbg-speedy-contract-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
 					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Speedy contract', 'shipbg-for-woocommerce' ); ?></h4>
@@ -608,26 +620,13 @@ class CarrierSettings {
 					</p>
 					<select
 						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-sender-contract"
-						class="shipbg-credential-field shipbg-speedy-sender-contract"
-						data-field="sender_contract"
+						class="shipbg-setting-field shipbg-speedy-sender-contract"
+						data-setting="sender_account"
+						data-shipbg-saved-value="<?php echo esc_attr( $stored_client_id ); ?>"
 						style="min-width: 300px;"
 					>
 						<option value=""><?php esc_html_e( '— Loading contracts… —', 'shipbg-for-woocommerce' ); ?></option>
 					</select>
-					<input
-						type="hidden"
-						class="shipbg-credential-field"
-						data-field="client_id"
-						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-client-id"
-						value="<?php echo esc_attr( $stored_client_id ); ?>"
-					/>
-					<input
-						type="hidden"
-						class="shipbg-credential-field"
-						data-field="sender_type"
-						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-sender-type"
-						value="<?php echo esc_attr( $stored_sender_type ); ?>"
-					/>
 					<p class="shipbg-speedy-contracts-error description" style="color:#a00; display:none;"></p>
 				</div>
 
@@ -903,6 +902,59 @@ class CarrierSettings {
 			<?php foreach ( $outside_fields as $field ) { ?>
 				<?php $this->render_field( $slug, $env_prefix, $defaults, $field ); ?>
 			<?php } ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render sender fields stored on this carrier account.
+	 *
+	 * @param string $env_prefix Environment prefix.
+	 * @param array  $sender     Saved sender details.
+	 * @return void
+	 */
+	private function render_sender_fields( string $env_prefix, array $sender ): void {
+		$fields   = array(
+			'name'          => __( 'Name', 'shipbg-for-woocommerce' ),
+			'company'       => __( 'Company', 'shipbg-for-woocommerce' ),
+			'phone'         => __( 'Phone', 'shipbg-for-woocommerce' ),
+			'email'         => __( 'Email', 'shipbg-for-woocommerce' ),
+			'country_code'  => __( 'Country Code', 'shipbg-for-woocommerce' ),
+			'city'          => __( 'City', 'shipbg-for-woocommerce' ),
+			'postal_code'   => __( 'Postal Code', 'shipbg-for-woocommerce' ),
+			'street'        => __( 'Street', 'shipbg-for-woocommerce' ),
+			'street_number' => __( 'Street Number', 'shipbg-for-woocommerce' ),
+		);
+		$required = array( 'name', 'phone', 'country_code', 'city' );
+		?>
+		<div class="shipbg-sender-settings" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
+			<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Sender', 'shipbg-for-woocommerce' ); ?></h4>
+			<p class="description" style="margin: 0 0 12px;"><?php esc_html_e( 'Sender details for this carrier account only.', 'shipbg-for-woocommerce' ); ?></p>
+			<table class="form-table">
+				<tbody>
+				<?php foreach ( $fields as $key => $label ) { ?>
+					<tr>
+						<th scope="row">
+							<label for="<?php echo esc_attr( 'shipbg-' . $env_prefix . 'sender-' . str_replace( '_', '-', $key ) ); ?>">
+								<?php echo esc_html( $label ); ?>
+								<?php if ( in_array( $key, $required, true ) ) { ?>
+									<abbr class="required" title="required">*</abbr>
+								<?php } ?>
+							</label>
+						</th>
+						<td>
+							<input
+								type="<?php echo 'email' === $key ? 'email' : 'text'; ?>"
+								id="<?php echo esc_attr( 'shipbg-' . $env_prefix . 'sender-' . str_replace( '_', '-', $key ) ); ?>"
+								class="regular-text shipbg-setting-field"
+								data-setting="<?php echo esc_attr( 'sender.' . $key ); ?>"
+								value="<?php echo esc_attr( (string) ( $sender[ $key ] ?? '' ) ); ?>"
+							/>
+						</td>
+					</tr>
+				<?php } ?>
+				</tbody>
+			</table>
 		</div>
 		<?php
 	}

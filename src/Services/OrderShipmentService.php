@@ -126,16 +126,7 @@ class OrderShipmentService {
 				'street'       => $order->get_shipping_address_1(),
 			);
 
-			$sender_settings = $this->sender_settings->get_sender_address();
-			$sender          = array(
-				'name'          => isset( $sender_settings['name'] ) ? (string) $sender_settings['name'] : '',
-				'phone'         => isset( $sender_settings['phone'] ) ? (string) $sender_settings['phone'] : '',
-				'city'          => isset( $sender_settings['city'] ) ? (string) $sender_settings['city'] : '',
-				'postal_code'   => isset( $sender_settings['postal_code'] ) ? (string) $sender_settings['postal_code'] : '',
-				'country_code'  => isset( $sender_settings['country_code'] ) ? strtoupper( (string) $sender_settings['country_code'] ) : 'BG',
-				'street'        => isset( $sender_settings['street'] ) ? (string) $sender_settings['street'] : '',
-				'street_number' => isset( $sender_settings['street_number'] ) ? (string) $sender_settings['street_number'] : '',
-			);
+			$sender = array();
 
 			$parcel_payload = array( 'weight' => $weight );
 			if ( isset( $parcel['length'] ) && is_numeric( $parcel['length'] ) ) {

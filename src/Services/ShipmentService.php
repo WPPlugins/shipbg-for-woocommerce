@@ -337,7 +337,7 @@ class ShipmentService {
 			$service_code = $this->extract_service_code( $order );
 		}
 
-		$sender    = $this->sender_settings->get_sender_address();
+		$sender    = array();
 		$recipient = $this->build_recipient( $order );
 		$parcel    = $this->build_parcel( $order );
 
