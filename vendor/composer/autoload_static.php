@@ -115,7 +115,6 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
         'ShipBG\\WooCommerce\\Shipping\\SelectionSyncService' => __DIR__ . '/../..' . '/src/Shipping/SelectionSyncService.php',
         'ShipBG\\WooCommerce\\Shipping\\ServiceType' => __DIR__ . '/../..' . '/src/Shipping/ServiceType.php',
         'ShipBG\\WooCommerce\\Shipping\\ShipBGShippingMethod' => __DIR__ . '/../..' . '/src/Shipping/ShipBGShippingMethod.php',
-        'ShipBG\\WooCommerce\\Webhooks\\Handlers\\CODHandler' => __DIR__ . '/../..' . '/src/Webhooks/Handlers/CODHandler.php',
         'ShipBG\\WooCommerce\\Webhooks\\Handlers\\LabelHandler' => __DIR__ . '/../..' . '/src/Webhooks/Handlers/LabelHandler.php',
         'ShipBG\\WooCommerce\\Webhooks\\Handlers\\ResolvesWebhookOrder' => __DIR__ . '/../..' . '/src/Webhooks/Handlers/ResolvesWebhookOrder.php',
         'ShipBG\\WooCommerce\\Webhooks\\Handlers\\ShipmentStatusHandler' => __DIR__ . '/../..' . '/src/Webhooks/Handlers/ShipmentStatusHandler.php',

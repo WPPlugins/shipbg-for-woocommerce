@@ -97,6 +97,12 @@ class CarriersEndpoint extends RestController {
 							'default'           => false,
 							'sanitize_callback' => array( $this, 'sanitize_boolean' ),
 						),
+						'wizard_stage'     => array(
+							'required'          => false,
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
 					),
 				),
 			)
@@ -342,6 +348,7 @@ class CarriersEndpoint extends RestController {
 		$account_id       = $request->get_param( 'account_id' );
 		$carrier_settings = $request->get_param( 'carrier_settings' ) ? $request->get_param( 'carrier_settings' ) : array();
 		$verify           = (bool) $request->get_param( 'verify' );
+		$wizard_stage     = $this->sanitize_wizard_stage( (string) $request->get_param( 'wizard_stage' ) );
 
 		// Drop empty/null credential values so a blank password input (e.g. the
 		// "leave blank to keep current" hint during partial updates) never overwrites
@@ -414,7 +421,7 @@ class CarriersEndpoint extends RestController {
 		}
 
 		$settings_payload = $this->normalise_carrier_settings( (string) $carrier, $carrier_settings );
-		$missing_sender   = $this->missing_sender_fields( $settings_payload );
+		$missing_sender   = 'auth' === $wizard_stage ? array() : $this->missing_sender_fields( $settings_payload );
 		if ( ! empty( $missing_sender ) ) {
 			return $this->error_response(
 				'missing_sender',
@@ -482,6 +489,18 @@ class CarriersEndpoint extends RestController {
 		} catch ( \InvalidArgumentException $e ) {
 			return $this->error_response( 'invalid_argument', $e->getMessage(), 400 );
 		}
+	}
+
+	/**
+	 * Sanitize the optional setup-wizard save stage.
+	 *
+	 * @param string $value Raw stage value.
+	 * @return string
+	 */
+	private function sanitize_wizard_stage( string $value ): string {
+		$value = strtolower( trim( $value ) );
+
+		return in_array( $value, array( 'auth', 'sender' ), true ) ? $value : '';
 	}
 
 	/**

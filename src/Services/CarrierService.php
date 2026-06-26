@@ -203,7 +203,7 @@ class CarrierService {
 			$this->carrier_manifest = $by_slug;
 
 			return $this->carrier_manifest;
-		} catch ( ApiException ) {
+		} catch ( ApiException $api_exception ) {
 			$this->carrier_manifest = array();
 
 			return $this->carrier_manifest;
@@ -677,7 +677,7 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'sender_account' => array(
-					'label'          => __( 'Sender Account', 'shipbg-for-woocommerce' ),
+					'label'          => __( 'Speedy sender contract', 'shipbg-for-woocommerce' ),
 					'type'           => 'select',
 					'secret'         => false,
 					'dynamic_source' => 'contracts',
@@ -790,7 +790,7 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'sender_id'        => array(
-					'label'          => __( 'Sender', 'shipbg-for-woocommerce' ),
+					'label'          => __( 'PostOne sender profile', 'shipbg-for-woocommerce' ),
 					'type'           => 'select',
 					'secret'         => false,
 					'dynamic_source' => 'senders',

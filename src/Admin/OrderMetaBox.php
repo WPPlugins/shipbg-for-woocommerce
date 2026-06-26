@@ -53,13 +53,6 @@ class OrderMetaBox {
 	const META_BOX_ID = 'shipbg-shipping';
 
 	/**
-	 * Sender settings instance.
-	 *
-	 * @var SenderSettings
-	 */
-	private $sender_settings;
-
-	/**
 	 * Carrier service instance.
 	 *
 	 * @var CarrierService
@@ -75,7 +68,7 @@ class OrderMetaBox {
 	 * @param CarrierService $carrier_service Carrier service instance.
 	 */
 	public function __construct( SenderSettings $sender_settings, CarrierService $carrier_service ) {
-		$this->sender_settings = $sender_settings;
+		unset( $sender_settings );
 		$this->carrier_service = $carrier_service;
 	}
 
@@ -593,15 +586,14 @@ class OrderMetaBox {
 			'carrier_account_info' => $this->get_carrier_account_info(),
 			'upgrade_notice'       => $this->get_upgrade_notice(),
 			'shipment'             => array(
-				'id'             => $shipment_id,
-				'tracking_code'  => $tracking_code,
-				'label_url'      => $label_url,
-				'carrier'        => $order->get_meta( ShipmentService::META_CARRIER ),
-				'service_type'   => ! empty( $service_type ) ? $service_type : '',
-				'status'         => $status,
-				'rate_amount'    => $order->get_meta( '_shipbg_rate_amount' ),
-				'rate_currency'  => $order->get_meta( '_shipbg_rate_currency' ),
-				'estimated_days' => $order->get_meta( '_shipbg_estimated_days' ),
+				'id'            => $shipment_id,
+				'tracking_code' => $tracking_code,
+				'label_url'     => $label_url,
+				'carrier'       => $order->get_meta( ShipmentService::META_CARRIER ),
+				'service_type'  => ! empty( $service_type ) ? $service_type : '',
+				'status'        => $status,
+				'rate_amount'   => $order->get_meta( '_shipbg_rate_amount' ),
+				'rate_currency' => $order->get_meta( '_shipbg_rate_currency' ),
 			),
 			'tracking'             => array(
 				'events' => $this->get_tracking_events( $order ),
@@ -862,8 +854,6 @@ class OrderMetaBox {
 	 * @return array<string, mixed> Default values for the shipment form.
 	 */
 	private function get_shipment_defaults( \WC_Order $order ) {
-		$sender = $this->sender_settings->get_sender_address();
-
 		// Build recipient from order shipping address.
 		$recipient = array(
 			'name'         => trim( $order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name() ),
@@ -985,7 +975,6 @@ class OrderMetaBox {
 			'carrier'           => ! empty( $carrier ) ? $carrier : '',
 			'service_type'      => ! empty( $service_type ) ? $service_type : 'door_to_door',
 			'service_code'      => ! empty( $service_code ) ? $service_code : '',
-			'sender'            => $sender,
 			'recipient'         => array_filter( $recipient ),
 			'weight'            => isset( $saved['weight'] ) && is_numeric( $saved['weight'] ) && (float) $saved['weight'] > 0
 				? round( (float) $saved['weight'], 2 )

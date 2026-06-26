@@ -17,8 +17,6 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 $options_to_delete = array(
 	'shipbg_plugin_version',
 	'shipbg_api_token',
-	'shipbg_sender_address',
-	'shipbg_carrier_list',
 );
 
 foreach ( $options_to_delete as $option ) {

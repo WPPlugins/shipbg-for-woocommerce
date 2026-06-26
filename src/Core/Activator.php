@@ -63,16 +63,12 @@ class Activator {
 
 		// Set plugin version.
 		if ( ! get_option( 'shipbg_plugin_version' ) ) {
-			update_option( 'shipbg_plugin_version', '1.0.0' );
+			update_option( 'shipbg_plugin_version', SHIPBG_VERSION );
 		}
 
 		// Create default options if they don't exist.
 		if ( ! get_option( 'shipbg_api_token' ) ) {
 			update_option( 'shipbg_api_token', '' );
-		}
-
-		if ( ! get_option( 'shipbg_carrier_list' ) ) {
-			update_option( 'shipbg_carrier_list', array() );
 		}
 
 		// Schedule cron event for health checks (hourly).

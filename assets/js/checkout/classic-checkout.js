@@ -91,6 +91,19 @@
 		);
 	}
 
+	function normaliseSearchText( value ) {
+		return String( value || '' )
+			.toLowerCase()
+			.replace( /\s+/g, ' ' )
+			.trim();
+	}
+
+	function looksLikePickupDisplayLabel( value ) {
+		return /^to\s+(office|pickup(?:\s+point)?|locker)\s*:/i.test(
+			String( value || '' ).trim()
+		);
+	}
+
 	function formatAddressFeature( feature ) {
 		const p = ( feature && feature.properties ) || {};
 		const streetBits = [];
@@ -751,7 +764,7 @@
 				function ( e ) {
 					if ( e.key === 'Enter' ) {
 						e.preventDefault();
-						self.geocode( $( this ).val() );
+						self.searchOrActivate( $( this ).val() );
 					}
 				}
 			);
@@ -761,7 +774,7 @@
 				'.shipbg-map-search-btn',
 				function ( e ) {
 					e.preventDefault();
-					self.geocode( $( '.shipbg-smart-search-input' ).val() );
+					self.searchOrActivate( $( '.shipbg-smart-search-input' ).val() );
 				}
 			);
 
@@ -1192,6 +1205,8 @@
 								pickupType: i.type || '',
 								pointName: i.name || '',
 								pointAddress: address,
+								lat: i.lat || i.latitude || '',
+								lng: i.lng || i.longitude || '',
 							};
 						} );
 						const markerMap = {};
@@ -1214,6 +1229,8 @@
 									pickupType: marker.pickupType || '',
 									pointName: marker.pointName || '',
 									pointAddress: marker.pointAddress || '',
+									lat: marker.lat || '',
+									lng: marker.lng || '',
 								} );
 							} )
 							.join( '' );
@@ -1274,6 +1291,56 @@
 				);
 				self._smartSearchReq = { addressReq, officeReq };
 			}, 250 );
+		},
+
+		searchOrActivate( rawQuery ) {
+			if ( this.activateSearchResultForQuery( rawQuery ) ) {
+				return;
+			}
+
+			this.geocode( rawQuery );
+		},
+
+		activateSearchResultForQuery( rawQuery ) {
+			const $results = $( '.shipbg-smart-search-results.open' );
+			if ( ! $results.length ) {
+				return false;
+			}
+
+			const $items = $results.find( '.shipbg-search-result-item' );
+			if ( ! $items.length ) {
+				return false;
+			}
+
+			const $officeItems = $items.filter( function () {
+				return String( $( this ).data( 'type' ) || '' ) === 'office';
+			} );
+			if ( looksLikePickupDisplayLabel( rawQuery ) && $officeItems.length ) {
+				this.onSmartSearchResult( $officeItems.first() );
+				return true;
+			}
+
+			let $exact = $();
+			const query = normaliseSearchText( rawQuery );
+			$items.each( function () {
+				if ( $exact.length ) {
+					return;
+				}
+				const text = normaliseSearchText(
+					$( this ).data( 'label' ) ||
+						$( this ).find( '.shipbg-search-result-name' ).text()
+				);
+				if ( text !== '' && text === query ) {
+					$exact = $( this );
+				}
+			} );
+
+			if ( $exact.length ) {
+				this.onSmartSearchResult( $exact );
+				return true;
+			}
+
+			return false;
 		},
 
 		onSmartSearchResult( $item ) {
@@ -1671,6 +1738,15 @@
 		}
 		if ( data.pointAddress ) {
 			dataAttrs += ' data-point-address="' + esc( data.pointAddress ) + '"';
+		}
+		if ( data.label ) {
+			dataAttrs += ' data-label="' + esc( data.label ) + '"';
+		}
+		if ( data.lat ) {
+			dataAttrs += ' data-lat="' + esc( data.lat ) + '"';
+		}
+		if ( data.lng ) {
+			dataAttrs += ' data-lng="' + esc( data.lng ) + '"';
 		}
 		return (
 			'<div class="' +

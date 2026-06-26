@@ -138,10 +138,15 @@ class Settings extends \WC_Settings_Page {
 		if ( ! isset( $_GET['tab'] ) || 'shipbg' !== $_GET['tab'] ) {
 			return;
 		}
-		$section = isset( $_GET['section'] ) ? sanitize_key( wp_unslash( $_GET['section'] ) ) : '';
+		$section     = isset( $_GET['section'] ) ? sanitize_key( wp_unslash( $_GET['section'] ) ) : '';
+		$skip_wizard = isset( $_GET['shipbg_skip_wizard'] ) ? sanitize_key( wp_unslash( $_GET['shipbg_skip_wizard'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		if ( '' !== $section ) {
+			return;
+		}
+
+		if ( '1' === $skip_wizard ) {
 			return;
 		}
 
@@ -333,21 +338,6 @@ class Settings extends \WC_Settings_Page {
 					'id'    => 'shipbg_general_title',
 				),
 				array(
-					'title'   => __( 'Map Provider', 'shipbg-for-woocommerce' ),
-					'id'      => 'shipbg_map_provider',
-					'type'    => 'select',
-					'options' => array(
-						'leaflet' => 'Leaflet',
-						'google'  => 'Google Maps',
-					),
-					'default' => 'leaflet',
-				),
-				array(
-					'title' => __( 'Google Maps API Key', 'shipbg-for-woocommerce' ),
-					'id'    => 'shipbg_google_maps_api_key',
-					'type'  => 'text',
-				),
-				array(
 					'title'    => __( 'Address delivery label', 'shipbg-for-woocommerce' ),
 					'desc'     => __( 'Shipping method name shown at checkout for door-to-door delivery.', 'shipbg-for-woocommerce' ),
 					'id'       => 'shipbg_address_delivery_label',
@@ -457,6 +447,34 @@ class Settings extends \WC_Settings_Page {
 					'id'   => 'shipbg_default_parcel_end',
 				),
 			)
+		);
+	}
+
+	/**
+	 * Dormant map-provider settings kept for future Google Maps support.
+	 *
+	 * These fields are intentionally not included in the rendered General
+	 * settings until Google Maps is supported end-to-end in checkout.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function get_map_provider_settings(): array {
+		return array(
+			array(
+				'title'   => __( 'Map Provider', 'shipbg-for-woocommerce' ),
+				'id'      => 'shipbg_map_provider',
+				'type'    => 'select',
+				'options' => array(
+					'leaflet' => 'Leaflet',
+					'google'  => 'Google Maps',
+				),
+				'default' => 'leaflet',
+			),
+			array(
+				'title' => __( 'Google Maps API Key', 'shipbg-for-woocommerce' ),
+				'id'    => 'shipbg_google_maps_api_key',
+				'type'  => 'text',
+			),
 		);
 	}
 
@@ -740,9 +758,10 @@ class Settings extends \WC_Settings_Page {
 			$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
 
 			if ( empty( $token ) ) {
-				echo '<div class="notice notice-warning inline"><p>';
-				echo esc_html__( 'Please connect your store to ShipBG before configuring carrier accounts.', 'shipbg-for-woocommerce' );
-				echo '</p></div>';
+				$this->render_setup_required_placeholder(
+					__( 'Carrier accounts will appear here after setup', 'shipbg-for-woocommerce' ),
+					__( 'Complete the setup wizard to connect ShipBG and add your first carrier. Once setup is complete, this screen will show each configured carrier account and its connection status.', 'shipbg-for-woocommerce' )
+				);
 
 				return;
 			}
@@ -760,10 +779,17 @@ class Settings extends \WC_Settings_Page {
 			$token  = $auth->get_token();
 			$client = null;
 
-			if ( ! empty( $token ) ) {
-				$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
-				$client  = new Client( $api_url, $token );
+			if ( empty( $token ) ) {
+				$this->render_setup_required_placeholder(
+					__( 'Pricing rules are available after setup', 'shipbg-for-woocommerce' ),
+					__( 'Complete the setup wizard to connect ShipBG before creating pricing rules. Your carrier-specific pricing controls will load here once the store is connected.', 'shipbg-for-woocommerce' )
+				);
+
+				return;
 			}
+
+			$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
+			$client  = new Client( $api_url, $token );
 
 			$pricing_rules_page = new PricingRulesPage( $client );
 			$pricing_rules_page->render_page();
@@ -776,10 +802,17 @@ class Settings extends \WC_Settings_Page {
 			$token  = $auth->get_token();
 			$client = null;
 
-			if ( ! empty( $token ) ) {
-				$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
-				$client  = new Client( $api_url, $token );
+			if ( empty( $token ) ) {
+				$this->render_setup_required_placeholder(
+					__( 'Carrier routing is available after setup', 'shipbg-for-woocommerce' ),
+					__( 'Complete the setup wizard to connect ShipBG before configuring carrier routing. Routing controls will load here once at least one carrier can be managed.', 'shipbg-for-woocommerce' )
+				);
+
+				return;
 			}
+
+			$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
+			$client  = new Client( $api_url, $token );
 
 			$carrier_routing_page = new CarrierRoutingPage( $client );
 			$carrier_routing_page->render_page();
@@ -795,6 +828,22 @@ class Settings extends \WC_Settings_Page {
 
 		// Connection and General use the standard WC settings output.
 		parent::output();
+	}
+
+	/**
+	 * Render a connected-account prerequisite placeholder for API-managed tabs.
+	 *
+	 * @param string $title       Placeholder title.
+	 * @param string $description Placeholder body text.
+	 */
+	private function render_setup_required_placeholder( string $title, string $description ): void {
+		echo '<div class="shipbg-setup-required">';
+		echo '<h2>' . esc_html( $title ) . '</h2>';
+		echo '<p>' . esc_html( $description ) . '</p>';
+		echo '<a class="button button-primary" href="' . esc_url( admin_url( 'admin.php?page=' . SetupWizard::MENU_SLUG ) ) . '">';
+		echo esc_html__( 'Continue setup wizard', 'shipbg-for-woocommerce' );
+		echo '</a>';
+		echo '</div>';
 	}
 
 	/**

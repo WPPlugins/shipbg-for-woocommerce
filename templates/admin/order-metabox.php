@@ -936,7 +936,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 												<?php echo esc_html( $event['location'] ); ?> &middot;
 											<?php endif; ?>
 											<?php if ( ! empty( $event['occurred_at'] ) ) : ?>
-												<?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $event['occurred_at'] ) ) ); ?>
+												<?php echo esc_html( date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $event['occurred_at'] ) ) ); ?>
 											<?php endif; ?>
 										</div>
 									</div>

@@ -100,7 +100,6 @@ return array(
     'ShipBG\\WooCommerce\\Shipping\\SelectionSyncService' => $baseDir . '/src/Shipping/SelectionSyncService.php',
     'ShipBG\\WooCommerce\\Shipping\\ServiceType' => $baseDir . '/src/Shipping/ServiceType.php',
     'ShipBG\\WooCommerce\\Shipping\\ShipBGShippingMethod' => $baseDir . '/src/Shipping/ShipBGShippingMethod.php',
-    'ShipBG\\WooCommerce\\Webhooks\\Handlers\\CODHandler' => $baseDir . '/src/Webhooks/Handlers/CODHandler.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\LabelHandler' => $baseDir . '/src/Webhooks/Handlers/LabelHandler.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\ResolvesWebhookOrder' => $baseDir . '/src/Webhooks/Handlers/ResolvesWebhookOrder.php',
     'ShipBG\\WooCommerce\\Webhooks\\Handlers\\ShipmentStatusHandler' => $baseDir . '/src/Webhooks/Handlers/ShipmentStatusHandler.php',

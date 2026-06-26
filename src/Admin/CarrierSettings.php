@@ -119,6 +119,7 @@ class CarrierSettings {
 					'confirmDisconnectEnv'          => __( 'Are you sure you want to disconnect this environment? This will remove your saved credentials for this environment.', 'shipbg-for-woocommerce' ),
 					'failedDisconnectCarrier'       => __( 'Failed to disconnect carrier.', 'shipbg-for-woocommerce' ),
 					'failedUpdateCarrierStatus'     => __( 'Failed to update carrier status.', 'shipbg-for-woocommerce' ),
+					'selectSpeedySenderContract'    => __( '— Select sender contract —', 'shipbg-for-woocommerce' ),
 					'sendAsPrivatePerson'           => __( 'Send as private person', 'shipbg-for-woocommerce' ),
 					'failedLoadSpeedyContracts'     => __( 'Failed to load Speedy contracts.', 'shipbg-for-woocommerce' ),
 					'noServicesFound'               => __( 'No services found.', 'shipbg-for-woocommerce' ),
@@ -605,13 +606,16 @@ class CarrierSettings {
 
 			<?php if ( 'speedy' === $slug && $is_connected ) { ?>
 				<?php
-				$speedy_sender_config = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
+				$speedy_sender_config  = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
 					? $api_account['sender_config']
 					: array();
-				$speedy_sender_type   = (string) ( $speedy_sender_config['sender_type'] ?? '' );
-				$stored_client_id     = ( in_array( $speedy_sender_type, array( 'company', 'contract' ), true ) && ! empty( $speedy_sender_config['client_id'] ) )
-					? (string) $speedy_sender_config['client_id']
-					: '';
+				$speedy_sender_type    = (string) ( $speedy_sender_config['sender_type'] ?? '' );
+				$stored_sender_account = '';
+				if ( 'private_person' === $speedy_sender_type ) {
+					$stored_sender_account = 'private_person';
+				} elseif ( in_array( $speedy_sender_type, array( 'company', 'contract' ), true ) && ! empty( $speedy_sender_config['client_id'] ) ) {
+					$stored_sender_account = (string) $speedy_sender_config['client_id'];
+				}
 				?>
 				<div class="shipbg-speedy-contract-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
 					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Speedy contract', 'shipbg-for-woocommerce' ); ?></h4>
@@ -622,7 +626,7 @@ class CarrierSettings {
 						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-sender-contract"
 						class="shipbg-setting-field shipbg-speedy-sender-contract"
 						data-setting="sender_account"
-						data-shipbg-saved-value="<?php echo esc_attr( $stored_client_id ); ?>"
+						data-shipbg-saved-value="<?php echo esc_attr( $stored_sender_account ); ?>"
 						style="min-width: 300px;"
 					>
 						<option value=""><?php esc_html_e( '— Loading contracts… —', 'shipbg-for-woocommerce' ); ?></option>
@@ -1538,7 +1542,7 @@ class CarrierSettings {
 	private function get_api_accounts_map(): array {
 		try {
 			$accounts = $this->carrier_service->list_accounts();
-		} catch ( ApiException ) {
+		} catch ( ApiException $api_exception ) {
 			return array();
 		}
 

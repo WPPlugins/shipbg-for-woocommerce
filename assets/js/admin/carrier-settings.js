@@ -465,6 +465,7 @@
 
 			window.ShipBGRestClient.get( 'carriers/lookup/speedy-contracts', { account_id: accountId } ).then( function( response ) {
 				$select.empty();
+				$select.append( $( '<option>' ).val( '' ).text( i18n.selectSpeedySenderContract || '— Select sender contract —' ) );
 
 				if ( response.success && response.data.contracts && response.data.contracts.length ) {
 					$.each( response.data.contracts, function( index, contract ) {
@@ -477,12 +478,6 @@
 
 				if ( storedClientId ) {
 					$select.val( storedClientId );
-				} else {
-					$select.val( 'private_person' );
-				}
-
-				if ( ! $select.val() ) {
-					$select.prop( 'selectedIndex', 0 );
 				}
 
 				$select.trigger( 'change' );

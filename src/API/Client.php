@@ -513,7 +513,7 @@ class Client {
 
 		$normalized = array();
 
-		$is_rfc7807_list = array_is_list( $body_data['errors'] )
+		$is_rfc7807_list = self::is_list_array( $body_data['errors'] )
 			&& isset( $body_data['errors'][0] )
 			&& is_array( $body_data['errors'][0] )
 			&& array_key_exists( 'field', $body_data['errors'][0] );
@@ -555,6 +555,16 @@ class Client {
 		}
 
 		return $normalized;
+	}
+
+	/**
+	 * Determine whether an array is a zero-indexed list.
+	 *
+	 * @param array<mixed> $value Value to inspect.
+	 * @return bool
+	 */
+	private static function is_list_array( array $value ) {
+		return array() === $value || array_keys( $value ) === range( 0, count( $value ) - 1 );
 	}
 
 	/**

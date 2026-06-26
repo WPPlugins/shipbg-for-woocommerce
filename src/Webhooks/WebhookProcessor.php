@@ -17,7 +17,6 @@ use ShipBG\WooCommerce\Services\TrackingService;
 use ShipBG\WooCommerce\Webhooks\Handlers\ShipmentStatusHandler;
 use ShipBG\WooCommerce\Webhooks\Handlers\TrackingHandler;
 use ShipBG\WooCommerce\Webhooks\Handlers\LabelHandler;
-use ShipBG\WooCommerce\Webhooks\Handlers\CODHandler;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -117,7 +116,6 @@ class WebhookProcessor {
 		$shipment_handler = new ShipmentStatusHandler();
 		$tracking_handler = new TrackingHandler( $this->tracking_service );
 		$label_handler    = new LabelHandler();
-		$cod_handler      = new CODHandler();
 
 		return array(
 			'shipment.status_changed' => array( $shipment_handler, 'handle' ),
@@ -125,8 +123,6 @@ class WebhookProcessor {
 			'shipment.failed'         => array( $shipment_handler, 'handle' ),
 			'tracking.updated'        => array( $tracking_handler, 'handle' ),
 			'label.ready'             => array( $label_handler, 'handle' ),
-			'cod.collected'           => array( $cod_handler, 'handle' ),
-			'cod.transferred'         => array( $cod_handler, 'handle' ),
 		);
 	}
 }

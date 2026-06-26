@@ -721,11 +721,10 @@ class Plugin {
 	 *
 	 * Auth tokens are cleared by AuthService::disconnect() itself. This handler
 	 * removes everything else that belongs to the specific ShipBG merchant
-	 * account just disconnected — wizard progress, enabled carrier list,
-	 * webhook secret, and Econt account settings. Plugin-level preferences
-	 * not tied to a specific account (sender address, package defaults, map
-	 * provider, API URL) are intentionally preserved so the merchant can
-	 * reconnect without redoing global configuration.
+	 * account just disconnected — wizard progress, webhook secret, and Econt
+	 * account settings. Plugin-level preferences not tied to a specific account
+	 * (package defaults, map provider, API URL) are intentionally preserved so
+	 * the merchant can reconnect without redoing global configuration.
 	 *
 	 * @since 1.0.0
 	 */
@@ -735,7 +734,6 @@ class Plugin {
 			'shipbg_wizard_step',
 			'shipbg_wizard_selected_carriers',
 			'shipbg_shipping_zone_setup_done',
-			'shipbg_carrier_list',
 			'shipbg_econt_settings',
 			'shipbg_webhook_secret',
 			'shipbg_webhook_id',

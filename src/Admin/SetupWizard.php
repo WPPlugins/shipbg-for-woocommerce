@@ -276,7 +276,8 @@ class SetupWizard {
 			}
 		}
 
-		$carriers = array();
+		$carriers                 = array();
+		$configured_carrier_slugs = array();
 		foreach ( CarrierService::get_supported_carriers() as $slug => $name ) {
 			$prod_account          = $accounts[ $slug ]['production'] ?? null;
 			$sandbox_account       = $accounts[ $slug ]['sandbox'] ?? null;
@@ -292,12 +293,16 @@ class SetupWizard {
 			if ( 'speedy' === $slug ) {
 				$prod_sender_type                        = (string) ( $prod_sender_config['sender_type'] ?? '' );
 				$sandbox_sender_type                     = (string) ( $sandbox_sender_config['sender_type'] ?? '' );
-				$prod_sender_config['sender_account']    = ( in_array( $prod_sender_type, array( 'company', 'contract' ), true ) && ! empty( $prod_sender_config['client_id'] ) )
-					? (string) $prod_sender_config['client_id']
-					: '';
-				$sandbox_sender_config['sender_account'] = ( in_array( $sandbox_sender_type, array( 'company', 'contract' ), true ) && ! empty( $sandbox_sender_config['client_id'] ) )
-					? (string) $sandbox_sender_config['client_id']
-					: '';
+				$prod_sender_config['sender_account']    = 'private_person' === $prod_sender_type
+					? 'private_person'
+					: ( ( in_array( $prod_sender_type, array( 'company', 'contract' ), true ) && ! empty( $prod_sender_config['client_id'] ) )
+						? (string) $prod_sender_config['client_id']
+						: '' );
+				$sandbox_sender_config['sender_account'] = 'private_person' === $sandbox_sender_type
+					? 'private_person'
+					: ( ( in_array( $sandbox_sender_type, array( 'company', 'contract' ), true ) && ! empty( $sandbox_sender_config['client_id'] ) )
+						? (string) $sandbox_sender_config['client_id']
+						: '' );
 			}
 			$supports_sandbox  = $carrier_service ? $carrier_service->carrier_supports_sandbox( $slug ) : false;
 			$is_unavailable    = CarrierService::is_carrier_unavailable( $slug );
@@ -317,10 +322,19 @@ class SetupWizard {
 				'sandbox_sender_config'    => array_filter( $sandbox_sender_config, static fn( $v ): bool => null !== $v && '' !== $v ),
 				'supports_sandbox'         => $supports_sandbox,
 				'help'                     => $this->get_carrier_help_text( $slug ),
+				'help_html'                => $this->get_carrier_help_html( $slug ),
 			);
+
+			if ( ! $is_unavailable && ( $has_prod || $has_sandbox ) ) {
+				$configured_carrier_slugs[] = $slug;
+			}
 		}
 
 		$preflight = $this->run_preflight_checks();
+		$selected  = CarrierService::filter_available_carriers( get_option( self::OPTION_SELECTED_CARRIERS, array() ) );
+		if ( empty( $selected ) && 'yes' === get_option( self::OPTION_COMPLETED ) ) {
+			$selected = $configured_carrier_slugs;
+		}
 
 		wp_localize_script(
 			'shipbg-setup-wizard',
@@ -338,64 +352,72 @@ class SetupWizard {
 				'settingsUrl'      => admin_url( 'admin.php?page=wc-settings&tab=shipbg' ),
 				'shopUrl'          => home_url( '/' ),
 				'carrierImagesUrl' => $plugin_url . 'assets/images/carriers/',
-				'selectedCarriers' => CarrierService::filter_available_carriers( get_option( self::OPTION_SELECTED_CARRIERS, array() ) ),
+				'selectedCarriers' => $selected,
 				'countries'        => $this->get_country_options(),
 				'i18n'             => array(
-					'connectRequired'        => __( 'Please connect to ShipBG before continuing.', 'shipbg-for-woocommerce' ),
-					'allCarriersRequired'    => __( 'Each carrier you selected must be saved and verified before you can continue. Go back to remove any you can\'t get working.', 'shipbg-for-woocommerce' ),
-					'sandboxConnected'       => __( 'Sandbox connected', 'shipbg-for-woocommerce' ),
-					'productionConnected'    => __( 'Production connected', 'shipbg-for-woocommerce' ),
-					'leaveBlankToKeep'       => __( 'Leave blank to keep current', 'shipbg-for-woocommerce' ),
-					'credsSavedPickToFinish' => __( '✓ Credentials saved. Choose the option above to finish setup.', 'shipbg-for-woocommerce' ),
-					'calculating'            => __( 'Calculating rates...', 'shipbg-for-woocommerce' ),
-					'toAddress'              => __( 'To address', 'shipbg-for-woocommerce' ),
-					'toPickupPoint'          => __( 'To pickup point', 'shipbg-for-woocommerce' ),
-					'rateGroupAddress'       => __( 'To address', 'shipbg-for-woocommerce' ),
-					'rateGroupOffice'        => __( 'To office', 'shipbg-for-woocommerce' ),
-					'rateGroupLocker'        => __( 'To locker', 'shipbg-for-woocommerce' ),
-					'rateGroupPostbox'       => __( 'To postbox', 'shipbg-for-woocommerce' ),
-					'editAddress'            => __( 'Edit address', 'shipbg-for-woocommerce' ),
-					'cancelEdit'             => __( 'Cancel edit', 'shipbg-for-woocommerce' ),
-					'applyAndTestAddress'    => __( 'Apply & test address', 'shipbg-for-woocommerce' ),
-					'resetAddress'           => __( 'Reset', 'shipbg-for-woocommerce' ),
-					'country'                => __( 'Country', 'shipbg-for-woocommerce' ),
-					'addressLine1'           => __( 'Street address', 'shipbg-for-woocommerce' ),
-					'addressLine2'           => __( 'Apartment, suite, etc. (optional)', 'shipbg-for-woocommerce' ),
-					'city'                   => __( 'City', 'shipbg-for-woocommerce' ),
-					'state'                  => __( 'State/County', 'shipbg-for-woocommerce' ),
-					'postcode'               => __( 'Postcode / ZIP', 'shipbg-for-woocommerce' ),
-					'postalCode'             => __( 'Postal code', 'shipbg-for-woocommerce' ),
-					'street'                 => __( 'Street', 'shipbg-for-woocommerce' ),
-					'streetNumber'           => __( 'No.', 'shipbg-for-woocommerce' ),
-					'phone'                  => __( 'Phone', 'shipbg-for-woocommerce' ),
-					'noRatesForCarrier'      => __( 'No rates returned for this carrier.', 'shipbg-for-woocommerce' ),
-					'finishSuccess'          => __( 'Your store is ready to ship with ShipBG!', 'shipbg-for-woocommerce' ),
-					'saveAndTest'            => __( 'Save & test', 'shipbg-for-woocommerce' ),
-					'edit'                   => __( 'Edit', 'shipbg-for-woocommerce' ),
-					'retest'                 => __( 'Re-test', 'shipbg-for-woocommerce' ),
-					'retesting'              => __( 'Re-testing…', 'shipbg-for-woocommerce' ),
-					'cancel'                 => __( 'Cancel', 'shipbg-for-woocommerce' ),
+					'connectRequired'             => __( 'Please connect to ShipBG before continuing.', 'shipbg-for-woocommerce' ),
+					'allCarriersRequired'         => __( 'Each carrier you selected must be saved and verified before you can continue. Go back to remove any you can\'t get working.', 'shipbg-for-woocommerce' ),
+					'sandboxConnected'            => __( 'Sandbox connected', 'shipbg-for-woocommerce' ),
+					'productionConnected'         => __( 'Production connected', 'shipbg-for-woocommerce' ),
+					'leaveBlankToKeep'            => __( 'Leave blank to keep current', 'shipbg-for-woocommerce' ),
+					'credsSavedPickToFinish'      => __( '✓ Credentials saved. Choose the option above to finish setup.', 'shipbg-for-woocommerce' ),
+					'calculating'                 => __( 'Calculating rates...', 'shipbg-for-woocommerce' ),
+					'toAddress'                   => __( 'To address', 'shipbg-for-woocommerce' ),
+					'toPickupPoint'               => __( 'To pickup point', 'shipbg-for-woocommerce' ),
+					'rateGroupAddress'            => __( 'To address', 'shipbg-for-woocommerce' ),
+					'rateGroupOffice'             => __( 'To office', 'shipbg-for-woocommerce' ),
+					'rateGroupLocker'             => __( 'To locker', 'shipbg-for-woocommerce' ),
+					'rateGroupPostbox'            => __( 'To postbox', 'shipbg-for-woocommerce' ),
+					'editAddress'                 => __( 'Edit address', 'shipbg-for-woocommerce' ),
+					'cancelEdit'                  => __( 'Cancel edit', 'shipbg-for-woocommerce' ),
+					'applyAndTestAddress'         => __( 'Apply & test address', 'shipbg-for-woocommerce' ),
+					'resetAddress'                => __( 'Reset', 'shipbg-for-woocommerce' ),
+					'country'                     => __( 'Country', 'shipbg-for-woocommerce' ),
+					'addressLine1'                => __( 'Street address', 'shipbg-for-woocommerce' ),
+					'addressLine2'                => __( 'Apartment, suite, etc. (optional)', 'shipbg-for-woocommerce' ),
+					'city'                        => __( 'City', 'shipbg-for-woocommerce' ),
+					'state'                       => __( 'State/County', 'shipbg-for-woocommerce' ),
+					'postcode'                    => __( 'Postcode / ZIP', 'shipbg-for-woocommerce' ),
+					'postalCode'                  => __( 'Postal code', 'shipbg-for-woocommerce' ),
+					'street'                      => __( 'Street', 'shipbg-for-woocommerce' ),
+					'streetNumber'                => __( 'No.', 'shipbg-for-woocommerce' ),
+					'phone'                       => __( 'Phone', 'shipbg-for-woocommerce' ),
+					'noRatesForCarrier'           => __( 'No rates returned for this carrier.', 'shipbg-for-woocommerce' ),
+					'finishSuccess'               => __( 'Your store is ready to ship with ShipBG!', 'shipbg-for-woocommerce' ),
+					'saveAndTest'                 => __( 'Save & test', 'shipbg-for-woocommerce' ),
+					'edit'                        => __( 'Edit', 'shipbg-for-woocommerce' ),
+					'retest'                      => __( 'Re-test', 'shipbg-for-woocommerce' ),
+					'retesting'                   => __( 'Re-testing…', 'shipbg-for-woocommerce' ),
+					'cancel'                      => __( 'Cancel', 'shipbg-for-woocommerce' ),
 					/* translators: %s: connection identifier (e.g. username, client_id, partner_id) */
-					'connectedAs'            => __( 'Connected as %s', 'shipbg-for-woocommerce' ),
-					'saving'                 => __( 'Saving...', 'shipbg-for-woocommerce' ),
-					'verified'               => __( 'Verified', 'shipbg-for-woocommerce' ),
-					'verifyFailed'           => __( 'Verification failed', 'shipbg-for-woocommerce' ),
-					'verificationStale'      => __( 'Please re-test these credentials.', 'shipbg-for-woocommerce' ),
-					'remove'                 => __( 'Remove', 'shipbg-for-woocommerce' ),
-					'removeConfirm'          => __( 'Remove this carrier from the setup? You can add it back from the previous step.', 'shipbg-for-woocommerce' ),
-					'removed'                => __( 'Carrier removed.', 'shipbg-for-woocommerce' ),
-					'comingSoon'             => __( 'Coming soon', 'shipbg-for-woocommerce' ),
-					'nextDisabledReason'     => __( 'Save and verify every selected carrier before continuing.', 'shipbg-for-woocommerce' ),
-					'useSandbox'             => __( 'Use sandbox/test mode', 'shipbg-for-woocommerce' ),
-					'verifying'              => __( 'Verifying...', 'shipbg-for-woocommerce' ),
-					'checking'               => __( 'Checking...', 'shipbg-for-woocommerce' ),
-					'preflightError'         => __( 'Preflight checks failed. Please try again.', 'shipbg-for-woocommerce' ),
-					'supportTitle'           => __( 'Need help?', 'shipbg-for-woocommerce' ),
-					'supportMessage'         => __( 'One or more checks did not pass. The issue may be with your account, your store settings, or a carrier service. Get in touch with our team and we will help you fix it.', 'shipbg-for-woocommerce' ),
-					'supportCta'             => __( 'Contact us', 'shipbg-for-woocommerce' ),
-					'dynamicLoading'         => __( 'Save credentials first to populate options.', 'shipbg-for-woocommerce' ),
-					'dynamicEmpty'           => __( '— Select —', 'shipbg-for-woocommerce' ),
-					'dynamicLoadFailed'      => __( 'Failed to load options. Please try saving again.', 'shipbg-for-woocommerce' ),
+					'connectedAs'                 => __( 'Connected as %s', 'shipbg-for-woocommerce' ),
+					'saving'                      => __( 'Saving...', 'shipbg-for-woocommerce' ),
+					'verified'                    => __( 'Verified', 'shipbg-for-woocommerce' ),
+					'verifyFailed'                => __( 'Verification failed', 'shipbg-for-woocommerce' ),
+					'verificationStale'           => __( 'Please re-test these credentials.', 'shipbg-for-woocommerce' ),
+					'remove'                      => __( 'Remove', 'shipbg-for-woocommerce' ),
+					'removeConfirm'               => __( 'Remove this carrier from the setup? You can add it back from the previous step.', 'shipbg-for-woocommerce' ),
+					'removed'                     => __( 'Carrier removed.', 'shipbg-for-woocommerce' ),
+					'comingSoon'                  => __( 'Coming soon', 'shipbg-for-woocommerce' ),
+					'nextDisabledReason'          => __( 'Save and verify every selected carrier before continuing.', 'shipbg-for-woocommerce' ),
+					'senderNextDisabledReason'    => __( 'Complete sender details for every selected carrier before continuing.', 'shipbg-for-woocommerce' ),
+					'useSandbox'                  => __( 'Use sandbox/test mode', 'shipbg-for-woocommerce' ),
+					'verifying'                   => __( 'Verifying...', 'shipbg-for-woocommerce' ),
+					'checking'                    => __( 'Checking...', 'shipbg-for-woocommerce' ),
+					'preflightError'              => __( 'Preflight checks failed. Please try again.', 'shipbg-for-woocommerce' ),
+					'supportTitle'                => __( 'Need help?', 'shipbg-for-woocommerce' ),
+					'supportMessage'              => __( 'One or more checks did not pass. The issue may be with your account, your store settings, or a carrier service. Get in touch with our team and we will help you fix it.', 'shipbg-for-woocommerce' ),
+					'supportCta'                  => __( 'Contact us', 'shipbg-for-woocommerce' ),
+					'dynamicLoading'              => __( 'Save credentials first to populate options.', 'shipbg-for-woocommerce' ),
+					'dynamicEmpty'                => __( '— Select —', 'shipbg-for-woocommerce' ),
+					'dynamicLoadFailed'           => __( 'Failed to load options. Please try saving again.', 'shipbg-for-woocommerce' ),
+					'authenticated'               => __( 'Authenticated', 'shipbg-for-woocommerce' ),
+					'needsSenderDetails'          => __( 'Needs sender details', 'shipbg-for-woocommerce' ),
+					'needsCarrierSenderSelection' => __( 'Needs carrier sender selection', 'shipbg-for-woocommerce' ),
+					'readyForLiveCheck'           => __( 'Ready for live check', 'shipbg-for-woocommerce' ),
+					'pickupSenderAddress'         => __( 'Pickup / sender address', 'shipbg-for-woocommerce' ),
+					'senderAddressHelp'           => __( 'Physical pickup / sender address for this carrier account.', 'shipbg-for-woocommerce' ),
+					'saveSenderDetails'           => __( 'Save sender details', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);
@@ -411,11 +433,12 @@ class SetupWizard {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'shipbg-for-woocommerce' ) );
 		}
 
-		if ( 'yes' === get_option( self::OPTION_COMPLETED ) ) {
-			update_option( self::OPTION_STEP, 1 );
+		$stored_step = (int) get_option( self::OPTION_STEP, 1 );
+		if ( 'yes' === get_option( self::OPTION_COMPLETED ) && $stored_step <= 1 ) {
+			$stored_step = 2;
 		}
 
-		$step = max( 1, min( 5, (int) get_option( self::OPTION_STEP, 1 ) ) );
+		$step = max( 1, min( 6, $stored_step ) );
 
 		$plugin_dir = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
 		$template   = $plugin_dir . 'templates/admin/setup-wizard.php';
@@ -475,5 +498,82 @@ class SetupWizard {
 		);
 
 		return $texts[ $carrier ] ?? '';
+	}
+
+	/**
+	 * Get sanitized help HTML for carrier credential setup.
+	 *
+	 * Link markup intentionally lives in the translated string so translators can
+	 * move the anchor around the sentence. URLs stay as escaped placeholders.
+	 *
+	 * @param string $carrier Carrier slug.
+	 * @return string
+	 */
+	private function get_carrier_help_html( string $carrier ): string {
+		$allowed_html = array(
+			'a' => array(
+				'href'   => array(),
+				'target' => array(),
+				'rel'    => array(),
+			),
+		);
+
+		switch ( $carrier ) {
+			case 'econt':
+				$html = sprintf(
+					/* translators: %s: e-Econt registration URL. */
+					__( 'Create a free e-Econt account at <a href="%s" target="_blank" rel="noopener noreferrer">login.econt.com/register</a> — the same username and password authenticate the API.', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://login.econt.com/register' )
+				);
+				break;
+
+			case 'speedy':
+				$html = sprintf(
+					/* translators: 1: Speedy signup URL. 2: Speedy API registration email link. */
+					__( 'Register as a Speedy client at <a href="%1$s" target="_blank" rel="noopener noreferrer">myspeedy.speedy.bg/signup</a>, then email <a href="%2$s">api.registration@speedy.bg</a> to request API credentials (include your name, company, client number and phone).', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://myspeedy.speedy.bg/signup' ),
+					esc_url( 'mailto:api.registration@speedy.bg' )
+				);
+				break;
+
+			case 'boxnow':
+				$html = sprintf(
+					/* translators: %s: BoxNow partner inquiry URL. */
+					__( 'Become a BoxNow partner at <a href="%s" target="_blank" rel="noopener noreferrer">boxnow.bg/get-in-touch</a>. Their team issues your client ID, secret, partner ID and warehouse ID, plus Partner Portal access.', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://boxnow.bg/get-in-touch' )
+				);
+				break;
+
+			case 'pigeon':
+				$html = sprintf(
+					/* translators: %s: Pigeon contact URL. */
+					__( 'Request API access at <a href="%s" target="_blank" rel="noopener noreferrer">pigeonexpress.com/contact</a> or call 0700 111 33 — Pigeon will issue your API Key and Secret.', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://pigeonexpress.com/contact' )
+				);
+				break;
+
+			case 'sameday':
+				$html = sprintf(
+					/* translators: %s: Sameday onboarding URL. */
+					__( 'Onboard at <a href="%s" target="_blank" rel="noopener noreferrer">newcustomers.sameday.bg</a> — sign the contract online and you\'ll receive your eAWB username and password.', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://newcustomers.sameday.bg' )
+				);
+				break;
+
+			case 'postone':
+				$html = sprintf(
+					/* translators: 1: PostOne registration URL. 2: PostOne API Portal URL. */
+					__( 'Register at <a href="%1$s" target="_blank" rel="noopener noreferrer">postone.eu/registration</a>, then sign in to the API Portal at <a href="%2$s" target="_blank" rel="noopener noreferrer">api.postone.eu</a> to generate your client ID and secret.', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://postone.eu/registration' ),
+					esc_url( 'https://api.postone.eu' )
+				);
+				break;
+
+			default:
+				$html = esc_html( $this->get_carrier_help_text( $carrier ) );
+				break;
+		}
+
+		return wp_kses( $html, $allowed_html );
 	}
 }

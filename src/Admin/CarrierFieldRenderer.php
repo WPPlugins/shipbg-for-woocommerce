@@ -156,26 +156,11 @@ final class CarrierFieldRenderer {
 	 * @return void
 	 */
 	private function log_unhandled_type( string $type, string $key ): void {
-		if ( function_exists( 'wp_trigger_error' ) ) {
-			wp_trigger_error(
-				__METHOD__,
-				sprintf(
-					'CarrierFieldRenderer: unhandled field type "%s" for %s.%s — field skipped.',
-					$type,
-					$this->carrier,
-					$key
-				),
-				E_USER_NOTICE
-			);
-
-			return;
-		}
-
 		if ( function_exists( 'error_log' ) ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- guarded dev notice; never reached when wp_trigger_error exists.
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Dev notice for unsupported manifest fields.
 			error_log(
 				sprintf(
-					'CarrierFieldRenderer: unhandled field type "%s" for %s.%s — field skipped.',
+					'CarrierFieldRenderer::log_unhandled_type: unhandled field type "%s" for %s.%s — field skipped.',
 					$type,
 					$this->carrier,
 					$key
