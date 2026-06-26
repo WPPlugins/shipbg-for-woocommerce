@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: ShipBG for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-"
 "woocommerce\n"
-"POT-Creation-Date: 2026-06-25T10:07:53+00:00\n"
+"POT-Creation-Date: 2026-06-26T14:22:49+00:00\n"
 "PO-Revision-Date: 2026-05-31 00:00:00+0000\n"
 "Last-Translator: ShipBG Team <info@shipbg.com>\n"
 "Language-Team: Bulgarian <info@shipbg.com>\n"
@@ -54,7 +54,7 @@ msgstr "ShipBG Масови"
 
 #: src/Admin/BulkOperationsPage.php:142 src/Admin/CarrierRoutingPage.php:80
 #: src/Admin/CarrierSettings.php:184 src/Admin/PricingRulesPage.php:83
-#: src/Admin/SetupWizard.php:433
+#: src/Admin/SetupWizard.php:436
 msgid "You do not have permission to access this page."
 msgstr "Нямате права за достъп до тази страница."
 
@@ -941,7 +941,7 @@ msgstr "Деактивирано"
 msgid "Drag to reorder"
 msgstr "Плъзнете, за да пренаредите"
 
-#: src/Admin/CarrierSettings.php:112 src/Admin/SetupWizard.php:394
+#: src/Admin/CarrierSettings.php:112 src/Admin/SetupWizard.php:397
 msgid "Saving..."
 msgstr "Запазване..."
 
@@ -1121,7 +1121,7 @@ msgstr "Активиране"
 msgid "(already saved)"
 msgstr "(вече запазено)"
 
-#: src/Admin/CarrierSettings.php:497 src/Admin/SetupWizard.php:412
+#: src/Admin/CarrierSettings.php:497 src/Admin/SetupWizard.php:415
 msgid "— Select —"
 msgstr "— Изберете —"
 
@@ -1231,12 +1231,13 @@ msgstr "Име"
 msgid "Company"
 msgstr "Фирма"
 
-#: src/Admin/CarrierSettings.php:924 src/Admin/SetupWizard.php:384
+#: src/Admin/CarrierSettings.php:924 src/Admin/SetupWizard.php:387
 #: templates/admin/order-metabox.php:410
 msgid "Phone"
 msgstr "Телефон"
 
 #: src/Admin/CarrierSettings.php:925 templates/admin/order-metabox.php:416
+#: templates/admin/partials/concierge-offer.php:87
 msgid "Email"
 msgstr "Имейл"
 
@@ -1246,7 +1247,7 @@ msgstr "Код на държавата"
 
 #: src/Admin/CarrierSettings.php:927 src/Admin/CheckoutFieldsNotice.php:417
 #: src/Admin/OrderMetaBox.php:1361 src/Admin/OrderMetaBox.php:1365
-#: src/Admin/SetupWizard.php:378 templates/admin/order-metabox.php:439
+#: src/Admin/SetupWizard.php:381 templates/admin/order-metabox.php:439
 msgid "City"
 msgstr "Град"
 
@@ -1255,7 +1256,7 @@ msgid "Postal Code"
 msgstr "Пощенски код"
 
 #: src/Admin/CarrierSettings.php:929 src/Admin/OrderMetaBox.php:1369
-#: src/Admin/SetupWizard.php:382
+#: src/Admin/SetupWizard.php:385
 msgid "Street"
 msgstr "Улица"
 
@@ -1518,7 +1519,7 @@ msgstr ""
 msgid "Required for rate calculation and shipment routing."
 msgstr "Задължително за изчисление на цена и маршрутизиране на пратката."
 
-#: src/Admin/CheckoutFieldsNotice.php:428 src/Admin/SetupWizard.php:375
+#: src/Admin/CheckoutFieldsNotice.php:428 src/Admin/SetupWizard.php:378
 #: templates/admin/order-metabox.php:450
 msgid "Country"
 msgstr "Държава"
@@ -1527,7 +1528,7 @@ msgstr "Държава"
 msgid "Required for international shipping and carrier selection."
 msgstr "Задължително за международна доставка и избор на куриер."
 
-#: src/Admin/CheckoutFieldsNotice.php:442 src/Admin/SetupWizard.php:376
+#: src/Admin/CheckoutFieldsNotice.php:442 src/Admin/SetupWizard.php:379
 msgid "Street address"
 msgstr "Адрес"
 
@@ -1644,17 +1645,17 @@ msgid "Print Label"
 msgstr "Отпечатване на етикет"
 
 #: src/Admin/OrderMetaBox.php:362 src/Admin/Settings.php:218
-#: src/Admin/Settings.php:861
+#: src/Admin/Settings.php:864
 msgid "Speedy"
 msgstr "Speedy"
 
 #: src/Admin/OrderMetaBox.php:363 src/Admin/Settings.php:219
-#: src/Admin/Settings.php:862
+#: src/Admin/Settings.php:865
 msgid "Econt"
 msgstr "Econt"
 
 #: src/Admin/OrderMetaBox.php:364 src/Admin/Settings.php:222
-#: src/Admin/Settings.php:865
+#: src/Admin/Settings.php:868
 msgid "PostOne"
 msgstr "PostOne"
 
@@ -1663,12 +1664,12 @@ msgid "BG Post"
 msgstr "Български пощи"
 
 #: src/Admin/OrderMetaBox.php:366 src/Admin/Settings.php:220
-#: src/Admin/Settings.php:863
+#: src/Admin/Settings.php:866
 msgid "Sameday"
 msgstr "Sameday"
 
 #: src/Admin/OrderMetaBox.php:367 src/Admin/Settings.php:221
-#: src/Admin/Settings.php:864
+#: src/Admin/Settings.php:867
 msgid "BoxNow"
 msgstr "BoxNow"
 
@@ -1959,7 +1960,7 @@ msgstr "Квартал + детайли"
 msgid "Search streets…"
 msgstr "Търси улици…"
 
-#: src/Admin/OrderMetaBox.php:1371 src/Admin/SetupWizard.php:383
+#: src/Admin/OrderMetaBox.php:1371 src/Admin/SetupWizard.php:386
 msgid "No."
 msgstr "№"
 
@@ -2063,7 +2064,7 @@ msgid "General"
 msgstr "Общи"
 
 #: src/Admin/Settings.php:175 src/Admin/Settings.php:235
-#: src/Admin/Settings.php:870
+#: src/Admin/Settings.php:873
 msgid "Fallback Rates"
 msgstr "Резервни тарифи"
 
@@ -2079,7 +2080,7 @@ msgstr "Маршрутизиране на куриери"
 msgid "Address Normalization"
 msgstr "Нормализация на адреси"
 
-#: src/Admin/Settings.php:238 src/Admin/Settings.php:872
+#: src/Admin/Settings.php:238 src/Admin/Settings.php:875
 msgid ""
 "Guaranteed rate to offer when the live rate calculation fails for all "
 "carriers. When any fallback below is enabled AND the backend returns no "
@@ -2100,7 +2101,7 @@ msgstr ""
 msgid "Enable %s fallback"
 msgstr "Включи резервен вариант за %s"
 
-#: src/Admin/Settings.php:258 src/Admin/Settings.php:953
+#: src/Admin/Settings.php:258 src/Admin/Settings.php:956
 msgid "Price"
 msgstr "Цена"
 
@@ -2112,7 +2113,7 @@ msgstr "Цена при вземане"
 msgid "Pickup enabled"
 msgstr "Вземането е активирано"
 
-#: src/Admin/Settings.php:286 src/Admin/Settings.php:898
+#: src/Admin/Settings.php:286 src/Admin/Settings.php:901
 msgid "Currency"
 msgstr "Валута"
 
@@ -2138,11 +2139,11 @@ msgstr ""
 "Име на метода за доставка, показвано при приключване на поръчката за "
 "доставка до врата."
 
-#: src/Admin/Settings.php:345 src/Admin/Settings.php:915
-#: src/Admin/SetupWizard.php:365 src/Admin/SetupWizard.php:367
+#: src/Admin/Settings.php:345 src/Admin/Settings.php:918
+#: src/Admin/SetupWizard.php:368 src/Admin/SetupWizard.php:370
 #: src/Blocks/ShipBGBlocksIntegration.php:266
 #: src/Shipping/ShipBGShippingMethod.php:468
-#: assets/js/blocks/checkout-block.js:605
+#: assets/js/blocks/checkout-block.js:1029
 msgid "To address"
 msgstr "До адрес"
 
@@ -2156,10 +2157,10 @@ msgstr ""
 "Име на метода за доставка, показвано при приключване на поръчката за "
 "доставка до пункт за вземане."
 
-#: src/Admin/Settings.php:353 src/Admin/Settings.php:923
-#: src/Admin/SetupWizard.php:366 src/Blocks/ShipBGBlocksIntegration.php:270
+#: src/Admin/Settings.php:353 src/Admin/Settings.php:926
+#: src/Admin/SetupWizard.php:369 src/Blocks/ShipBGBlocksIntegration.php:270
 #: src/Shipping/ShipBGShippingMethod.php:523
-#: assets/js/blocks/checkout-block.js:606
+#: assets/js/blocks/checkout-block.js:1030
 msgid "To pickup point"
 msgstr "До пункт за вземане"
 
@@ -2307,61 +2308,70 @@ msgstr ""
 "Показване на предложения за адреси \"Имахте ли предвид?\" при приключване на "
 "поръчката."
 
-#: src/Admin/Settings.php:696 src/Admin/SetupWizard.php:235
+#: src/Admin/Settings.php:697 src/Admin/SetupWizard.php:236
 msgid "Sending..."
 msgstr "Изпращане..."
 
-#: src/Admin/Settings.php:697 src/Admin/SetupWizard.php:236
-#: templates/admin/partials/concierge-offer.php:42
+#: src/Admin/Settings.php:698 src/Admin/SetupWizard.php:237
+#: templates/admin/partials/concierge-offer.php:48
 msgid "Thanks - we'll be in touch"
 msgstr "Благодарим - ще се свържем с вас"
 
-#: src/Admin/Settings.php:698 src/Admin/SetupWizard.php:237
-#: templates/admin/partials/concierge-offer.php:43
+#: src/Admin/Settings.php:699 src/Admin/SetupWizard.php:238
+#: templates/admin/partials/concierge-offer.php:49
 msgid "Your request was sent to the ShipBG team."
 msgstr "Заявката ви беше изпратена до екипа на ShipBG."
 
-#: src/Admin/Settings.php:699 src/Admin/SetupWizard.php:238
+#: src/Admin/Settings.php:700 src/Admin/SetupWizard.php:239
 msgid "Couldn't send the request. Try again."
 msgstr "Заявката не беше изпратена. Опитайте отново."
 
-#: src/Admin/Settings.php:713 src/Admin/SetupWizard.php:185
+#: src/Admin/Settings.php:701 src/Admin/SetupWizard.php:240
+#: templates/admin/partials/concierge-offer.php:76
+msgid "How should we contact you?"
+msgstr "Как да се свържем с вас?"
+
+#: src/Admin/Settings.php:702 src/Admin/SetupWizard.php:241
+msgid "Add both email and phone before sending the request."
+msgstr "Добавете имейл и телефон, преди да изпратите заявката."
+
+#: src/Admin/Settings.php:716 src/Admin/SetupWizard.php:186
 msgid "Connecting…"
 msgstr "Свързване…"
 
-#: src/Admin/Settings.php:714
+#: src/Admin/Settings.php:717
 msgid "Disconnecting…"
 msgstr "Прекратяване на връзката…"
 
-#: src/Admin/Settings.php:715 src/Admin/SetupWizard.php:186
+#: src/Admin/Settings.php:718 src/Admin/SetupWizard.php:187
 #: src/API/Endpoints/ConnectCallbackEndpoint.php:282
 #: src/Services/ConnectionPanelData.php:39
 msgid "Connected"
 msgstr "Свързан"
 
-#: src/Admin/Settings.php:716 src/Admin/SetupWizard.php:187
+#: src/Admin/Settings.php:719 src/Admin/SetupWizard.php:188
 #: src/Services/ConnectionPanelData.php:40
 msgid "Not connected"
 msgstr "Не е свързан"
 
-#: src/Admin/Settings.php:717 src/Admin/SetupWizard.php:188
+#: src/Admin/Settings.php:720 src/Admin/SetupWizard.php:189
 msgid "An error occurred. Please try again."
 msgstr "Възникна грешка. Моля, опитайте отново."
 
-#: src/Admin/Settings.php:718
+#: src/Admin/Settings.php:721
 msgid "Email is required."
 msgstr "Имейлът е задължителен."
 
-#: src/Admin/Settings.php:719
+#: src/Admin/Settings.php:722
 msgid "Password is required."
 msgstr "Паролата е задължителна."
 
-#: src/Admin/Settings.php:720 src/Admin/SetupWizard.php:189
+#: src/Admin/Settings.php:723 src/Admin/SetupWizard.php:190
 msgid "Opening authorization window…"
 msgstr "Отваряне на прозореца за оторизация…"
 
 #. translators: %s is the authorization URL.
-#: src/Admin/Settings.php:722 src/Admin/SetupWizard.php:191
+#: src/Admin/Settings.php:725 src/Admin/SetupWizard.php:192
 #, php-format
 msgid ""
 "Popup blocked. <a href=\"%s\" target=\"_blank\">Click here</a> to open "
@@ -2370,16 +2380,16 @@ msgstr ""
 "Popup блокиран. <a href=\"%s\" target=\"_blank\">Кликнете тук</a>, за да "
 "отворите ръчно."
 
-#: src/Admin/Settings.php:723 src/Admin/SetupWizard.php:192
+#: src/Admin/Settings.php:726 src/Admin/SetupWizard.php:193
 msgid "Connection cancelled."
 msgstr "Връзката е отменена."
 
-#: src/Admin/Settings.php:743 src/Admin/SetupWizard.php:401
+#: src/Admin/Settings.php:746 src/Admin/SetupWizard.php:404
 #: src/Services/CarrierService.php:871
 msgid "Coming soon"
 msgstr "Очаквайте скоро"
 
-#: src/Admin/Settings.php:745
+#: src/Admin/Settings.php:748
 msgid ""
 "Address Normalization is temporarily disabled in this plugin version and "
 "will return in a future release."
@@ -2387,11 +2397,11 @@ msgstr ""
 "Нормализацията на адреси временно е изключена в тази версия на плъгина и ще "
 "се върне в бъдеща версия."
 
-#: src/Admin/Settings.php:762
+#: src/Admin/Settings.php:765
 msgid "Carrier accounts will appear here after setup"
 msgstr "Профилите на куриери ще се появят тук след настройката"
 
-#: src/Admin/Settings.php:763
+#: src/Admin/Settings.php:766
 msgid ""
 "Complete the setup wizard to connect ShipBG and add your first carrier. Once "
 "setup is complete, this screen will show each configured carrier account and "
@@ -2401,11 +2411,11 @@ msgstr ""
 "си куриер. След като настройката приключи, този екран ще показва всеки "
 "настроен куриерски профил и неговия статус на връзка."
 
-#: src/Admin/Settings.php:784
+#: src/Admin/Settings.php:787
 msgid "Pricing rules are available after setup"
 msgstr "Ценовите правила са налични след настройката"
 
-#: src/Admin/Settings.php:785
+#: src/Admin/Settings.php:788
 msgid ""
 "Complete the setup wizard to connect ShipBG before creating pricing rules. "
 "Your carrier-specific pricing controls will load here once the store is "
@@ -2415,11 +2425,11 @@ msgstr ""
 "ценови правила. Контролите за ценообразуване по куриери ще се заредят тук, "
 "след като магазинът бъде свързан."
 
-#: src/Admin/Settings.php:807
+#: src/Admin/Settings.php:810
 msgid "Carrier routing is available after setup"
 msgstr "Маршрутирането на куриери е налично след настройката"
 
-#: src/Admin/Settings.php:808
+#: src/Admin/Settings.php:811
 msgid ""
 "Complete the setup wizard to connect ShipBG before configuring carrier "
 "routing. Routing controls will load here once at least one carrier can be "
@@ -2429,19 +2439,19 @@ msgstr ""
 "настройвате маршрутиране на куриери. Контролите за маршрутиране ще се "
 "заредят тук, когато има поне един куриер за управление."
 
-#: src/Admin/Settings.php:844
+#: src/Admin/Settings.php:847
 msgid "Continue setup wizard"
 msgstr "Продължи помощника за настройка"
 
-#: src/Admin/Settings.php:916
+#: src/Admin/Settings.php:919
 msgid "Door-to-door delivery"
 msgstr "Доставка до адрес"
 
-#: src/Admin/Settings.php:924
+#: src/Admin/Settings.php:927
 msgid "Office or locker"
 msgstr "Офис или автомат"
 
-#: src/Admin/Settings.php:972 src/Admin/SetupWizard.php:474
+#: src/Admin/Settings.php:975 src/Admin/SetupWizard.php:477
 msgid "Bulgaria"
 msgstr "България"
 
@@ -2450,11 +2460,11 @@ msgstr "България"
 msgid "ShipBG Setup Wizard"
 msgstr "Съветник за настройка на ShipBG"
 
-#: src/Admin/SetupWizard.php:358
+#: src/Admin/SetupWizard.php:361
 msgid "Please connect to ShipBG before continuing."
 msgstr "Моля, свържете се с ShipBG, преди да продължите."
 
-#: src/Admin/SetupWizard.php:359
+#: src/Admin/SetupWizard.php:362
 msgid ""
 "Each carrier you selected must be saved and verified before you can "
 "continue. Go back to remove any you can't get working."
@@ -2462,124 +2472,124 @@ msgstr ""
 "Всеки избран куриер трябва да бъде запазен и проверен, преди да продължите. "
 "Върнете се назад, за да премахнете тези, които не успявате да настроите."
 
-#: src/Admin/SetupWizard.php:360
+#: src/Admin/SetupWizard.php:363
 msgid "Sandbox connected"
 msgstr "Връзка със Sandbox среда"
 
-#: src/Admin/SetupWizard.php:361
+#: src/Admin/SetupWizard.php:364
 msgid "Production connected"
 msgstr "Връзка с Production среда"
 
-#: src/Admin/SetupWizard.php:362
+#: src/Admin/SetupWizard.php:365
 msgid "Leave blank to keep current"
 msgstr "Оставете празно, за да запазите текущата стойност"
 
-#: src/Admin/SetupWizard.php:363
+#: src/Admin/SetupWizard.php:366
 msgid "✓ Credentials saved. Choose the option above to finish setup."
 msgstr ""
 "✓ Данните за достъп са запазени. Изберете опцията по-горе, за да завършите "
 "настройката."
 
-#: src/Admin/SetupWizard.php:364 templates/admin/setup-wizard.php:140
+#: src/Admin/SetupWizard.php:367 templates/admin/setup-wizard.php:140
 msgid "Calculating rates..."
 msgstr "Изчисляване на тарифи..."
 
-#: src/Admin/SetupWizard.php:368
+#: src/Admin/SetupWizard.php:371
 msgid "To office"
 msgstr "До офис"
 
-#: src/Admin/SetupWizard.php:369
+#: src/Admin/SetupWizard.php:372
 msgid "To locker"
 msgstr "До автомат"
 
-#: src/Admin/SetupWizard.php:370
+#: src/Admin/SetupWizard.php:373
 msgid "To postbox"
 msgstr "До пощенска кутия"
 
-#: src/Admin/SetupWizard.php:371
+#: src/Admin/SetupWizard.php:374
 msgid "Edit address"
 msgstr "Редактиране на адрес"
 
-#: src/Admin/SetupWizard.php:372
+#: src/Admin/SetupWizard.php:375
 msgid "Cancel edit"
 msgstr "Отказ на редакцията"
 
-#: src/Admin/SetupWizard.php:373
+#: src/Admin/SetupWizard.php:376
 msgid "Apply & test address"
 msgstr "Приложи и тествай адреса"
 
-#: src/Admin/SetupWizard.php:374
+#: src/Admin/SetupWizard.php:377
 msgid "Reset"
 msgstr "Нулиране"
 
-#: src/Admin/SetupWizard.php:377
+#: src/Admin/SetupWizard.php:380
 msgid "Apartment, suite, etc. (optional)"
 msgstr "Апартамент, вход и др. (по избор)"
 
-#: src/Admin/SetupWizard.php:379
+#: src/Admin/SetupWizard.php:382
 msgid "State/County"
 msgstr "Област/регион"
 
-#: src/Admin/SetupWizard.php:380
+#: src/Admin/SetupWizard.php:383
 msgid "Postcode / ZIP"
 msgstr "Пощенски код / ZIP"
 
-#: src/Admin/SetupWizard.php:381
+#: src/Admin/SetupWizard.php:384
 msgid "Postal code"
 msgstr "Пощенски код"
 
-#: src/Admin/SetupWizard.php:385
+#: src/Admin/SetupWizard.php:388
 msgid "No rates returned for this carrier."
 msgstr "Този куриер не върна тарифи."
 
-#: src/Admin/SetupWizard.php:386
+#: src/Admin/SetupWizard.php:389
 msgid "Your store is ready to ship with ShipBG!"
 msgstr "Вашият магазин е готов за доставки с ShipBG!"
 
-#: src/Admin/SetupWizard.php:387
+#: src/Admin/SetupWizard.php:390
 msgid "Save & test"
 msgstr "Запазване и тест"
 
-#: src/Admin/SetupWizard.php:388
+#: src/Admin/SetupWizard.php:391
 msgid "Edit"
 msgstr "Редактиране"
 
-#: src/Admin/SetupWizard.php:389
+#: src/Admin/SetupWizard.php:392
 msgid "Re-test"
 msgstr "Повторен тест"
 
-#: src/Admin/SetupWizard.php:390
+#: src/Admin/SetupWizard.php:393
 msgid "Re-testing…"
 msgstr "Повторно тестване…"
 
-#: src/Admin/SetupWizard.php:391 templates/admin/pricing-rules.php:139
+#: src/Admin/SetupWizard.php:394 templates/admin/pricing-rules.php:139
 #: templates/admin/pricing-rules.php:162
 msgid "Cancel"
 msgstr "Отказ"
 
 #. translators: %s: connection identifier (e.g. username, client_id, partner_id)
-#: src/Admin/SetupWizard.php:393
+#: src/Admin/SetupWizard.php:396
 #, php-format
 msgid "Connected as %s"
 msgstr "Свързан като %s"
 
-#: src/Admin/SetupWizard.php:395
+#: src/Admin/SetupWizard.php:398
 msgid "Verified"
 msgstr "Потвърдено"
 
-#: src/Admin/SetupWizard.php:396
+#: src/Admin/SetupWizard.php:399
 msgid "Verification failed"
 msgstr "Неуспешна проверка"
 
-#: src/Admin/SetupWizard.php:397
+#: src/Admin/SetupWizard.php:400
 msgid "Please re-test these credentials."
 msgstr "Моля, тествайте отново тези данни за достъп."
 
-#: src/Admin/SetupWizard.php:398
+#: src/Admin/SetupWizard.php:401
 msgid "Remove"
 msgstr "Премахване"
 
-#: src/Admin/SetupWizard.php:399
+#: src/Admin/SetupWizard.php:402
 msgid ""
 "Remove this carrier from the setup? You can add it back from the previous "
 "step."
@@ -2587,40 +2597,40 @@ msgstr ""
 "Премахване на този куриер от настройката? Можете да го добавите отново от "
 "предходната стъпка."
 
-#: src/Admin/SetupWizard.php:400
+#: src/Admin/SetupWizard.php:403
 msgid "Carrier removed."
 msgstr "Куриерът е премахнат."
 
-#: src/Admin/SetupWizard.php:402
+#: src/Admin/SetupWizard.php:405
 msgid "Save and verify every selected carrier before continuing."
 msgstr "Запазете и проверете всеки избран куриер, преди да продължите."
 
-#: src/Admin/SetupWizard.php:403
+#: src/Admin/SetupWizard.php:406
 msgid "Complete sender details for every selected carrier before continuing."
 msgstr ""
 "Попълнете данните на изпращача за всеки избран куриер, преди да продължите."
 
-#: src/Admin/SetupWizard.php:404
+#: src/Admin/SetupWizard.php:407
 msgid "Use sandbox/test mode"
 msgstr "Използвай sandbox/тестов режим"
 
-#: src/Admin/SetupWizard.php:405
+#: src/Admin/SetupWizard.php:408
 msgid "Verifying..."
 msgstr "Проверка..."
 
-#: src/Admin/SetupWizard.php:406
+#: src/Admin/SetupWizard.php:409
 msgid "Checking..."
 msgstr "Проверка..."
 
-#: src/Admin/SetupWizard.php:407
+#: src/Admin/SetupWizard.php:410
 msgid "Preflight checks failed. Please try again."
 msgstr "Предварителните проверки не преминаха. Моля, опитайте отново."
 
-#: src/Admin/SetupWizard.php:408
+#: src/Admin/SetupWizard.php:411
 msgid "Need help?"
 msgstr "Имате нужда от помощ?"
 
-#: src/Admin/SetupWizard.php:409
+#: src/Admin/SetupWizard.php:412
 msgid ""
 "One or more checks did not pass. The issue may be with your account, your "
 "store settings, or a carrier service. Get in touch with our team and we will "
@@ -2630,63 +2640,63 @@ msgstr ""
 "настройките на магазина ви или с куриерска услуга. Свържете се с нашия екип "
 "и ще ви помогнем да го отстраним."
 
-#: src/Admin/SetupWizard.php:410
+#: src/Admin/SetupWizard.php:413
 msgid "Contact us"
 msgstr "Свържете се с нас"
 
-#: src/Admin/SetupWizard.php:411
+#: src/Admin/SetupWizard.php:414
 msgid "Save credentials first to populate options."
 msgstr "Първо запишете идентификационните данни, за да се заредят опциите."
 
-#: src/Admin/SetupWizard.php:413
+#: src/Admin/SetupWizard.php:416
 msgid "Failed to load options. Please try saving again."
 msgstr "Неуспешно зареждане на опциите. Моля, опитайте да запишете отново."
 
-#: src/Admin/SetupWizard.php:414
+#: src/Admin/SetupWizard.php:417
 msgid "Authenticated"
 msgstr "Удостоверен"
 
-#: src/Admin/SetupWizard.php:415
+#: src/Admin/SetupWizard.php:418
 msgid "Needs sender details"
 msgstr "Нужни са данни на изпращача"
 
-#: src/Admin/SetupWizard.php:416
+#: src/Admin/SetupWizard.php:419
 msgid "Needs carrier sender selection"
 msgstr "Нужен е избор на изпращач при куриера"
 
-#: src/Admin/SetupWizard.php:417
+#: src/Admin/SetupWizard.php:420
 msgid "Ready for live check"
 msgstr "Готов за жива проверка"
 
-#: src/Admin/SetupWizard.php:418
+#: src/Admin/SetupWizard.php:421
 msgid "Pickup / sender address"
 msgstr "Адрес за вземане / изпращач"
 
-#: src/Admin/SetupWizard.php:419
+#: src/Admin/SetupWizard.php:422
 msgid "Physical pickup / sender address for this carrier account."
 msgstr "Физически адрес за вземане / изпращач за този куриерски акаунт."
 
-#: src/Admin/SetupWizard.php:420
+#: src/Admin/SetupWizard.php:423
 msgid "Save sender details"
 msgstr "Запази данните на изпращача"
 
-#: src/Admin/SetupWizard.php:475
+#: src/Admin/SetupWizard.php:478
 msgid "Romania"
 msgstr "Румъния"
 
-#: src/Admin/SetupWizard.php:476
+#: src/Admin/SetupWizard.php:479
 msgid "Cyprus"
 msgstr "Кипър"
 
-#: src/Admin/SetupWizard.php:477
+#: src/Admin/SetupWizard.php:480
 msgid "Germany"
 msgstr "Германия"
 
-#: src/Admin/SetupWizard.php:478
+#: src/Admin/SetupWizard.php:481
 msgid "United States (US)"
 msgstr "Съединени щати (САЩ)"
 
-#: src/Admin/SetupWizard.php:490
+#: src/Admin/SetupWizard.php:493
 msgid ""
 "Create a free e-Econt account at login.econt.com/register — the same "
 "username and password authenticate the API."
@@ -2694,7 +2704,7 @@ msgstr ""
 "Създайте безплатен e-Econt акаунт на login.econt.com/register — същото "
 "потребителско име и парола служат за достъп до API."
 
-#: src/Admin/SetupWizard.php:491
+#: src/Admin/SetupWizard.php:494
 msgid ""
 "Register as a Speedy client at myspeedy.speedy.bg/signup, then email api."
 "registration@speedy.bg to request API credentials (include your name, "
@@ -2704,7 +2714,7 @@ msgstr ""
 "което изпратете имейл до api.registration@speedy.bg, за да заявите API "
 "достъп (посочете име, фирма, клиентски номер и телефон)."
 
-#: src/Admin/SetupWizard.php:492
+#: src/Admin/SetupWizard.php:495
 msgid ""
 "Become a BoxNow partner at boxnow.bg/get-in-touch. Their team issues your "
 "client ID, secret, partner ID and warehouse ID, plus Partner Portal access."
@@ -2713,7 +2723,7 @@ msgstr ""
 "вашите client ID, secret, partner ID и warehouse ID, както и достъп до "
 "Partner Portal."
 
-#: src/Admin/SetupWizard.php:493
+#: src/Admin/SetupWizard.php:496
 msgid ""
 "Request API access at pigeonexpress.com/contact or call 0700 111 33 — Pigeon "
 "will issue your API Key and Secret."
@@ -2721,7 +2731,7 @@ msgstr ""
 "Заявете API достъп на pigeonexpress.com/contact или се обадете на 0700 111 "
 "33 — Pigeon ще издаде вашите API ключ и secret."
 
-#: src/Admin/SetupWizard.php:494
+#: src/Admin/SetupWizard.php:497
 msgid ""
 "Onboard at newcustomers.sameday.bg — sign the contract online and you'll "
 "receive your eAWB username and password."
@@ -2729,7 +2739,7 @@ msgstr ""
 "Регистрирайте се на newcustomers.sameday.bg — подпишете договора онлайн и ще "
 "получите потребителско име и парола за eAWB."
 
-#: src/Admin/SetupWizard.php:495
+#: src/Admin/SetupWizard.php:498
 msgid ""
 "Register at postone.eu/registration, then sign in to the API Portal at api."
 "postone.eu to generate your client ID and secret."
@@ -2737,19 +2747,19 @@ msgstr ""
 "Регистрирайте се на postone.eu/registration, след което влезте в API Portal "
 "на api.postone.eu, за да генерирате вашите client ID и secret."
 
-#: src/Admin/SetupWizard.php:496
+#: src/Admin/SetupWizard.php:499
 msgid ""
 "Contact Bulgarian Posts to arrange API access for your business account."
 msgstr ""
 "Свържете се с Български пощи, за да уредите API достъп за вашия бизнес "
 "акаунт."
 
-#: src/Admin/SetupWizard.php:497
+#: src/Admin/SetupWizard.php:500
 msgid "Contact A1 Post for API access credentials."
 msgstr "Свържете се с A1 Post за API credentials."
 
 #. translators: %s: e-Econt registration URL.
-#: src/Admin/SetupWizard.php:525
+#: src/Admin/SetupWizard.php:528
 #, php-format
 msgid ""
 "Create a free e-Econt account at <a href=\"%s\" target=\"_blank\" "
@@ -2761,7 +2771,7 @@ msgstr ""
 "потребителско име и парола се използват за API."
 
 #. translators: 1: Speedy signup URL. 2: Speedy API registration email link.
-#: src/Admin/SetupWizard.php:533
+#: src/Admin/SetupWizard.php:536
 #, php-format
 msgid ""
 "Register as a Speedy client at <a href=\"%1$s\" target=\"_blank\" "
@@ -2775,7 +2785,7 @@ msgstr ""
 "credentials (включете име, фирма, клиентски номер и телефон)."
 
 #. translators: %s: BoxNow partner inquiry URL.
-#: src/Admin/SetupWizard.php:542
+#: src/Admin/SetupWizard.php:545
 #, php-format
 msgid ""
 "Become a BoxNow partner at <a href=\"%s\" target=\"_blank\" rel=\"noopener "
@@ -2788,7 +2798,7 @@ msgstr ""
 "Portal."
 
 #. translators: %s: Pigeon contact URL.
-#: src/Admin/SetupWizard.php:550
+#: src/Admin/SetupWizard.php:553
 #, php-format
 msgid ""
 "Request API access at <a href=\"%s\" target=\"_blank\" rel=\"noopener "
@@ -2800,7 +2810,7 @@ msgstr ""
 "Pigeon ще издадат вашите API Key и Secret."
 
 #. translators: %s: Sameday onboarding URL.
-#: src/Admin/SetupWizard.php:558
+#: src/Admin/SetupWizard.php:561
 #, php-format
 msgid ""
 "Onboard at <a href=\"%s\" target=\"_blank\" rel=\"noopener "
@@ -2812,7 +2822,7 @@ msgstr ""
 "получите eAWB потребителско име и парола."
 
 #. translators: 1: PostOne registration URL. 2: PostOne API Portal URL.
-#: src/Admin/SetupWizard.php:566
+#: src/Admin/SetupWizard.php:569
 #, php-format
 msgid ""
 "Register at <a href=\"%1$s\" target=\"_blank\" rel=\"noopener "
@@ -3027,7 +3037,7 @@ msgid "Carrier status updated."
 msgstr "Статусът на куриера е обновен."
 
 #: src/API/Endpoints/CarriersEndpoint.php:745
-#: src/API/Endpoints/WizardEndpoint.php:290
+#: src/API/Endpoints/WizardEndpoint.php:293
 msgid "Not connected to ShipBG."
 msgstr "Няма връзка с ShipBG."
 
@@ -3035,16 +3045,16 @@ msgstr "Няма връзка с ShipBG."
 msgid "ShipBG API URL not configured."
 msgstr "ShipBG API URL не е конфигуриран."
 
-#: src/API/Endpoints/CheckoutFieldsEndpoint.php:75
-#: src/API/Endpoints/WizardEndpoint.php:223
+#: src/API/Endpoints/CheckoutFieldsEndpoint.php:76
+#: src/API/Endpoints/WizardEndpoint.php:224
 msgid "Billing phone field set to required."
 msgstr "Телефонът за фактуриране е зададен като задължителен."
 
-#: src/API/Endpoints/CheckoutFieldsEndpoint.php:89
+#: src/API/Endpoints/CheckoutFieldsEndpoint.php:92
 msgid "Cache cleared."
 msgstr "Кешът е изчистен."
 
-#: src/API/Endpoints/ConciergeEndpoint.php:106
+#: src/API/Endpoints/ConciergeEndpoint.php:116
 msgid "Connect your store to ShipBG first, then try again."
 msgstr "Първо свържете магазина си със ShipBG, след което опитайте отново."
 
@@ -3102,7 +3112,8 @@ msgstr "Този прозорец ще се затвори автоматичн�
 #: src/Shipping/ClassicCheckoutHandler.php:913
 #: templates/admin/address-fix-modal.php:17
 #: templates/admin/order-metabox.php:1154
-#: assets/js/blocks/checkout-block.js:739
+#: templates/admin/partials/concierge-offer.php:78
+#: assets/js/blocks/checkout-block.js:1196
 msgid "Close"
 msgstr "Затвори"
 
@@ -3363,15 +3374,15 @@ msgstr ""
 msgid "No tracking code found."
 msgstr "Не е намерен код за проследяване."
 
-#: src/API/Endpoints/WizardEndpoint.php:319
+#: src/API/Endpoints/WizardEndpoint.php:322
 msgid "No active carrier accounts to verify."
 msgstr "Няма активни куриерски акаунти за проверка."
 
-#: src/API/Endpoints/WizardEndpoint.php:330
+#: src/API/Endpoints/WizardEndpoint.php:333
 msgid "WooCommerce store currency is not configured."
 msgstr "Валутата на WooCommerce магазина не е конфигурирана."
 
-#: src/API/Endpoints/WizardEndpoint.php:355
+#: src/API/Endpoints/WizardEndpoint.php:358
 msgid "No applicable destinations for the configured carriers."
 msgstr "Няма приложими дестинации за конфигурираните куриери."
 
@@ -4083,7 +4094,7 @@ msgid "To Pickup Point"
 msgstr "До пункт за вземане"
 
 #: src/Shipping/ClassicCheckoutHandler.php:902
-#: assets/js/blocks/checkout-block.js:734
+#: assets/js/blocks/checkout-block.js:1191
 msgid "Select a pickup point"
 msgstr "Изберете пункт за вземане"
 
@@ -4120,27 +4131,27 @@ msgid "Error fetching pickup points"
 msgstr "Грешка при зареждане на пунктове за вземане"
 
 #: src/Shipping/ClassicCheckoutHandler.php:911
-#: assets/js/blocks/checkout-block.js:857
+#: assets/js/blocks/checkout-block.js:1322
 msgid "Select"
 msgstr "Избор"
 
 #: src/Shipping/ClassicCheckoutHandler.php:912
-#: assets/js/blocks/checkout-block.js:848
+#: assets/js/blocks/checkout-block.js:1313
 msgid "Selected"
 msgstr "Избран"
 
 #: src/Shipping/ClassicCheckoutHandler.php:914
-#: assets/js/blocks/checkout-block.js:805
+#: assets/js/blocks/checkout-block.js:1270
 msgid "List"
 msgstr "Списък"
 
 #: src/Shipping/ClassicCheckoutHandler.php:915
-#: assets/js/blocks/checkout-block.js:813
+#: assets/js/blocks/checkout-block.js:1278
 msgid "Map"
 msgstr "Карта"
 
 #: src/Shipping/ClassicCheckoutHandler.php:916
-#: assets/js/blocks/checkout-block.js:766
+#: assets/js/blocks/checkout-block.js:1223
 msgid "Search"
 msgstr "Търсене"
 
@@ -4190,13 +4201,13 @@ msgstr ""
 
 #: src/Shipping/OptimizedSubFormRenderer.php:94
 #: templates/checkout/pickup-point-selector.php:120
-#: assets/js/blocks/checkout-block.js:617
+#: assets/js/blocks/checkout-block.js:1041
 msgid "Preferred pickup office"
 msgstr "Предпочитан офис за вземане"
 
 #: src/Shipping/OptimizedSubFormRenderer.php:96
 #: templates/checkout/pickup-point-selector.php:129
-#: assets/js/blocks/checkout-block.js:623
+#: assets/js/blocks/checkout-block.js:1047
 msgid "e.g. Sofia, Econt office ul. Ivan Vazov 5"
 msgstr "напр. София, офис на Econt ул. Иван Вазов 5"
 
@@ -4745,41 +4756,62 @@ msgstr "Поемане (търговецът запазва разликата)"
 msgid "Apply Change"
 msgstr "Приложи промяната"
 
-#: templates/admin/partials/concierge-offer.php:22
+#: templates/admin/partials/concierge-offer.php:25
 msgid "Need help finishing ShipBG setup?"
 msgstr "Нуждаете се от помощ за довършване на настройката на ShipBG?"
 
-#: templates/admin/partials/concierge-offer.php:23
+#: templates/admin/partials/concierge-offer.php:26
 msgid "Need help setting up carriers?"
 msgstr "Нуждаете се от помощ за настройка на куриерите?"
 
-#: templates/admin/partials/concierge-offer.php:25
+#: templates/admin/partials/concierge-offer.php:28
 msgid "We can configure carriers and checkout for this store."
 msgstr "Можем да настроим куриерите и checkout-а за този магазин."
 
-#: templates/admin/partials/concierge-offer.php:26
+#: templates/admin/partials/concierge-offer.php:29
 msgid "We can configure everything for you using your selected carriers."
 msgstr "Можем да настроим всичко вместо вас според избраните куриери."
 
-#: templates/admin/partials/concierge-offer.php:37
+#: templates/admin/partials/concierge-offer.php:43
 msgid "Dismiss this notice."
 msgstr "Скрий това известие."
 
-#: templates/admin/partials/concierge-offer.php:58
+#: templates/admin/partials/concierge-offer.php:64
 msgid "Do everything for me"
 msgstr "Направете всичко вместо мен"
 
-#: templates/admin/partials/concierge-offer.php:60
+#: templates/admin/partials/concierge-offer.php:66
 msgid "No thanks"
 msgstr "Не, благодаря"
 
-#: templates/admin/partials/concierge-offer.php:63
+#: templates/admin/partials/concierge-offer.php:69
 msgid ""
 "Connect your store to ShipBG first, then we can send this request "
 "automatically."
 msgstr ""
 "Първо свържете магазина си със ShipBG, след което можем да изпратим заявката "
 "автоматично."
+
+#: templates/admin/partials/concierge-offer.php:84
+msgid ""
+"Leave a direct contact path and the ShipBG team will help finish the setup "
+"faster."
+msgstr ""
+"Оставете директен контакт и екипът на ShipBG ще помогне настройката да "
+"приключи по-бързо."
+
+#: templates/admin/partials/concierge-offer.php:98
+msgid "Phone / Viber"
+msgstr "Телефон / Viber"
+
+#: templates/admin/partials/concierge-offer.php:107
+msgid "Used only to coordinate setup support for this request."
+msgstr ""
+"Използва се само за координация на помощта за настройка по тази заявка."
+
+#: templates/admin/partials/concierge-offer.php:114
+msgid "Send request"
+msgstr "Изпрати заявка"
 
 #: templates/admin/partials/connection-panel.php:22
 msgid "Connection Status"
@@ -5176,15 +5208,15 @@ msgstr "Проследяване на пратка"
 msgid "No tracking events available yet."
 msgstr "Все още няма налични събития за проследяване."
 
-#: assets/js/blocks/checkout-block.js:390
+#: assets/js/blocks/checkout-block.js:745
 msgid "Could not load pickup points. Please try again."
 msgstr "Не можаха да се заредят пунктовете за вземане. Моля, опитайте отново."
 
-#: assets/js/blocks/checkout-block.js:594
+#: assets/js/blocks/checkout-block.js:1017
 msgid "Loading rates…"
 msgstr "Зареждане на цени…"
 
-#: assets/js/blocks/checkout-block.js:633
+#: assets/js/blocks/checkout-block.js:1057
 msgid ""
 "Our system is temporarily offline. Type the carrier office where you want to "
 "collect your parcel."
@@ -5192,28 +5224,28 @@ msgstr ""
 "Нашата система е временно недостъпна. Въведете офиса на куриера, откъдето "
 "искате да вземете пратката си."
 
-#: assets/js/blocks/checkout-block.js:642
+#: assets/js/blocks/checkout-block.js:1066
 msgid "Search by city or office name…"
 msgstr "Търсене по град или име на офис…"
 
-#: assets/js/blocks/checkout-block.js:652
-#: assets/js/blocks/checkout-block.js:653
+#: assets/js/blocks/checkout-block.js:1078
+#: assets/js/blocks/checkout-block.js:1079
 msgid "Browse offices on map"
 msgstr "Преглед на офисите на картата"
 
-#: assets/js/blocks/checkout-block.js:684
+#: assets/js/blocks/checkout-block.js:1111
 msgid "Searching…"
 msgstr "Търсене…"
 
-#: assets/js/blocks/checkout-block.js:694
+#: assets/js/blocks/checkout-block.js:1121
 msgid "No pickup points found."
 msgstr "Не са намерени пунктове за вземане."
 
-#: assets/js/blocks/checkout-block.js:750
+#: assets/js/blocks/checkout-block.js:1207
 msgid "Search office or type an address…"
 msgstr "Търсене на офис или въведете адрес…"
 
-#: assets/js/blocks/checkout-block.js:821
+#: assets/js/blocks/checkout-block.js:1286
 msgid "Search an office or type your address to see nearby pickup points."
 msgstr ""
 "Потърсете офис или въведете адреса си, за да видите близките пунктове за "

@@ -595,10 +595,11 @@ class Settings extends \WC_Settings_Page {
 		$plugin_url = defined( 'SHIPBG_PLUGIN_URL' ) ? SHIPBG_PLUGIN_URL : plugin_dir_url( dirname( __DIR__ ) );
 		$version    = defined( 'SHIPBG_VERSION' ) ? SHIPBG_VERSION : '1.0.0';
 
+		wp_enqueue_style( 'woocommerce_admin_styles' );
 		wp_enqueue_style(
 			'shipbg-admin-settings',
 			$plugin_url . 'assets/css/admin/admin.css',
-			array(),
+			array( 'woocommerce_admin_styles' ),
 			$version
 		);
 
@@ -684,7 +685,7 @@ class Settings extends \WC_Settings_Page {
 		wp_enqueue_script(
 			'shipbg-concierge-offer',
 			$plugin_url . 'assets/js/admin/concierge-offer.js',
-			array( 'jquery', 'shipbg-rest-client' ),
+			array( 'jquery', 'shipbg-rest-client', 'wc-backbone-modal' ),
 			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/js/admin/concierge-offer.js' ),
 			true
 		);
@@ -693,10 +694,12 @@ class Settings extends \WC_Settings_Page {
 			'shipbgConcierge',
 			array(
 				'i18n' => array(
-					'sending'   => __( 'Sending...', 'shipbg-for-woocommerce' ),
-					'sentTitle' => __( 'Thanks - we\'ll be in touch', 'shipbg-for-woocommerce' ),
-					'sentBody'  => __( 'Your request was sent to the ShipBG team.', 'shipbg-for-woocommerce' ),
-					'error'     => __( 'Couldn\'t send the request. Try again.', 'shipbg-for-woocommerce' ),
+					'sending'         => __( 'Sending...', 'shipbg-for-woocommerce' ),
+					'sentTitle'       => __( 'Thanks - we\'ll be in touch', 'shipbg-for-woocommerce' ),
+					'sentBody'        => __( 'Your request was sent to the ShipBG team.', 'shipbg-for-woocommerce' ),
+					'error'           => __( 'Couldn\'t send the request. Try again.', 'shipbg-for-woocommerce' ),
+					'modalTitle'      => __( 'How should we contact you?', 'shipbg-for-woocommerce' ),
+					'contactRequired' => __( 'Add both email and phone before sending the request.', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);

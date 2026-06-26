@@ -61,6 +61,16 @@ class ConciergeEndpoint extends RestController {
 							'type'     => 'array',
 							'default'  => array(),
 						),
+						'contact_email'     => array(
+							'required'          => false,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_contact_email' ),
+						),
+						'contact_phone'     => array(
+							'required'          => false,
+							'type'              => 'string',
+							'sanitize_callback' => array( $this, 'sanitize_contact_phone' ),
+						),
 					),
 				),
 			)
@@ -115,14 +125,26 @@ class ConciergeEndpoint extends RestController {
 		$selected = is_array( $selected )
 			? CarrierService::filter_available_carriers( array_map( array( $this, 'sanitize_slug' ), $selected ) )
 			: array();
+		$payload  = array(
+			'source'            => $request->get_param( 'source' ),
+			'selected_carriers' => $selected,
+		);
+
+		$contact_email = $this->sanitize_contact_email( $request->get_param( 'contact_email' ) );
+		$contact_phone = $this->sanitize_contact_phone( $request->get_param( 'contact_phone' ) );
+
+		if ( '' !== $contact_email ) {
+			$payload['contact_email'] = $contact_email;
+		}
+
+		if ( '' !== $contact_phone ) {
+			$payload['contact_phone'] = $contact_phone;
+		}
 
 		try {
 			$response = $client->post(
 				'/onboarding/concierge',
-				array(
-					'source'            => $request->get_param( 'source' ),
-					'selected_carriers' => $selected,
-				)
+				$payload
 			);
 		} catch ( ApiException $exception ) {
 			return $this->handle_api_exception( $exception );
@@ -151,6 +173,24 @@ class ConciergeEndpoint extends RestController {
 		$slug = preg_replace( '/[^a-z0-9_-]/', '', strtolower( (string) $value ) );
 
 		return null === $slug ? '' : $slug;
+	}
+
+	/**
+	 * Sanitize the optional contact email.
+	 *
+	 * @param mixed $value Raw value.
+	 */
+	public function sanitize_contact_email( $value ): string {
+		return sanitize_email( (string) $value );
+	}
+
+	/**
+	 * Sanitize the optional contact phone.
+	 *
+	 * @param mixed $value Raw value.
+	 */
+	public function sanitize_contact_phone( $value ): string {
+		return sanitize_text_field( (string) $value );
 	}
 
 	/**

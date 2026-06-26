@@ -268,6 +268,38 @@
 	color: #b32d2e;
 }
 
+.shipbg-concierge-modal.wc-backbone-modal .wc-backbone-modal-content {
+	width: 560px;
+	max-width: calc(100vw - 48px);
+}
+
+.shipbg-concierge-modal__intro {
+	margin: 0 0 16px;
+}
+
+.shipbg-concierge-modal__field {
+	margin: 0 0 16px;
+}
+
+.shipbg-concierge-modal__field label {
+	display: block;
+	margin: 0 0 6px;
+	font-weight: 600;
+}
+
+.shipbg-concierge-modal__field input.large-text {
+	width: 100%;
+	margin: 0;
+}
+
+.shipbg-concierge-modal__field .description {
+	display: block;
+	margin-top: 6px;
+}
+
+.shipbg-concierge-modal__message {
+	margin: 0 0 16px;
+}
 
 @media (max-width: 782px) {
 	.shipbg-concierge-offer__actions {

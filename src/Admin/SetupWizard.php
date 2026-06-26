@@ -136,10 +136,11 @@ class SetupWizard {
 		// Base admin styles supply the connection-panel component primitives
 		// (plan badge, usage bar, status dot, upgrade notice) that the wizard
 		// step-1 account panel reuses; setup-wizard.css layers on top.
+		wp_enqueue_style( 'woocommerce_admin_styles' );
 		wp_enqueue_style(
 			'shipbg-admin',
 			$plugin_url . 'assets/css/admin/admin.css',
-			array(),
+			array( 'woocommerce_admin_styles' ),
 			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/css/admin/admin.css' )
 		);
 		$setup_style_deps = array( 'shipbg-admin' );
@@ -223,7 +224,7 @@ class SetupWizard {
 		wp_enqueue_script(
 			'shipbg-concierge-offer',
 			$plugin_url . 'assets/js/admin/concierge-offer.js',
-			array( 'jquery', 'shipbg-rest-client' ),
+			array( 'jquery', 'shipbg-rest-client', 'wc-backbone-modal' ),
 			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/js/admin/concierge-offer.js' ),
 			true
 		);
@@ -232,10 +233,12 @@ class SetupWizard {
 			'shipbgConcierge',
 			array(
 				'i18n' => array(
-					'sending'   => __( 'Sending...', 'shipbg-for-woocommerce' ),
-					'sentTitle' => __( 'Thanks - we\'ll be in touch', 'shipbg-for-woocommerce' ),
-					'sentBody'  => __( 'Your request was sent to the ShipBG team.', 'shipbg-for-woocommerce' ),
-					'error'     => __( 'Couldn\'t send the request. Try again.', 'shipbg-for-woocommerce' ),
+					'sending'         => __( 'Sending...', 'shipbg-for-woocommerce' ),
+					'sentTitle'       => __( 'Thanks - we\'ll be in touch', 'shipbg-for-woocommerce' ),
+					'sentBody'        => __( 'Your request was sent to the ShipBG team.', 'shipbg-for-woocommerce' ),
+					'error'           => __( 'Couldn\'t send the request. Try again.', 'shipbg-for-woocommerce' ),
+					'modalTitle'      => __( 'How should we contact you?', 'shipbg-for-woocommerce' ),
+					'contactRequired' => __( 'Add both email and phone before sending the request.', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);

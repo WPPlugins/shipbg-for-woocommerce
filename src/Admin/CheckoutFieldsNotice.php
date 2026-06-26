@@ -287,7 +287,7 @@ class CheckoutFieldsNotice {
 	 * @return array<string, array<string, mixed>>
 	 */
 	public function get_preflight_checks(): array {
-		$phone_ok        = 'required' === get_option( 'woocommerce_checkout_phone_field', 'optional' );
+		$phone_ok        = $this->is_phone_required_by_native_option();
 		$zones_ok        = ShippingZoneSetup::is_configured();
 		$blocks_checkout = $this->is_blocks_checkout();
 
@@ -476,6 +476,18 @@ class CheckoutFieldsNotice {
 		}
 
 		return $issues;
+	}
+
+	/**
+	 * Whether WooCommerce's native billing-phone setting is required.
+	 *
+	 * WooCommerce treats a missing option as its default "required" state, so
+	 * the wizard must not report a missing option as an optional phone field.
+	 *
+	 * @return bool True when checkout phone is required.
+	 */
+	private function is_phone_required_by_native_option(): bool {
+		return 'required' === get_option( 'woocommerce_checkout_phone_field', 'required' );
 	}
 
 	/**

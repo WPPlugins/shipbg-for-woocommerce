@@ -33,6 +33,14 @@ class ConciergeOffer {
 	const NOTICE_ID = 'concierge_offer';
 
 	/**
+	 * Render counter used to avoid duplicate modal IDs when the wizard renders
+	 * the same offer in multiple steps.
+	 *
+	 * @var int
+	 */
+	private static $render_count = 0;
+
+	/**
 	 * Render the shared concierge offer.
 	 *
 	 * @param string $source Surface source: wizard or settings.
@@ -43,6 +51,9 @@ class ConciergeOffer {
 		if ( ! $state['should_render'] ) {
 			return;
 		}
+
+		++self::$render_count;
+		$state['modal_id'] = 'shipbg-concierge-modal-' . self::$render_count;
 
 		$plugin_dir = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
 		require $plugin_dir . 'templates/admin/partials/concierge-offer.php';
@@ -73,7 +84,37 @@ class ConciergeOffer {
 			'can_submit'        => $is_connected && $client instanceof Client,
 			'is_connected'      => $is_connected,
 			'selected_carriers' => self::selected_carriers(),
+			'prefill_email'     => self::prefill_email(),
+			'prefill_phone'     => self::prefill_phone(),
 		);
+	}
+
+	/**
+	 * Get a real admin/user email for prefilling the request form.
+	 */
+	private static function prefill_email(): string {
+		$user = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+		if ( $user instanceof \WP_User && is_email( $user->user_email ) ) {
+			return $user->user_email;
+		}
+
+		$email = get_option( 'admin_email', '' );
+
+		return is_string( $email ) && is_email( $email ) ? $email : '';
+	}
+
+	/**
+	 * Get a real WooCommerce/WordPress user phone for prefilling the request form.
+	 */
+	private static function prefill_phone(): string {
+		$user = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+		if ( ! $user instanceof \WP_User || 0 === (int) $user->ID ) {
+			return '';
+		}
+
+		$phone = get_user_meta( (int) $user->ID, 'billing_phone', true );
+
+		return is_string( $phone ) ? $phone : '';
 	}
 
 	/**

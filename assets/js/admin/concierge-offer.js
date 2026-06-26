@@ -3,6 +3,7 @@
 
 	const config = window.shipbgConcierge || {};
 	const i18n = config.i18n || {};
+	const $ = window.jQuery;
 
 	function selectedCarriers( offer ) {
 		try {
@@ -76,6 +77,23 @@
 		message.classList.add( 'is-error' );
 	}
 
+	function showModalError( container, messageText ) {
+		const message = container
+			? container.querySelector( '[data-shipbg-concierge-modal-message]' )
+			: null;
+
+		if ( ! message ) {
+			return;
+		}
+
+		message.hidden = false;
+		message.textContent =
+			messageText ||
+			i18n.error ||
+			"Couldn't send the request. Try again.";
+		message.classList.add( 'is-error' );
+	}
+
 	function setLoading( button, loading ) {
 		if ( ! button ) {
 			return;
@@ -89,6 +107,87 @@
 			button.textContent = button.getAttribute( 'data-original-text' );
 			button.removeAttribute( 'data-original-text' );
 		}
+	}
+
+	function openModal( offer ) {
+		const modalId = offer.getAttribute( 'data-modal-id' );
+
+		if ( ! modalId || ! $ || ! $( document.body ).WCBackboneModal ) {
+			showError( offer, null );
+			return;
+		}
+
+		$( document.body ).WCBackboneModal( {
+			template: modalId,
+			variable: {
+				field_prefix: modalId,
+				contact_email: offer.getAttribute( 'data-prefill-email' ) || '',
+				contact_phone: offer.getAttribute( 'data-prefill-phone' ) || '',
+			},
+		} );
+	}
+
+	function closeModal() {
+		if ( $ ) {
+			$( '.shipbg-concierge-modal .modal-close' )
+				.first()
+				.trigger( 'click' );
+		}
+	}
+
+	function modalValues( postedData ) {
+		return {
+			contact_email: postedData.contact_email
+				? String( postedData.contact_email ).trim()
+				: '',
+			contact_phone: postedData.contact_phone
+				? String( postedData.contact_phone ).trim()
+				: '',
+		};
+	}
+
+	function submitRequest( offer, postedData ) {
+		const container = document.querySelector( '.shipbg-concierge-modal' );
+		const button = container ? container.querySelector( '#btn-ok' ) : null;
+		const values = modalValues( postedData );
+
+		if ( ! values.contact_email || ! values.contact_phone ) {
+			showModalError(
+				container,
+				i18n.contactRequired ||
+					'Add both email and phone before sending the request.'
+			);
+			return false;
+		}
+
+		setLoading( button, true );
+
+		window.ShipBGRestClient.post( 'concierge', {
+			source: offer.getAttribute( 'data-source' ) || 'wizard',
+			selected_carriers: selectedCarriers( offer ),
+			...values,
+		} )
+			.then( function ( response ) {
+				const data =
+					response && response.data ? response.data : response;
+				if ( data && data.pending ) {
+					closeModal();
+					setPending( offer );
+					return;
+				}
+
+				showModalError( container, null );
+				setLoading( button, false );
+			} )
+			.catch( function ( error ) {
+				showModalError(
+					container,
+					error && error.message ? error.message : null
+				);
+				setLoading( button, false );
+			} );
+
+		return true;
 	}
 
 	function refreshStatus( offer ) {
@@ -125,30 +224,26 @@
 				return;
 			}
 
-			setLoading( button, true );
+			const modalId = offer.getAttribute( 'data-modal-id' );
 
-			window.ShipBGRestClient.post( 'concierge', {
-				source: offer.getAttribute( 'data-source' ) || 'wizard',
-				selected_carriers: selectedCarriers( offer ),
-			} )
-				.then( function ( response ) {
-					const data =
-						response && response.data ? response.data : response;
-					if ( data && data.pending ) {
-						setPending( offer );
-						return;
+			$( document.body )
+				.off( 'wc_backbone_modal_response.shipbgConcierge' )
+				.on(
+					'wc_backbone_modal_response.shipbgConcierge',
+					function ( e, target, postedData ) {
+						if ( target !== modalId ) {
+							return;
+						}
+
+						if ( submitRequest( offer, postedData || {} ) ) {
+							$( document.body ).off(
+								'wc_backbone_modal_response.shipbgConcierge'
+							);
+						}
 					}
+				);
 
-					showError( offer, null );
-					setLoading( button, false );
-				} )
-				.catch( function ( error ) {
-					showError(
-						offer,
-						error && error.message ? error.message : null
-					);
-					setLoading( button, false );
-				} );
+			openModal( offer );
 		} );
 	}
 

@@ -72,7 +72,10 @@ class CheckoutFieldsEndpoint extends RestController {
 		$notice->clear_cache();
 
 		return $this->success_response(
-			array( 'message' => __( 'Billing phone field set to required.', 'shipbg-for-woocommerce' ) )
+			array(
+				'message'        => __( 'Billing phone field set to required.', 'shipbg-for-woocommerce' ),
+				'phone_required' => 'required' === get_option( 'woocommerce_checkout_phone_field', 'required' ),
+			)
 		);
 	}
 

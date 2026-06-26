@@ -220,7 +220,10 @@ class WizardEndpoint extends RestController {
 		( new CheckoutFieldsNotice() )->clear_cache();
 
 		return $this->success_response(
-			array( 'message' => __( 'Billing phone field set to required.', 'shipbg-for-woocommerce' ) )
+			array(
+				'message'        => __( 'Billing phone field set to required.', 'shipbg-for-woocommerce' ),
+				'phone_required' => 'required' === get_option( 'woocommerce_checkout_phone_field', 'required' ),
+			)
 		);
 	}
 
@@ -367,7 +370,7 @@ class WizardEndpoint extends RestController {
 			}
 
 			$payload = array(
-				'sender'    => array(),
+				'sender'    => $this->empty_sender_payload(),
 				'recipient' => $scenario['recipient'],
 				'parcel'    => $parcel,
 				'carriers'  => $scenario_carriers,
@@ -446,6 +449,20 @@ class WizardEndpoint extends RestController {
 				'scenarios' => $scenario_responses,
 			)
 		);
+	}
+
+	/**
+	 * Return an empty sender object for checkout verification requests.
+	 *
+	 * Backend checkout validation expects `sender` to be an object-shaped
+	 * AddressData payload. Carrier-account sender settings replace it before
+	 * carrier quoting, but sending an empty PHP array JSON-encodes as `[]` and
+	 * fails DTO validation before that replacement can happen.
+	 *
+	 * @return \stdClass
+	 */
+	private function empty_sender_payload(): \stdClass {
+		return new \stdClass();
 	}
 
 	/**
