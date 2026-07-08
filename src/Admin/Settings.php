@@ -15,7 +15,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 
 use ShipBG\WooCommerce\API\Client;
-use ShipBG\WooCommerce\Admin\ConciergeOffer;
 use ShipBG\WooCommerce\Admin\PricingRulesPage;
 use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
 use ShipBG\WooCommerce\Services\AiKeyCrypto;
@@ -562,8 +561,6 @@ class Settings extends \WC_Settings_Page {
 	 * @param  array<string, mixed> $value  Field value from settings array.
 	 */
 	public function render_connection_field( $value ): void {
-		ConciergeOffer::render( 'settings' );
-
 		$data = self::prepare_connection_data();
 		// phpcs:ignore WordPress.PHP.DontExtract.extract_extract
 		extract( $data, EXTR_SKIP );
@@ -679,28 +676,6 @@ class Settings extends \WC_Settings_Page {
 			array(
 				'base_url'   => esc_url_raw( rest_url( 'shipbg/v1/' ) ),
 				'rest_nonce' => wp_create_nonce( 'wp_rest' ),
-			)
-		);
-
-		wp_enqueue_script(
-			'shipbg-concierge-offer',
-			$plugin_url . 'assets/js/admin/concierge-offer.js',
-			array( 'jquery', 'shipbg-rest-client', 'wc-backbone-modal' ),
-			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/js/admin/concierge-offer.js' ),
-			true
-		);
-		wp_localize_script(
-			'shipbg-concierge-offer',
-			'shipbgConcierge',
-			array(
-				'i18n' => array(
-					'sending'         => __( 'Sending...', 'shipbg-for-woocommerce' ),
-					'sentTitle'       => __( 'Thanks - we\'ll be in touch', 'shipbg-for-woocommerce' ),
-					'sentBody'        => __( 'Your request was sent to the ShipBG team.', 'shipbg-for-woocommerce' ),
-					'error'           => __( 'Couldn\'t send the request. Try again.', 'shipbg-for-woocommerce' ),
-					'modalTitle'      => __( 'How should we contact you?', 'shipbg-for-woocommerce' ),
-					'contactRequired' => __( 'Add both email and phone before sending the request.', 'shipbg-for-woocommerce' ),
-				),
 			)
 		);
 

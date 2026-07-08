@@ -877,7 +877,8 @@ class OrderMetaBox {
 		$max_width    = 0.0;
 		$max_height   = 0.0;
 
-		$product_names = array();
+		$product_names        = array();
+		$product_descriptions = array();
 
 		foreach ( $order->get_items() as $item ) {
 			$product = $item->get_product();
@@ -886,9 +887,10 @@ class OrderMetaBox {
 				continue;
 			}
 
-			$product_names[] = $item->get_name();
+			$quantity               = (int) $item->get_quantity();
+			$product_names[]        = $item->get_name();
+			$product_descriptions[] = $item->get_name() . ' x' . $quantity;
 
-			$quantity    = (int) $item->get_quantity();
 			$item_weight = (float) $product->get_weight();
 
 			$total_weight += ( $item_weight > 0 ? $item_weight : $default_weight ) * $quantity;
@@ -991,6 +993,9 @@ class OrderMetaBox {
 			'count'             => isset( $saved['count'] ) && is_numeric( $saved['count'] ) && (int) $saved['count'] > 0
 				? (int) $saved['count']
 				: 1,
+			'description'       => isset( $saved['description'] ) && '' !== (string) $saved['description']
+				? (string) $saved['description']
+				: implode( ', ', $product_descriptions ),
 			'cod_amount'        => isset( $saved['cod_amount'] ) && is_numeric( $saved['cod_amount'] )
 				? (float) $saved['cod_amount']
 				: $cod_amount,
@@ -1030,7 +1035,7 @@ class OrderMetaBox {
 		 */
 		$pigeon_defaults  = isset( $all_defaults['pigeon'] ) && is_array( $all_defaults['pigeon'] ) ? $all_defaults['pigeon'] : array();
 		$sameday_defaults = isset( $all_defaults['sameday'] ) && is_array( $all_defaults['sameday'] ) ? $all_defaults['sameday'] : array();
-		$structural_keys  = array( 'courier', 'service_type', 'service_code', 'pickup_point_id', 'pickup_point_name', 'weight', 'length', 'width', 'height', 'count', 'cod_amount', 'declared_value', 'fragile', 'note' );
+		$structural_keys  = array( 'courier', 'service_type', 'service_code', 'pickup_point_id', 'pickup_point_name', 'weight', 'length', 'width', 'height', 'count', 'description', 'cod_amount', 'declared_value', 'fragile', 'note' );
 		$carrier_bags     = array(
 			'speedy'  => &$speedy_defaults,
 			'econt'   => &$econt_defaults,

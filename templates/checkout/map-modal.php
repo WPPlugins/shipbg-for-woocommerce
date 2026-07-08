@@ -60,10 +60,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 		</div>
 		<div class="shipbg-map-body">
 			<div class="shipbg-map-sidebar">
-				<div
-					class="shipbg-map-fallback-hint"
-					data-testid="shipbg-map-fallback-hint"
-					hidden></div>
 				<div class="shipbg-map-points-list"></div>
 			</div>
 			<div class="shipbg-map-canvas" id="shipbg-leaflet-map"></div>

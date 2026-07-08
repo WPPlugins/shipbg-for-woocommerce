@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Admin;
 
+use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -287,9 +289,10 @@ class CheckoutFieldsNotice {
 	 * @return array<string, array<string, mixed>>
 	 */
 	public function get_preflight_checks(): array {
-		$phone_ok        = $this->is_phone_required_by_native_option();
-		$zones_ok        = ShippingZoneSetup::is_configured();
-		$blocks_checkout = $this->is_blocks_checkout();
+		$phone_ok                = $this->is_phone_required_by_native_option();
+		$zones_ok                = ShippingZoneSetup::is_configured();
+		$default_location_status = DefaultCustomerLocation::status();
+		$blocks_checkout         = $this->is_blocks_checkout();
 
 		$parcel_detail = sprintf(
 			/* translators: 1: weight, 2: weight unit, 3: length, 4: width, 5: height, 6: dimension unit */
@@ -320,6 +323,13 @@ class CheckoutFieldsNotice {
 				'fixable'   => true,
 				'fixAction' => 'setup_zones',
 				'fixLabel'  => __( 'Add it automatically', 'shipbg-for-woocommerce' ),
+			),
+			'location' => array(
+				'ok'        => $default_location_status['ok'],
+				'label'     => $this->default_customer_location_label( $default_location_status['code'] ),
+				'fixable'   => $default_location_status['fixable'],
+				'fixAction' => $default_location_status['fixable'] ? 'set_default_location' : '',
+				'fixLabel'  => __( 'Use shop base address', 'shipbg-for-woocommerce' ),
 			),
 			'parcel'   => array(
 				'ok'      => true,
@@ -354,6 +364,24 @@ class CheckoutFieldsNotice {
 		}
 
 		return $checks;
+	}
+
+	/**
+	 * Human-readable setup label for the default customer location requirement.
+	 *
+	 * @param  string $code Status code from DefaultCustomerLocation.
+	 * @return string
+	 */
+	private function default_customer_location_label( string $code ): string {
+		if ( 'base' === $code ) {
+			return __( 'Default customer location uses your shop base address', 'shipbg-for-woocommerce' );
+		}
+
+		if ( 'base_incomplete' === $code ) {
+			return __( 'Shop base address needs a country and city before ShipBG can use it for initial checkout rates', 'shipbg-for-woocommerce' );
+		}
+
+		return __( 'WooCommerce default customer location is not set to your shop base address', 'shipbg-for-woocommerce' );
 	}
 
 	/**
@@ -554,6 +582,10 @@ class CheckoutFieldsNotice {
 	 * @return bool
 	 */
 	public function is_blocks_checkout(): bool {
+		if ( ! function_exists( 'wc_get_page_id' ) || ! function_exists( 'has_block' ) ) {
+			return false;
+		}
+
 		/** Ignore unresolved WooCommerce helper in static analysis. @phpstan-ignore function.notFound */
 		$checkout_page_id = (int) wc_get_page_id( 'checkout' );
 

@@ -552,21 +552,6 @@ img.shipbg-search-result-icon {
 	z-index: 2;
 }
 
-.shipbg-map-fallback-hint {
-	padding: 10px 12px;
-	margin: 8px;
-	background: #fff8e1;
-	border: 1px solid #f0c674;
-	border-radius: 4px;
-	color: #6b4500;
-	font-size: 13px;
-	line-height: 1.4;
-}
-
-.shipbg-map-fallback-hint[hidden] {
-	display: none;
-}
-
 /* Removed old search and location inputs */
 .shipbg-map-search-btn {
     position: absolute;

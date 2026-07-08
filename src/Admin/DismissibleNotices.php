@@ -16,9 +16,8 @@ defined( 'ABSPATH' ) || exit;
  * Reusable persistent-dismiss mechanism for ShipBG admin notices.
  *
  * WordPress' native `is-dismissible` only hides a notice for the current page
- * load. Some merchants intentionally run a configuration our advisory notices
- * warn about (e.g. they deliberately leave "Hide shipping costs until an
- * address is entered" off) and do not want to be nagged on every admin page.
+ * load. Some merchants intentionally dismiss advisory notices after reviewing
+ * the tradeoff and do not want to be nagged on every admin page.
  *
  * This helper stores a per-notice dismissal in a single `wp_options` array.
  * Each notice supplies a stable `$id` and an optional `$signature` describing

@@ -123,7 +123,6 @@ class OptimizedSubFormRenderer {
 			echo '<input type="hidden" id="shipbg_pickup_point_name" name="shipbg_pickup_point_name" value="' . \esc_attr( $pickup_point_name ) . '" />';
 		}
 		echo '<input type="hidden" id="shipbg_carrier_point_id" name="shipbg_carrier_point_id" value="' . \esc_attr( $carrier_point_id ) . '" />';
-		echo '<input type="hidden" id="shipbg_selected_option_id" name="shipbg_selected_option_id" value="' . \esc_attr( $this->derive_selected_option_id( $chosen_method, $pickup_point_id ) ) . '" />';
 
 		echo '</div>';
 		echo '</td></tr>';
@@ -178,25 +177,5 @@ class OptimizedSubFormRenderer {
 		$value = \WC()->session->get( $key, '' );
 
 		return is_scalar( $value ) ? (string) $value : '';
-	}
-
-	/**
-	 * Build the optimized-mode `shipbg_selected_option_id` hidden input value.
-	 *
-	 * In optimized mode the rate id already encodes (carrier, delivery_type),
-	 * so the only additional component is the pickup_point_id. We compose
-	 * `<rate_id>:<pickup_point_id>` so server-side carrier-account routing
-	 * has a single string to parse.
-	 *
-	 * @param  string $rate_id          Chosen rate id (no instance suffix).
-	 * @param  string $pickup_point_id  Selected pickup point id (may be empty).
-	 * @return string
-	 */
-	private function derive_selected_option_id( string $rate_id, string $pickup_point_id ): string {
-		if ( '' === $rate_id ) {
-			return '';
-		}
-
-		return '' === $pickup_point_id ? $rate_id : $rate_id . ':' . $pickup_point_id;
 	}
 }

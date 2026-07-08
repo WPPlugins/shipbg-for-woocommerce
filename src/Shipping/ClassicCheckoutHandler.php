@@ -87,6 +87,7 @@ class ClassicCheckoutHandler {
 		add_action( 'woocommerce_checkout_order_created', array( $this, 'save_customer_preferences' ) );
 
 		add_filter( 'woocommerce_shipping_packages', array( $this, 'adjust_rate_for_selected_option' ) );
+		add_filter( 'woocommerce_shipping_chosen_method', array( $this, 'handle_woocommerce_shipping_chosen_method' ), 100, 3 );
 	}
 
 	/**
@@ -224,7 +225,7 @@ class ClassicCheckoutHandler {
 			return;
 		}
 
-		$this->hydrate_exact_recipient_coordinates( $delivery_options );
+		$this->hydrate_recipient_coordinates( $delivery_options );
 
 		$recommendations    = $this->build_recommendations( $delivery_options, $delivery_type, $selected_option_id );
 		$selected_option_id = $this->default_selection_from_recommendations( $recommendations, $delivery_type, $selected_option_id );
@@ -326,6 +327,11 @@ class ClassicCheckoutHandler {
 			return;
 		}
 
+		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
+			$this->validate_optimized_checkout( $chosen, $errors );
+			return;
+		}
+
 		$selected_option_id = (string) $this->get_session_value( 'shipbg_selected_option_id', '' );
 		if ( '' === $selected_option_id ) {
 			$errors->add( 'shipbg_option_required', __( 'Please select a shipping option.', 'shipbg-for-woocommerce' ) );
@@ -351,6 +357,43 @@ class ClassicCheckoutHandler {
 		$pickup_name = (string) $this->get_session_value( 'shipbg_pickup_point_name', '' );
 
 		if ( '' === $pickup_id || false === strpos( $pickup_id, ':' ) ) {
+			$errors->add( 'shipbg_pickup_point_required', __( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ) );
+			return;
+		}
+
+		if ( '' === $pickup_name ) {
+			$errors->add( 'shipbg_pickup_point_name', __( 'Pickup point details are incomplete. Please choose a pickup point again.', 'shipbg-for-woocommerce' ) );
+		}
+	}
+
+	/**
+	 * Validate optimized classic checkout using the native Woo selected rate.
+	 *
+	 * @param  string    $chosen  Chosen Woo shipping method.
+	 * @param  \WP_Error $errors  Checkout error accumulator.
+	 * @return void
+	 */
+	private function validate_optimized_checkout( string $chosen, \WP_Error $errors ): void {
+		if ( ! $this->is_optimized_pickup_method( $chosen ) ) {
+			if ( ! $this->has_optimized_address_rate_meta( $chosen ) ) {
+				$errors->add( 'shipbg_option_required', __( 'Please select a shipping option.', 'shipbg-for-woocommerce' ) );
+			}
+			return;
+		}
+
+		$delivery_options = $this->get_delivery_options();
+		$is_fallback      = ! empty( $delivery_options['is_fallback'] );
+		$pickup_name      = (string) $this->get_session_value( 'shipbg_pickup_point_name', '' );
+
+		if ( $is_fallback ) {
+			if ( '' === trim( $pickup_name ) ) {
+				$errors->add( 'shipbg_pickup_point_required', __( 'Please enter your preferred pickup office to continue.', 'shipbg-for-woocommerce' ) );
+			}
+			return;
+		}
+
+		$carrier_point_id = (string) $this->get_session_value( 'shipbg_carrier_point_id', '' );
+		if ( '' === $carrier_point_id ) {
 			$errors->add( 'shipbg_pickup_point_required', __( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ) );
 			return;
 		}
@@ -417,6 +460,32 @@ class ClassicCheckoutHandler {
 		}
 
 		return $packages;
+	}
+
+	/**
+	 * Keep Woo's chosen rate aligned with the ShipBG method posted by checkout AJAX.
+	 *
+	 * @internal
+	 *
+	 * @param  string               $default_method  WooCommerce default shipping method.
+	 * @param  array<string, mixed> $rates           Available package rates.
+	 * @param  string               $_chosen_method  Previously chosen method.
+	 * @return string
+	 */
+	public function handle_woocommerce_shipping_chosen_method( $default_method, $rates, $_chosen_method ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
+		$posted_method = $this->get_posted_shipbg_shipping_method();
+		if ( '' === $posted_method || ! is_array( $rates ) ) {
+			return (string) $default_method;
+		}
+
+		foreach ( $rates as $rate_id => $_rate ) {
+			$rate_base = (string) preg_replace( '/:\d+$/', '', (string) $rate_id );
+			if ( $posted_method === $rate_base ) {
+				return (string) $rate_id;
+			}
+		}
+
+		return (string) $default_method;
 	}
 
 	/**
@@ -594,18 +663,12 @@ class ClassicCheckoutHandler {
 	}
 
 	/**
-	 * Store backend-resolved exact recipient coordinates for the next checkout
-	 * quote. Fallback coordinates are deliberately ignored so Sofia centroid
-	 * data never masquerades as the customer's address.
+	 * Store backend-resolved recipient coordinates for the next checkout quote.
 	 *
 	 * @param  array<string, mixed> $delivery_options  Current delivery options.
 	 * @return void
 	 */
-	private function hydrate_exact_recipient_coordinates( array $delivery_options ): void {
-		if ( 'exact' !== (string) ( $delivery_options['address_resolution'] ?? '' ) ) {
-			return;
-		}
-
+	private function hydrate_recipient_coordinates( array $delivery_options ): void {
 		$coordinates = $delivery_options['customer_coordinates'] ?? null;
 		if ( ! is_array( $coordinates ) ) {
 			return;
@@ -788,8 +851,76 @@ class ClassicCheckoutHandler {
 	 */
 	private function is_pickup_delivery_option_type( string $delivery_type ): bool {
 
-			return in_array( $delivery_type, array( 'office', 'locker', 'postbox' ), true );
+		return ServiceType::is_pickup( $delivery_type );
 	}
+
+	/**
+	 * Whether an optimized native ShipBG rate is a pickup carrier/type rate.
+	 *
+	 * @param  string $method_id  Chosen Woo shipping method.
+	 * @return bool
+	 */
+	private function is_optimized_pickup_method( string $method_id ): bool {
+		$meta          = $this->optimized_rate_meta_for_method( $method_id );
+		$delivery_type = isset( $meta['_shipbg_delivery_type'] ) ? (string) $meta['_shipbg_delivery_type'] : '';
+		if ( '' !== $delivery_type ) {
+			return ServiceType::is_pickup( $delivery_type );
+		}
+
+		$base = (string) preg_replace( '/:\d+$/', '', $method_id );
+		if ( 0 !== strpos( $base, 'shipbg_' ) ) {
+			return false;
+		}
+
+		$parts         = explode( '_', $base );
+		$delivery_type = (string) end( $parts );
+
+		return $this->is_pickup_delivery_option_type( $delivery_type );
+	}
+
+	/**
+	 * Whether the optimized native address rate carries ShipBG rate meta.
+	 *
+	 * @param  string $method_id  Chosen Woo shipping method.
+	 * @return bool
+	 */
+	private function has_optimized_address_rate_meta( string $method_id ): bool {
+		$meta = $this->optimized_rate_meta_for_method( $method_id );
+		if ( empty( $meta ) ) {
+			return false;
+		}
+
+		$delivery_type = isset( $meta['_shipbg_delivery_type'] ) ? (string) $meta['_shipbg_delivery_type'] : '';
+
+		return '' !== $delivery_type && ! $this->is_pickup_delivery_option_type( $delivery_type );
+	}
+
+	/**
+	 * Read cached optimized rate meta for a selected Woo rate.
+	 *
+	 * @param  string $method_id  Chosen Woo shipping method.
+	 * @return array<string, mixed>
+	 */
+	private function optimized_rate_meta_for_method( string $method_id ): array {
+		$all_meta = $this->get_session_value( ShipBGShippingMethod::SESSION_RATE_META_KEY, array() );
+		$all_meta = is_array( $all_meta ) ? $all_meta : array();
+		$base     = (string) preg_replace( '/:\d+$/', '', $method_id );
+
+		foreach ( $all_meta as $package_meta ) {
+			if ( ! is_array( $package_meta ) ) {
+				continue;
+			}
+
+			foreach ( array( $method_id, $base ) as $candidate ) {
+				if ( isset( $package_meta[ $candidate ] ) && is_array( $package_meta[ $candidate ] ) ) {
+					return $package_meta[ $candidate ];
+				}
+			}
+		}
+
+		return array();
+	}
+
 	/**
 	 * Get the currently chosen shipping method ID for the first package.
 	 *
@@ -818,18 +949,36 @@ class ClassicCheckoutHandler {
 	}
 
 	/**
+	 * Read the ShipBG method posted by WooCommerce checkout AJAX.
+	 *
+	 * @return string
+	 */
+	private function get_posted_shipbg_shipping_method(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce verifies update_order_review before calculating the fragment; this only mirrors the posted shipping method.
+		if ( empty( $_POST['shipping_method'] ) || ! is_array( $_POST['shipping_method'] ) || ! isset( $_POST['shipping_method'][0] ) ) {
+			return '';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- See justification above.
+		$posted = is_scalar( $_POST['shipping_method'][0] ) ? sanitize_text_field( wp_unslash( (string) $_POST['shipping_method'][0] ) ) : '';
+		$base   = (string) preg_replace( '/:\d+$/', '', $posted );
+
+		return in_array( $base, array( 'shipbg_to_address', 'shipbg_pickup_point' ), true ) ? $base : '';
+	}
+
+	/**
 	 * Determine whether the current checkout POST is nonce-verified.
 	 *
 	 * @return bool
 	 */
 	private function has_valid_checkout_nonce(): bool {
 
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This method performs the nonce verification.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- This method performs the nonce verification.
 		if ( ! isset( $_POST['woocommerce-process-checkout-nonce'] ) ) {
 			return false;
 		}
 
-     // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This method performs the nonce verification.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- This method performs the nonce verification.
 		$nonce = sanitize_text_field( wp_unslash( (string) $_POST['woocommerce-process-checkout-nonce'] ) );
 
 		return false !== wp_verify_nonce( $nonce, 'woocommerce-process_checkout' );
@@ -923,7 +1072,6 @@ class ClassicCheckoutHandler {
 			'tag_fastest'        => __( 'Fastest', 'shipbg-for-woocommerce' ),
 			'tag_recommended'    => __( 'Recommended', 'shipbg-for-woocommerce' ),
 			'tag_selected'       => __( 'Your pick', 'shipbg-for-woocommerce' ),
-			'fallback_hint'      => __( "We couldn't pin your address on the map. Type your city or office in the search box above to find a point near you.", 'shipbg-for-woocommerce' ),
 		);
 	}
 

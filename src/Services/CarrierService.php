@@ -30,6 +30,15 @@ use ShipBG\WooCommerce\API\Exceptions\ApiException;
 class CarrierService {
 
 	/**
+	 * Option name for the carrier slugs allowed to appear in checkout.
+	 *
+	 * Empty/missing means legacy behavior: all active carrier accounts may quote.
+	 *
+	 * @var string
+	 */
+	public const OPTION_CHECKOUT_CARRIERS = 'shipbg_checkout_enabled_carriers';
+
+	/**
 	 * Option name for storing carrier account UUID mappings.
 	 *
 	 * Maps carrier slug to ShipBG account UUID.
@@ -677,14 +686,14 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'sender_account' => array(
-					'label'          => __( 'Speedy sender contract', 'shipbg-for-woocommerce' ),
+					'label'          => __( 'Sender Contract', 'shipbg-for-woocommerce' ),
 					'type'           => 'select',
 					'secret'         => false,
 					'dynamic_source' => 'contracts',
 					'options'        => array(
 						'private_person' => __( 'Send as private person', 'shipbg-for-woocommerce' ),
 					),
-					'description'    => __( 'Pick a Speedy contract or send as a private person. Available after saving credentials.', 'shipbg-for-woocommerce' ),
+					'description'    => __( 'Choose the Speedy contract you send with, or send as a private person.', 'shipbg-for-woocommerce' ),
 					'settings_field' => true,
 				),
 			),
@@ -713,19 +722,21 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'delivery_price'          => array(
-					'label'  => __( 'Delivery Price', 'shipbg-for-woocommerce' ),
-					'type'   => 'number',
-					'secret' => false,
+					'label'       => __( 'Checkout delivery price', 'shipbg-for-woocommerce' ),
+					'type'        => 'number',
+					'secret'      => false,
+					'description' => __( 'Price charged to the customer for BoxNow delivery at checkout.', 'shipbg-for-woocommerce' ),
 				),
 				'delivery_price_currency' => array(
-					'label'   => __( 'Delivery Price Currency', 'shipbg-for-woocommerce' ),
-					'type'    => 'select',
-					'secret'  => false,
-					'options' => array(
+					'label'       => __( 'Checkout delivery price currency', 'shipbg-for-woocommerce' ),
+					'type'        => 'select',
+					'secret'      => false,
+					'description' => __( 'Currency for the BoxNow checkout delivery price.', 'shipbg-for-woocommerce' ),
+					'options'     => array(
 						'EUR' => 'EUR',
 						'BGN' => 'BGN',
 					),
-					'default' => 'EUR',
+					'default'     => 'EUR',
 				),
 			),
 			'sameday' => array(
@@ -739,12 +750,12 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'pickup_point_id' => array(
-					'label'          => __( 'Send From (Warehouse)', 'shipbg-for-woocommerce' ),
+					'label'          => __( 'Sender Warehouse', 'shipbg-for-woocommerce' ),
 					'type'           => 'select',
 					'secret'         => false,
 					'dynamic_source' => 'pickup_points',
 					'settings_field' => true,
-					'description'    => __( 'Loaded live from Sameday. Save credentials first to populate.', 'shipbg-for-woocommerce' ),
+					'description'    => __( 'The Sameday warehouse you send parcels from.', 'shipbg-for-woocommerce' ),
 				),
 			),
 			'bgpost'  => array(
@@ -774,9 +785,10 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'delivery_price' => array(
-					'label'  => __( 'Delivery Price (EUR)', 'shipbg-for-woocommerce' ),
-					'type'   => 'number',
-					'secret' => false,
+					'label'       => __( 'Checkout delivery price (EUR)', 'shipbg-for-woocommerce' ),
+					'type'        => 'number',
+					'secret'      => false,
+					'description' => __( 'Price charged to the customer for A1 Post delivery at checkout.', 'shipbg-for-woocommerce' ),
 				),
 			),
 			'postone' => array(
@@ -790,11 +802,11 @@ class CarrierService {
 					'type'  => 'password',
 				),
 				'sender_id'        => array(
-					'label'          => __( 'PostOne sender profile', 'shipbg-for-woocommerce' ),
+					'label'          => __( 'Sender Profile', 'shipbg-for-woocommerce' ),
 					'type'           => 'select',
 					'secret'         => false,
 					'dynamic_source' => 'senders',
-					'description'    => __( 'Loaded live from PostOne. Save credentials first to populate.', 'shipbg-for-woocommerce' ),
+					'description'    => __( 'The PostOne sender profile you use to send parcels.', 'shipbg-for-woocommerce' ),
 				),
 				'enabled_products' => array(
 					'label'   => __( 'PostOne Services', 'shipbg-for-woocommerce' ),
@@ -814,14 +826,37 @@ class CarrierService {
 				),
 			),
 			'pigeon'  => array(
-				'api_key'    => array(
+				'api_key'          => array(
 					'label'  => __( 'API Key', 'shipbg-for-woocommerce' ),
 					'type'   => 'text',
 					'secret' => false,
 				),
-				'api_secret' => array(
+				'api_secret'       => array(
 					'label' => __( 'API Secret', 'shipbg-for-woocommerce' ),
 					'type'  => 'password',
+				),
+				'pickup_type'      => array(
+					'label'               => __( 'Send From', 'shipbg-for-woocommerce' ),
+					'type'                => 'select',
+					'secret'              => false,
+					'wizard'              => false,
+					'ui_hidden'           => true,
+					'sender_config_field' => true,
+					'options'             => array(
+						'office' => __( 'Office (drop-off)', 'shipbg-for-woocommerce' ),
+					),
+					'default'             => 'office',
+					'description'         => __( 'Where Pigeon collects the parcel. Use Office (drop-off) when you drop parcels at a Pigeon office.', 'shipbg-for-woocommerce' ),
+					'wizard_stage'        => 'sender',
+				),
+				'pickup_office_id' => array(
+					'label'               => __( 'Sender Office', 'shipbg-for-woocommerce' ),
+					'type'                => 'select',
+					'secret'              => false,
+					'sender_config_field' => true,
+					'dynamic_source'      => 'pickup_points',
+					'dynamic_empty_label' => __( '— Select sender office —', 'shipbg-for-woocommerce' ),
+					'description'         => __( 'The Pigeon office you drop parcels at.', 'shipbg-for-woocommerce' ),
 				),
 			),
 		);
@@ -900,6 +935,48 @@ class CarrierService {
 				static fn( $carrier ): bool => ! self::is_carrier_unavailable( (string) $carrier )
 			)
 		);
+	}
+
+	/**
+	 * Normalize arbitrary carrier input into supported, available slugs.
+	 *
+	 * @param array<int, mixed> $carriers Raw carrier slugs.
+	 * @return array<int, string>
+	 */
+	public static function normalize_carrier_slugs( array $carriers ): array {
+		$supported  = array_keys( self::CARRIERS );
+		$normalized = array();
+
+		foreach ( $carriers as $carrier ) {
+			if ( ! is_scalar( $carrier ) ) {
+				continue;
+			}
+
+			$slug = strtolower( trim( (string) $carrier ) );
+			if ( function_exists( 'sanitize_title' ) ) {
+				$slug = sanitize_title( $slug );
+			} else {
+				$slug = (string) preg_replace( '/[^a-z0-9_-]+/', '-', $slug );
+				$slug = trim( $slug, '-' );
+			}
+
+			if ( in_array( $slug, $supported, true ) && ! self::is_carrier_unavailable( $slug ) ) {
+				$normalized[] = $slug;
+			}
+		}
+
+		return array_values( array_unique( $normalized ) );
+	}
+
+	/**
+	 * Read the checkout carrier allow-list.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function get_checkout_enabled_carriers(): array {
+		$stored = get_option( self::OPTION_CHECKOUT_CARRIERS, array() );
+
+		return is_array( $stored ) ? self::normalize_carrier_slugs( $stored ) : array();
 	}
 
 	/**

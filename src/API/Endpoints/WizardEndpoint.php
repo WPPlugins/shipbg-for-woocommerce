@@ -20,6 +20,7 @@ use ShipBG\WooCommerce\Core\Plugin;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
 use ShipBG\WooCommerce\Services\RecipientAddressMapper;
 
 /**
@@ -113,6 +114,18 @@ class WizardEndpoint extends RestController {
 
 		register_rest_route(
 			$this->namespace,
+			'/' . $this->rest_base . '/default-location',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'set_default_location' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
 			'/' . $this->rest_base . '/finish',
 			array(
 				array(
@@ -168,7 +181,7 @@ class WizardEndpoint extends RestController {
 	 */
 	public function save_step( \WP_REST_Request $request ) {
 		$step = $request->get_param( 'step' );
-		update_option( 'shipbg_wizard_step', max( 1, min( 5, $step ) ) );
+		update_option( 'shipbg_wizard_step', max( 1, min( 6, $step ) ) );
 
 		return $this->success_response();
 	}
@@ -185,7 +198,7 @@ class WizardEndpoint extends RestController {
 			$selected = array();
 		}
 
-		$selected = CarrierService::filter_available_carriers( array_map( 'sanitize_text_field', $selected ) );
+		$selected = CarrierService::normalize_carrier_slugs( array_map( 'sanitize_text_field', $selected ) );
 		update_option( 'shipbg_wizard_selected_carriers', $selected );
 
 		return $this->success_response();
@@ -228,11 +241,32 @@ class WizardEndpoint extends RestController {
 	}
 
 	/**
+	 * Set WooCommerce default customer location to the store base address.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public function set_default_location() {
+		DefaultCustomerLocation::use_shop_base_address();
+
+		return $this->success_response(
+			array(
+				'message'                     => __( 'Default customer location set to shop base address.', 'shipbg-for-woocommerce' ),
+				'default_location_configured' => DefaultCustomerLocation::is_configured(),
+			)
+		);
+	}
+
+	/**
 	 * Finish wizard.
 	 *
 	 * @return \WP_REST_Response
 	 */
 	public function finish() {
+		$selected = $this->get_wizard_selected_carriers();
+		if ( ! empty( $selected ) ) {
+			update_option( CarrierService::OPTION_CHECKOUT_CARRIERS, $selected );
+		}
+
 		update_option( 'shipbg_setup_wizard_completed', 'yes' );
 		delete_option( 'shipbg_wizard_selected_carriers' );
 
@@ -315,6 +349,7 @@ class WizardEndpoint extends RestController {
 			}
 		}
 		$active = CarrierService::filter_available_carriers( array_values( array_unique( $active ) ) );
+		$active = $this->filter_active_carriers_for_wizard_selection( $active );
 
 		if ( empty( $active ) ) {
 			return $this->error_response(
@@ -449,6 +484,32 @@ class WizardEndpoint extends RestController {
 				'scenarios' => $scenario_responses,
 			)
 		);
+	}
+
+	/**
+	 * Read the current wizard carrier selection.
+	 *
+	 * @return array<int, string>
+	 */
+	private function get_wizard_selected_carriers(): array {
+		$selected = get_option( 'shipbg_wizard_selected_carriers', array() );
+
+		return is_array( $selected ) ? CarrierService::normalize_carrier_slugs( $selected ) : array();
+	}
+
+	/**
+	 * Keep wizard probes scoped to the carriers selected in the wizard.
+	 *
+	 * @param array<int, string> $active_carriers Active carrier slugs.
+	 * @return array<int, string>
+	 */
+	private function filter_active_carriers_for_wizard_selection( array $active_carriers ): array {
+		$selected = $this->get_wizard_selected_carriers();
+		if ( empty( $selected ) ) {
+			return $active_carriers;
+		}
+
+		return array_values( array_intersect( $active_carriers, $selected ) );
 	}
 
 	/**

@@ -990,7 +990,14 @@ class ShipmentService {
 		if ( 'pigeon' === $carrier ) {
 			$options['pigeon'] = isset( $options['pigeon'] ) && is_array( $options['pigeon'] ) ? $options['pigeon'] : array();
 
-			if ( ! isset( $options['pigeon']['inventory_items'] ) ) {
+			if ( isset( $overrides['description'] ) && '' !== (string) $overrides['description'] ) {
+				$options['pigeon']['inventory_items'] = array(
+					array(
+						'description' => sanitize_textarea_field( (string) $overrides['description'] ),
+						'quantity'    => 1,
+					),
+				);
+			} elseif ( ! isset( $options['pigeon']['inventory_items'] ) ) {
 				$inventory_items = array();
 				foreach ( $order->get_items() as $item ) {
 					$inventory_items[] = array(

@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
 	<h1><?php esc_html_e( 'ShipBG Pricing Rules', 'shipbg-for-woocommerce' ); ?></h1>
 
 	<p class="description">
-		<?php esc_html_e( 'Rules are evaluated in priority order (highest number first). The first matching rule wins unless "Continue to next rule" is enabled on that rule.', 'shipbg-for-woocommerce' ); ?>
+		<?php esc_html_e( 'Use pricing rules to change the shipping price shown to customers: fixed prices, free shipping, discounts, or merchant subsidies. Rules are evaluated in priority order (highest number first).', 'shipbg-for-woocommerce' ); ?>
 	</p>
 
 	<div id="shipbg-rules-notices" data-testid="shipbg-rules-notices"></div>

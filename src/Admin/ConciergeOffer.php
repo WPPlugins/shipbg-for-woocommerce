@@ -71,14 +71,15 @@ class ConciergeOffer {
 		$client       = self::api_client( $auth );
 		$status       = self::status( $client );
 		$pending      = true === ( $status['pending'] ?? false );
-		$incomplete   = self::onboarding_incomplete( $is_connected, $client );
 		$dismissed    = DismissibleNotices::is_dismissed( self::NOTICE_ID );
+		$source       = 'settings' === $source ? 'settings' : 'wizard';
+		$has_carriers = 0 < self::verified_carrier_count( $client );
 
 		return array(
-			'should_render'     => ! $pending && $incomplete && ! $dismissed,
+			'should_render'     => 'wizard' === $source && $is_connected && ! $has_carriers && ! $pending && ! $dismissed,
 			'pending'           => $pending,
 			'status'            => is_string( $status['status'] ?? null ) ? $status['status'] : null,
-			'source'            => 'settings' === $source ? 'settings' : 'wizard',
+			'source'            => $source,
 			'notice_id'         => self::NOTICE_ID,
 			'notice_signature'  => '',
 			'can_submit'        => $is_connected && $client instanceof Client,
@@ -115,24 +116,6 @@ class ConciergeOffer {
 		$phone = get_user_meta( (int) $user->ID, 'billing_phone', true );
 
 		return is_string( $phone ) ? $phone : '';
-	}
-
-	/**
-	 * Check whether onboarding is incomplete.
-	 *
-	 * @param bool        $is_connected Whether the API token exists.
-	 * @param Client|null $client       API client when connected.
-	 */
-	private static function onboarding_incomplete( bool $is_connected, ?Client $client ): bool {
-		if ( ! $is_connected ) {
-			return true;
-		}
-
-		if ( 'yes' !== get_option( SetupWizard::OPTION_COMPLETED ) ) {
-			return true;
-		}
-
-		return 0 === self::verified_carrier_count( $client );
 	}
 
 	/**

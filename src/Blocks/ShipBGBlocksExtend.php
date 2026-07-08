@@ -291,12 +291,16 @@ class ShipBGBlocksExtend {
 		// travels in its own field — so the prefix check would wrongly zero every
 		// real UUID office (the block checkout always sends UUIDs). Skip the guard
 		// when id is empty (free-text fallback point has no id).
-		$is_legacy_composite = ( false !== \strpos( $pickup_point_id, ':' ) );
+		$is_legacy_composite       = ( \is_array( $pickup_point ) && isset( $pickup_point['id'] ) && false !== \strpos( (string) $pickup_point['id'], ':' ) );
+		$legacy_composite_mismatch = (
+			$is_legacy_composite
+			&& '' !== $pickup_carrier
+			&& 0 !== \strpos( (string) $pickup_point['id'], $pickup_carrier . ':' )
+		);
 		if (
 			'' !== $pickup_point_id
 			&& '' !== $pickup_carrier
-			&& $is_legacy_composite
-			&& \strpos( $pickup_point_id, $pickup_carrier ) !== 0
+			&& $legacy_composite_mismatch
 		) {
 			$pickup_point_id = '';
 		}

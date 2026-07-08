@@ -311,6 +311,17 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						),
 					)
 				);
+				woocommerce_wp_textarea_input(
+					array(
+						'id'                => 'shipbg-description',
+						'name'              => 'shipbg_description',
+						'label'             => esc_html__( 'Shipment contents', 'shipbg-for-woocommerce' ),
+						'value'             => (string) $defaults['description'],
+						'rows'              => 2,
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'parcel', 'description', $is_create ),
+					)
+				);
 				?>
 			</div>
 
@@ -613,7 +624,15 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						'placeholder'       => 'e.g. Cosmetic Products',
 						'value'             => (string) ( $pt['content'] ?? $pt['default_content'] ?? '' ),
 						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:postone', 'content', $is_create, array( 'data-shipbg-no-recalc' => '1' ) ),
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:postone',
+							'content',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'maxlength'             => '120',
+							)
+						),
 					)
 				);
 				?>

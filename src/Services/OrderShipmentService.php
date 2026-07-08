@@ -138,6 +138,9 @@ class OrderShipmentService {
 			if ( isset( $parcel['height'] ) && is_numeric( $parcel['height'] ) ) {
 				$parcel_payload['height'] = (float) $parcel['height'];
 			}
+			if ( isset( $parcel['description'] ) && '' !== (string) $parcel['description'] ) {
+				$parcel_payload['description'] = sanitize_textarea_field( (string) $parcel['description'] );
+			}
 
 			$options = array();
 			if ( isset( $form_data['options'] ) && is_array( $form_data['options'] ) ) {
@@ -779,6 +782,9 @@ class OrderShipmentService {
 		}
 		if ( isset( $parcel['count'] ) && is_numeric( $parcel['count'] ) ) {
 			$overrides['count'] = (int) $parcel['count'];
+		}
+		if ( isset( $parcel['description'] ) && '' !== (string) $parcel['description'] ) {
+			$overrides['description'] = sanitize_textarea_field( (string) $parcel['description'] );
 		}
 		foreach ( array( 'length', 'width', 'height' ) as $dim ) {
 			if ( isset( $parcel[ $dim ] ) && is_numeric( $parcel[ $dim ] ) ) {

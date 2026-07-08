@@ -88,6 +88,31 @@
 	width: 350px;
 }
 
+.shipbg-carrier-config-form .form-table td select.shipbg-setting-field,
+.shipbg-carrier-config-form .form-table td select.shipbg-credential-field,
+.shipbg-carrier-config-form .select2-container,
+.shipbg-carrier-config-form .selectWoo-container {
+	min-width: 350px;
+	max-width: 100%;
+}
+
+.shipbg-settings-section,
+.shipbg-sender-settings {
+	margin: 16px 0;
+}
+
+.shipbg-settings-section h4,
+.shipbg-sender-settings h4 {
+	margin: 0 0 4px;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.shipbg-settings-section .description,
+.shipbg-sender-settings > .description {
+	margin: 0 0 8px;
+}
+
 .shipbg-carrier-config-form .shipbg-form-actions {
 	margin-top: 16px;
 	display: flex;

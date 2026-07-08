@@ -1073,7 +1073,10 @@ const ShipBGCheckoutBlock = () => {
 									type="button"
 									data-testid="shipbg-map-btn"
 									onClick={ handleOpenMap }
-									onMouseDown={ ( event ) => event.stopPropagation() }
+									onMouseDown={ ( event ) => {
+										event.preventDefault();
+										event.stopPropagation();
+									} }
 									disabled={ isUpdating }
 									aria-label={ __( 'Browse offices on map', 'shipbg-for-woocommerce' ) }
 									title={ __( 'Browse offices on map', 'shipbg-for-woocommerce' ) }

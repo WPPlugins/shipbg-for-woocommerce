@@ -10,9 +10,10 @@
  *  - Persists the selected pickup point into the hidden form inputs that
  *    SelectionSyncService syncs into WC session on update_order_review.
  *
- * Map-modal integration is intentionally deferred to Phase 3 — the "Show on
- * map" button is rendered but does nothing yet; merchants validate the
- * search-text path for now.
+ * Bridges the classic map modal into the same hidden pickup-point fields so
+ * map selection and search selection share the same server-side session sync.
+ *
+ * @param {Object} $ jQuery.
  */
 ( function ( $ ) {
 	'use strict';
@@ -56,6 +57,32 @@
 		// When carrier is single-word: parts[1]. When delivery_type is multi-word
 		// (e.g. "home_delivery") that breaks. For now we assume single-token delivery types.
 		return parts[ 1 ] || '';
+	}
+
+	function nativePickupRateIdFromMapFields() {
+		var pickupId = String( $( '#shipbg_pickup_point_id' ).val() || '' );
+		var parts = pickupId.split( ':' );
+		if ( parts.length < 4 || ! parts[ 0 ] || ! parts[ 2 ] ) {
+			return '';
+		}
+		return 'shipbg_' + parts[ 0 ] + '_' + parts[ 2 ];
+	}
+
+	function checkNativePickupRateFromMapFields() {
+		var rateId = nativePickupRateIdFromMapFields();
+		if ( ! rateId ) {
+			return;
+		}
+
+		var $radio = $( 'input[name^="shipping_method["]' )
+			.filter( function () {
+				return stripInstance( String( this.value || '' ) ) === rateId;
+			} )
+			.first();
+
+		if ( $radio.length && ! $radio.prop( 'checked' ) ) {
+			$radio.prop( 'checked', true );
+		}
 	}
 
 	function chosenRateId() {
@@ -201,7 +228,7 @@
 		} );
 	}
 
-	function applyPickupPointSelection( point, rateId ) {
+	function applyPickupPointSelection( point ) {
 		var $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
 		if ( ! $form.length || ! point ) {
 			return;
@@ -212,13 +239,10 @@
 			point.carrier_point_id || point.id || point.code || ''
 		);
 		var pointName = String( point.name || point.location_name || '' );
-		var carrier = carrierFromRateId( rateId );
 
 		$form.find( 'input[name="shipbg_pickup_point_id"]' ).val( pointId );
 		$form.find( 'input[name="shipbg_pickup_point_name"]' ).val( pointName );
 		$form.find( 'input[name="shipbg_carrier_point_id"]' ).val( carrierPointId );
-		var selectedOptionId = stripInstance( rateId ) + ':' + carrierPointId;
-		$form.find( 'input[name="shipbg_selected_option_id"]' ).val( selectedOptionId );
 
 		var $summary = $( '.shipbg-optimized-subform__selected' );
 		$summary.find( '.shipbg-optimized-subform__selected-name' ).text( pointName );
@@ -227,7 +251,7 @@
 		$( 'body' ).trigger( 'update_checkout' );
 	}
 
-	function renderResults( $list, items, rateId ) {
+	function renderResults( $list, items ) {
 		$list.empty();
 		if ( ! items || ! items.length ) {
 			$list.append(
@@ -245,13 +269,13 @@
 			li.attr( 'data-point-id', String( point.id || point.code || '' ) );
 			li.attr( 'data-point-name', name );
 			li.on( 'click', function () {
-				applyPickupPointSelection( point, rateId );
+				applyPickupPointSelection( point );
 			} );
 			$list.append( li );
 		} );
 	}
 
-	function fetchPickupPoints( query, carrier, rateId, $list ) {
+	function fetchPickupPoints( query, carrier, $list ) {
 		var p = params();
 		if ( ! p.pickup_points_url || ! carrier ) {
 			return;
@@ -295,7 +319,7 @@
 			} else if ( response && Array.isArray( response.data ) ) {
 				items = response.data;
 			}
-			renderResults( $list, items, rateId );
+			renderResults( $list, items );
 		} ).fail( function () {
 			$list.html( '<li class="shipbg-optimized-subform__results-error">' +
 				( ( p.labels && p.labels.error ) || 'Error fetching pickup points' ) +
@@ -328,7 +352,7 @@
 			var rateId = chosenRateId();
 			var carrier = carrierFromRateId( rateId );
 			searchTimer = setTimeout( function () {
-				fetchPickupPoints( query, carrier, rateId, $list );
+				fetchPickupPoints( query, carrier, $list );
 			}, SEARCH_DEBOUNCE_MS );
 		} );
 	}
@@ -384,24 +408,39 @@
 	function bindPickupOverrideFromMap() {
 		var lastPickupId = '';
 		$document.off( 'input.shipbg-optimized change.shipbg-optimized-pickup', '#shipbg_carrier_point_id' );
+		$document.off( 'click.shipbg-optimized-map-select' );
+
+		function syncPickupOverrideFromMap() {
+			var value = String( $( '#shipbg_carrier_point_id' ).val() || '' );
+			if ( value === '' || value === lastPickupId ) {
+				return;
+			}
+			lastPickupId = value;
+			checkNativePickupRateFromMapFields();
+
+			var $summary = $( '.shipbg-optimized-subform__selected' );
+			var pointName = String( $( '#shipbg_pickup_point_name' ).val() || '' );
+			if ( pointName !== '' ) {
+				$summary.find( '.shipbg-optimized-subform__selected-name' ).text( pointName );
+				$summary.removeAttr( 'hidden' );
+			}
+
+			$( 'body' ).trigger( 'update_checkout' );
+		}
+
 		$document.on(
 			'input.shipbg-optimized change.shipbg-optimized-pickup',
 			'#shipbg_carrier_point_id',
+			syncPickupOverrideFromMap
+		);
+
+		// MapModal writes hidden fields with jQuery.val(), which does not emit
+		// input/change. Read the values after its delegated click handler runs.
+		$document.on(
+			'click.shipbg-optimized-map-select',
+			'.shipbg-point-select-btn, .shipbg-map-select-btn, .shipbg-map-search-btn, .shipbg-smart-search-results .shipbg-search-result-item[data-pickup-type]',
 			function () {
-				var value = String( $( this ).val() || '' );
-				if ( value === '' || value === lastPickupId ) {
-					return;
-				}
-				lastPickupId = value;
-
-				var $summary = $( '.shipbg-optimized-subform__selected' );
-				var pointName = String( $( '#shipbg_pickup_point_name' ).val() || '' );
-				if ( pointName !== '' ) {
-					$summary.find( '.shipbg-optimized-subform__selected-name' ).text( pointName );
-					$summary.removeAttr( 'hidden' );
-				}
-
-				$( 'body' ).trigger( 'update_checkout' );
+				window.setTimeout( syncPickupOverrideFromMap, 0 );
 			}
 		);
 	}

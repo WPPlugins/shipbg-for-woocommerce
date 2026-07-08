@@ -170,6 +170,7 @@
 	const SelectionController = {
 		_options: {},
 		_lastAutoSelectedId: '',
+		_suppressShippingMethodChange: false,
 
 		init() {
 			this.readOptions();
@@ -224,15 +225,11 @@
 
 		/**
 		 * Select a delivery option. Writes hidden inputs and triggers update_checkout.
-		 * No-ops when the option is already selected.
 		 *
 		 * @param {string|number} optionId
 		 */
 		select( optionId ) {
-			if ( String( optionId ) === String( this.getSelectedId() ) ) {
-				return;
-			}
-
+			this.readOptions();
 			const option = this.findOption( optionId );
 			if ( ! option ) {
 				return;
@@ -273,12 +270,21 @@
 					return ( this.value || '' ).split( ':' )[ 0 ] === wcMethod;
 				}
 			);
+			if ( ! $radios.length ) {
+				$( document.body ).trigger( 'update_checkout' );
+				return;
+			}
 			const wasAlreadyChecked = $radios.filter( ':checked' ).length > 0;
 			$radios.prop( 'checked', true );
 			if ( wasAlreadyChecked ) {
 				$( document.body ).trigger( 'update_checkout' );
 			} else {
-				$radios.trigger( 'change' );
+				this._suppressShippingMethodChange = true;
+				try {
+					$radios.trigger( 'change' );
+				} finally {
+					this._suppressShippingMethodChange = false;
+				}
 			}
 		},
 
@@ -336,13 +342,22 @@
 					);
 				}
 			);
+			if ( ! $radios.length ) {
+				$( document.body ).trigger( 'update_checkout' );
+				return;
+			}
 			const wasAlreadyChecked = $radios.filter( ':checked' ).length > 0;
 			$radios.prop( 'checked', true );
 
 			if ( wasAlreadyChecked ) {
 				$( document.body ).trigger( 'update_checkout' );
 			} else {
-				$radios.trigger( 'change' );
+				this._suppressShippingMethodChange = true;
+				try {
+					$radios.trigger( 'change' );
+				} finally {
+					this._suppressShippingMethodChange = false;
+				}
 			}
 		},
 
@@ -409,6 +424,10 @@
 				'change',
 				'input[name^="shipping_method"]',
 				function () {
+					if ( SelectionController._suppressShippingMethodChange ) {
+						return;
+					}
+
 					const rateId = ( this.value || '' ).split( ':' )[ 0 ];
 					if (
 						rateId !== 'shipbg_pickup_point' &&
@@ -418,15 +437,6 @@
 					}
 					const newType =
 						rateId === 'shipbg_pickup_point' ? 'pickup' : 'address';
-					const currentType =
-						$( '#shipbg_delivery_type' ).val() || 'address';
-					if ( newType === currentType ) {
-						// No actual transition — this change event came from
-						// our own select() keeping the already-active radio
-						// checked. Do nothing so we don't wipe the selection
-						// that select() just wrote.
-						return;
-					}
 					$( '#shipbg_delivery_type' ).val( newType );
 					if ( newType === 'address' ) {
 						$( '#shipbg_pickup_point_id' ).val( '' );
@@ -882,8 +892,6 @@
 				this.oms = null;
 			}
 
-			this.renderFallbackHint( options );
-
 			const customerCoords = options.customer_coordinates || null;
 			const customerLat = customerCoords && customerCoords.latitude;
 			const customerLng = customerCoords && customerCoords.longitude;
@@ -992,21 +1000,6 @@
 
 			this.renderSidebar();
 			this.lazyLoadPoints();
-		},
-
-		renderFallbackHint( options ) {
-			const $hint = $( '#shipbg-map-modal .shipbg-map-fallback-hint' );
-			if ( ! $hint.length ) {
-				return;
-			}
-			if ( options && options.address_resolution === 'fallback' ) {
-				$hint
-					.text( label( 'fallback_hint' ) )
-					.attr( 'hidden', null )
-					.removeAttr( 'hidden' );
-			} else {
-				$hint.text( '' ).attr( 'hidden', 'hidden' );
-			}
 		},
 
 		renderSidebar() {

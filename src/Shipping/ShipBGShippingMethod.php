@@ -21,6 +21,7 @@ use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
 use ShipBG\WooCommerce\Services\RateService;
 use ShipBG\WooCommerce\Services\RecipientAddressMapper;
 use ShipBG\WooCommerce\Services\UnitConverter;
@@ -166,6 +167,11 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function do_calculate_shipping( array $package ): void {
 		$destination = isset( $package['destination'] ) && is_array( $package['destination'] ) ? $package['destination'] : array();
+		$destination = DefaultCustomerLocation::apply_to_destination( $destination );
+
+		if ( ! $this->is_supported_destination_country( $destination ) ) {
+			return;
+		}
 
 		$sender    = $this->build_sender_payload();
 		$recipient = $this->build_recipient_payload( $destination );
@@ -543,12 +549,14 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	}
 
 	/**
-	 * Optimized-mode rate emission: one WC rate per (carrier × delivery_type).
+	 * Optimized-mode rate emission: native WC rates for ShipBG options.
 	 *
 	 * Replaces the binary `shipbg_to_address` / `shipbg_pickup_point` collapse
 	 * with granular rates that the native WC `<ul class="woocommerce-shipping-methods">`
-	 * can render as cards (restyled by checkout-optimized.css). Each rate id
-	 * follows `shipbg_<carrier>_<delivery_type>` (e.g. `shipbg_speedy_office`).
+	 * can render as cards (restyled by checkout-optimized.css). Address/home
+	 * rates get one native WC rate per backend option and carry the backend
+	 * option id in rate meta. Pickup stays grouped by carrier/type because the
+	 * concrete pickup point remains selected in the pickup sub-form.
 	 *
 	 * Pickup options for the same (carrier × delivery_type) are collapsed to ONE
 	 * rate — the backend returns pickup options pre-sorted by distance, so the
@@ -581,7 +589,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		if ( $this->is_pickup_point_allowed_for_country( $destination_country ) ) {
-			$seen_kinds = array();
+			$picked_carrier = $this->resolve_selected_carrier();
+			$picked_point   = $this->resolve_carrier_point_id();
+			$by_kind        = array();
 			foreach ( $pickup_options as $option ) {
 				if ( ! is_array( $option ) ) {
 					continue;
@@ -591,15 +601,21 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				if ( '' === $carrier || '' === $delivery_type ) {
 					continue;
 				}
-				$kind = $carrier . ':' . $delivery_type;
-				if ( isset( $seen_kinds[ $kind ] ) ) {
-					continue;
+				$kind            = $carrier . ':' . $delivery_type;
+				$is_picked_point = (
+					$carrier === $picked_carrier
+					&& '' !== $picked_point
+					&& (string) ( $option['pickup_point_id'] ?? '' ) === $picked_point
+				);
+				if ( $is_picked_point || ! isset( $by_kind[ $kind ] ) ) {
+					$by_kind[ $kind ] = $option;
 				}
-				$seen_kinds[ $kind ] = true;
+			}
 
+			foreach ( $by_kind as $option ) {
 				$rate = $this->build_granular_rate( $option, $currency, $package );
 				if ( null !== $rate ) {
-						$this->add_rate( $rate );
+					$this->add_rate( $rate );
 					$meta_map[ $rate['id'] ] = $rate['meta_data'];
 				}
 			}
@@ -774,6 +790,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 		$service_code       = isset( $option['service_code'] ) ? (string) $option['service_code'] : '';
 		$carrier_account_id = isset( $option['carrier_account_id'] ) ? (string) $option['carrier_account_id'] : '';
+		$option_id          = isset( $option['id'] ) ? (string) $option['id'] : '';
 		$price              = isset( $option['price'] ) && is_array( $option['price'] ) ? $option['price'] : array();
 		$rate_amount_cents  = isset( $price['amount'] ) && is_numeric( $price['amount'] ) ? (int) $price['amount'] : 0;
 		$rate_currency      = isset( $price['currency'] ) ? (string) $price['currency'] : $currency;
@@ -800,6 +817,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			'_shipbg_pickup_point_id'    => $pickup_point_id,
 			'_shipbg_pickup_point_name'  => $location_name,
 			'_shipbg_carrier'            => $carrier,
+			'_shipbg_option_id'          => $option_id,
 			'_shipbg_service_code'       => $service_code,
 			'_shipbg_service_type'       => $service_type,
 			'_shipbg_carrier_account_id' => $carrier_account_id,
@@ -811,12 +829,50 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		);
 
 		return array(
-			'id'        => 'shipbg_' . $carrier . '_' . $delivery_type,
+			'id'        => $this->build_granular_rate_id( $option, $carrier, $delivery_type, $mode ),
 			'label'     => $label,
 			'cost'      => $cost,
 			'package'   => $package,
 			'meta_data' => $meta,
 		);
+	}
+
+	/**
+	 * Build the WC rate id for granular/native ShipBG rates.
+	 *
+	 * Blocks keep the legacy `shipbg_<carrier>_<delivery_type>` ids because the
+	 * Store API extension already keys state against those ids. Optimized classic
+	 * address/home rates append a deterministic option token so two backend
+	 * options for the same carrier/type become distinct native WC choices. Pickup
+	 * remains grouped until the pickup-point sub-form is refactored separately.
+	 *
+	 * @param  array<string, mixed> $option         Backend option.
+	 * @param  string               $carrier        Carrier slug.
+	 * @param  string               $delivery_type  Delivery type slug.
+	 * @param  string               $mode           Emission mode (`optimized` | `block`).
+	 * @return string
+	 */
+	private function build_granular_rate_id( array $option, string $carrier, string $delivery_type, string $mode ): string {
+		$base = 'shipbg_' . $carrier . '_' . $delivery_type;
+
+		if ( 'optimized' !== $mode || ServiceType::is_pickup( $delivery_type ) ) {
+			return $base;
+		}
+
+		$option_id = isset( $option['id'] ) ? trim( (string) $option['id'] ) : '';
+		$identity  = '' !== $option_id
+			? $option_id
+			: (string) wp_json_encode(
+				array(
+					'carrier'            => $carrier,
+					'delivery_type'      => $delivery_type,
+					'service_code'       => isset( $option['service_code'] ) ? (string) $option['service_code'] : '',
+					'carrier_account_id' => isset( $option['carrier_account_id'] ) ? (string) $option['carrier_account_id'] : '',
+					'price'              => isset( $option['price'] ) && is_array( $option['price'] ) ? $option['price'] : array(),
+				)
+			);
+
+		return $base . '_' . substr( hash( 'sha256', $identity ), 0, 12 );
 	}
 
 	/**
@@ -1131,6 +1187,18 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	}
 
 	/**
+	 * Whether ShipBG should calculate checkout rates for this destination.
+	 *
+	 * @param  array<string, mixed> $destination WooCommerce package destination.
+	 * @return bool
+	 */
+	private function is_supported_destination_country( array $destination ): bool {
+		$country_code = isset( $destination['country'] ) ? \strtoupper( trim( (string) $destination['country'] ) ) : '';
+
+		return 'BG' === $country_code;
+	}
+
+	/**
 	 * Resolve enabled carrier slugs.
 	 *
 	 * @return array<int, string>
@@ -1151,7 +1219,14 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		return CarrierService::filter_available_carriers( array_values( array_unique( array_filter( $slugs ) ) ) );
+		$slugs   = CarrierService::normalize_carrier_slugs( array_values( array_unique( array_filter( $slugs ) ) ) );
+		$allowed = CarrierService::get_checkout_enabled_carriers();
+
+		if ( empty( $allowed ) ) {
+			return $slugs;
+		}
+
+		return array_values( array_intersect( $slugs, $allowed ) );
 	}
 
 	/**
@@ -1291,8 +1366,60 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		$selected = (string) $wc->session->get( 'shipbg_selected_option_id', '' );
+		if ( '' !== $selected ) {
+			return self::carrier_slug_from_option_id( $selected );
+		}
 
-		return self::carrier_slug_from_option_id( $selected );
+		$chosen = $wc->session->get( 'chosen_shipping_methods', array() );
+		$chosen = is_array( $chosen ) && isset( $chosen[0] ) ? (string) $chosen[0] : '';
+		$meta   = $this->session_rate_meta_for_rate_id( $chosen );
+		if ( ServiceType::is_pickup( isset( $meta['_shipbg_delivery_type'] ) ? (string) $meta['_shipbg_delivery_type'] : '' ) ) {
+			$carrier = isset( $meta['_shipbg_carrier'] ) ? (string) $meta['_shipbg_carrier'] : (string) ( $meta['carrier'] ?? '' );
+			if ( '' !== $carrier ) {
+				return $carrier;
+			}
+		}
+
+		if ( self::is_pickup_rate_id( $chosen ) ) {
+			return self::carrier_slug_from_option_id( $chosen );
+		}
+
+		return '';
+	}
+
+	/**
+	 * Read cached ShipBG rate meta for a Woo shipping rate id.
+	 *
+	 * @param  string $rate_id Woo shipping rate id.
+	 * @return array<string, mixed>
+	 */
+	private function session_rate_meta_for_rate_id( string $rate_id ): array {
+		if ( '' === $rate_id ) {
+			return array();
+		}
+
+		$wc = self::wc();
+		if ( null === $wc || ! isset( $wc->session ) ) {
+			return array();
+		}
+
+		$all_meta = $wc->session->get( self::SESSION_RATE_META_KEY, array() );
+		$all_meta = is_array( $all_meta ) ? $all_meta : array();
+		$base     = (string) preg_replace( '/:\d+$/', '', $rate_id );
+
+		foreach ( $all_meta as $package_meta ) {
+			if ( ! is_array( $package_meta ) ) {
+				continue;
+			}
+
+			foreach ( array( $rate_id, $base ) as $candidate ) {
+				if ( isset( $package_meta[ $candidate ] ) && is_array( $package_meta[ $candidate ] ) ) {
+					return $package_meta[ $candidate ];
+				}
+			}
+		}
+
+		return array();
 	}
 
 	/**
@@ -1345,6 +1472,28 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		return $head;
+	}
+
+	/**
+	 * Determine whether a ShipBG native rate id represents pickup delivery.
+	 *
+	 * @param  string $rate_id  Woo shipping rate id.
+	 * @return bool
+	 */
+	private static function is_pickup_rate_id( string $rate_id ): bool {
+		if ( '' === $rate_id ) {
+			return false;
+		}
+
+		$head = (string) strtok( $rate_id, ':' );
+		if ( 0 !== strpos( $head, 'shipbg_' ) ) {
+			return false;
+		}
+
+		$parts         = explode( '_', $head );
+		$delivery_type = (string) end( $parts );
+
+		return ServiceType::is_pickup( $delivery_type );
 	}
 
 	/**

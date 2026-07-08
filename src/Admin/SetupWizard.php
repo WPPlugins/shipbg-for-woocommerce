@@ -243,11 +243,13 @@ class SetupWizard {
 			)
 		);
 
-		$checkout_notice = new CheckoutFieldsNotice();
-		$carrier_service = null;
-		$carrier_fields  = array();
-		$accounts        = array();
-		$api_url         = Plugin::get_api_url();
+		$checkout_notice        = new CheckoutFieldsNotice();
+		$carrier_service        = null;
+		$carrier_fields         = array();
+		$carrier_field_sections = array();
+		$carrier_setup_sections = array();
+		$accounts               = array();
+		$api_url                = Plugin::get_api_url();
 
 		if ( $auth_service->is_connected() ) {
 			try {
@@ -256,11 +258,11 @@ class SetupWizard {
 				$carrier_service = new CarrierService( $client );
 
 				foreach ( CarrierService::get_supported_carriers() as $slug => $name ) {
-					$carrier_fields[ $slug ] = array_filter(
-						$carrier_service->get_credential_fields( $slug ),
-						static function ( array $field ): bool {
-							return false !== ( $field['wizard'] ?? true );
-						}
+					unset( $name );
+					$carrier_fields[ $slug ]         = $this->get_wizard_credential_fields( $slug, $carrier_service->get_credential_fields( $slug ) );
+					$carrier_field_sections[ $slug ] = $this->get_wizard_credential_sections( $slug, $carrier_fields[ $slug ] );
+					$carrier_setup_sections[ $slug ] = array(
+						'sender_setup_settings' => $this->get_wizard_manifest_settings_fields( $carrier_service, $slug, CarrierSetupSections::SENDER_SETUP ),
 					);
 				}
 
@@ -323,6 +325,8 @@ class SetupWizard {
 				'sandbox_sender'           => array_filter( $sandbox_sender, static fn( $v ): bool => null !== $v && '' !== $v ),
 				'production_sender_config' => array_filter( $prod_sender_config, static fn( $v ): bool => null !== $v && '' !== $v ),
 				'sandbox_sender_config'    => array_filter( $sandbox_sender_config, static fn( $v ): bool => null !== $v && '' !== $v ),
+				'production_defaults'      => $this->get_account_defaults( $slug, $prod_settings ),
+				'sandbox_defaults'         => $this->get_account_defaults( $slug, $sandbox_settings ),
 				'supports_sandbox'         => $supports_sandbox,
 				'help'                     => $this->get_carrier_help_text( $slug ),
 				'help_html'                => $this->get_carrier_help_html( $slug ),
@@ -333,31 +337,40 @@ class SetupWizard {
 			}
 		}
 
-		$preflight = $this->run_preflight_checks();
-		$selected  = CarrierService::filter_available_carriers( get_option( self::OPTION_SELECTED_CARRIERS, array() ) );
-		if ( empty( $selected ) && 'yes' === get_option( self::OPTION_COMPLETED ) ) {
-			$selected = $configured_carrier_slugs;
+		$preflight       = $this->run_preflight_checks();
+		$stored_selected = get_option( self::OPTION_SELECTED_CARRIERS, null );
+		$selected        = is_array( $stored_selected ) ? CarrierService::normalize_carrier_slugs( $stored_selected ) : array();
+		if ( ! is_array( $stored_selected ) ) {
+			$selected = CarrierService::get_checkout_enabled_carriers();
+			if ( empty( $selected ) && 'yes' === get_option( self::OPTION_COMPLETED ) ) {
+				$selected = $configured_carrier_slugs;
+			}
 		}
 
 		wp_localize_script(
 			'shipbg-setup-wizard',
 			'shipbgWizard',
 			array(
-				'restUrl'          => esc_url_raw( rest_url( 'shipbg/v1/' ) ),
-				'nonce'            => wp_create_nonce( 'wp_rest' ),
-				'carrierNonce'     => wp_create_nonce( 'wp_rest' ),
-				'isConnected'      => $auth_service->is_connected(),
-				'carriers'         => $carriers,
-				'carrierFields'    => $carrier_fields,
-				'callbackUrl'      => 'https://shipbg.com/contacts',
-				'preflight'        => $preflight,
-				'isBlocksCheckout' => $checkout_notice->is_blocks_checkout(),
-				'settingsUrl'      => admin_url( 'admin.php?page=wc-settings&tab=shipbg' ),
-				'shopUrl'          => home_url( '/' ),
-				'carrierImagesUrl' => $plugin_url . 'assets/images/carriers/',
-				'selectedCarriers' => $selected,
-				'countries'        => $this->get_country_options(),
-				'i18n'             => array(
+				'restUrl'              => esc_url_raw( rest_url( 'shipbg/v1/' ) ),
+				'nonce'                => wp_create_nonce( 'wp_rest' ),
+				'carrierNonce'         => wp_create_nonce( 'wp_rest' ),
+				'isConnected'          => $auth_service->is_connected(),
+				'carriers'             => $carriers,
+				'carrierFields'        => $carrier_fields,
+				'carrierFieldSections' => $carrier_field_sections,
+				'carrierSetupSections' => $carrier_setup_sections,
+				'callbackUrl'          => 'https://shipbg.com/contacts',
+				'preflight'            => $preflight,
+				'isBlocksCheckout'     => $checkout_notice->is_blocks_checkout(),
+				'settingsUrl'          => admin_url( 'admin.php?page=wc-settings&tab=shipbg' ),
+				'carriersUrl'          => admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=carriers' ),
+				'pricingRulesUrl'      => admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=pricing_rules' ),
+				'carrierRoutingUrl'    => admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=carrier_routing' ),
+				'shopUrl'              => home_url( '/' ),
+				'carrierImagesUrl'     => $plugin_url . 'assets/images/carriers/',
+				'selectedCarriers'     => $selected,
+				'countries'            => $this->get_country_options(),
+				'i18n'                 => array(
 					'connectRequired'             => __( 'Please connect to ShipBG before continuing.', 'shipbg-for-woocommerce' ),
 					'allCarriersRequired'         => __( 'Each carrier you selected must be saved and verified before you can continue. Go back to remove any you can\'t get working.', 'shipbg-for-woocommerce' ),
 					'sandboxConnected'            => __( 'Sandbox connected', 'shipbg-for-woocommerce' ),
@@ -392,8 +405,6 @@ class SetupWizard {
 					'retest'                      => __( 'Re-test', 'shipbg-for-woocommerce' ),
 					'retesting'                   => __( 'Re-testing…', 'shipbg-for-woocommerce' ),
 					'cancel'                      => __( 'Cancel', 'shipbg-for-woocommerce' ),
-					/* translators: %s: connection identifier (e.g. username, client_id, partner_id) */
-					'connectedAs'                 => __( 'Connected as %s', 'shipbg-for-woocommerce' ),
 					'saving'                      => __( 'Saving...', 'shipbg-for-woocommerce' ),
 					'verified'                    => __( 'Verified', 'shipbg-for-woocommerce' ),
 					'verifyFailed'                => __( 'Verification failed', 'shipbg-for-woocommerce' ),
@@ -403,7 +414,7 @@ class SetupWizard {
 					'removed'                     => __( 'Carrier removed.', 'shipbg-for-woocommerce' ),
 					'comingSoon'                  => __( 'Coming soon', 'shipbg-for-woocommerce' ),
 					'nextDisabledReason'          => __( 'Save and verify every selected carrier before continuing.', 'shipbg-for-woocommerce' ),
-					'senderNextDisabledReason'    => __( 'Complete sender details for every selected carrier before continuing.', 'shipbg-for-woocommerce' ),
+					'senderNextDisabledReason'    => __( 'Complete sender information for every selected carrier before continuing.', 'shipbg-for-woocommerce' ),
 					'useSandbox'                  => __( 'Use sandbox/test mode', 'shipbg-for-woocommerce' ),
 					'verifying'                   => __( 'Verifying...', 'shipbg-for-woocommerce' ),
 					'checking'                    => __( 'Checking...', 'shipbg-for-woocommerce' ),
@@ -411,19 +422,234 @@ class SetupWizard {
 					'supportTitle'                => __( 'Need help?', 'shipbg-for-woocommerce' ),
 					'supportMessage'              => __( 'One or more checks did not pass. The issue may be with your account, your store settings, or a carrier service. Get in touch with our team and we will help you fix it.', 'shipbg-for-woocommerce' ),
 					'supportCta'                  => __( 'Contact us', 'shipbg-for-woocommerce' ),
-					'dynamicLoading'              => __( 'Save credentials first to populate options.', 'shipbg-for-woocommerce' ),
+					'dynamicLoading'              => __( 'Loading options...', 'shipbg-for-woocommerce' ),
 					'dynamicEmpty'                => __( '— Select —', 'shipbg-for-woocommerce' ),
 					'dynamicLoadFailed'           => __( 'Failed to load options. Please try saving again.', 'shipbg-for-woocommerce' ),
 					'authenticated'               => __( 'Authenticated', 'shipbg-for-woocommerce' ),
-					'needsSenderDetails'          => __( 'Needs sender details', 'shipbg-for-woocommerce' ),
+					'needsSenderDetails'          => __( 'Needs sender information', 'shipbg-for-woocommerce' ),
 					'needsCarrierSenderSelection' => __( 'Needs carrier sender selection', 'shipbg-for-woocommerce' ),
 					'readyForLiveCheck'           => __( 'Ready for live check', 'shipbg-for-woocommerce' ),
-					'pickupSenderAddress'         => __( 'Pickup / sender address', 'shipbg-for-woocommerce' ),
-					'senderAddressHelp'           => __( 'Physical pickup / sender address for this carrier account.', 'shipbg-for-woocommerce' ),
-					'saveSenderDetails'           => __( 'Save sender details', 'shipbg-for-woocommerce' ),
+					'pickupSenderAddress'         => CarrierSetupSections::section_title( CarrierSetupSections::SENDER_INFORMATION ),
+					'senderSetup'                 => CarrierSetupSections::section_title( CarrierSetupSections::SENDER_SETUP ),
+					'senderSetupHelp'             => CarrierSetupSections::section_description( CarrierSetupSections::SENDER_SETUP ),
+					'senderAddressHelp'           => CarrierSetupSections::section_description( CarrierSetupSections::SENDER_INFORMATION ),
+					'checkoutExposureSummary'     => CarrierSetupSections::section_title( CarrierSetupSections::CHECKOUT ),
+					'checkoutExposureSummaryHelp' => CarrierSetupSections::checkout_summary_description(),
+					'checkoutExposureEnabled'     => __( 'Enabled in checkout', 'shipbg-for-woocommerce' ),
+					'checkoutExposureNotSelected' => __( 'Configured but not selected', 'shipbg-for-woocommerce' ),
+					'checkoutExposureNone'        => __( 'No carriers selected for checkout yet.', 'shipbg-for-woocommerce' ),
+					'saveSenderDetails'           => __( 'Save sender information', 'shipbg-for-woocommerce' ),
+					'selectCountry'               => __( 'Select country', 'shipbg-for-woocommerce' ),
+					'searchOffice'                => __( 'Search for an office...', 'shipbg-for-woocommerce' ),
+					'failedLoadOffice'            => __( 'Failed to load office.', 'shipbg-for-woocommerce' ),
+					'none'                        => __( 'None', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);
+	}
+
+	/**
+	 * Filter credential fields that the setup wizard can render.
+	 *
+	 * @param string                      $slug   Carrier slug.
+	 * @param array<string, array<mixed>> $fields Raw credential fields.
+	 * @return array<string, array<mixed>>
+	 */
+	private function get_wizard_credential_fields( string $slug, array $fields ): array {
+		$wizard_fields = array();
+
+		foreach ( $fields as $field_key => $field ) {
+			if ( ! is_array( $field ) ) {
+				continue;
+			}
+
+			$field_key     = (string) $field_key;
+			$section       = CarrierSetupSections::credential_field_section( $slug, $field_key, $field );
+			$force_visible = CarrierSetupSections::force_credential_field_visible( $slug, $field_key, $section );
+			if ( false === ( $field['wizard'] ?? true ) && ! $force_visible ) {
+				continue;
+			}
+
+			if ( ! CarrierSetupSections::is_renderable_credential_field( $field, $force_visible, true ) ) {
+				continue;
+			}
+
+			$wizard_fields[ $field_key ] = $field;
+		}
+
+		return $wizard_fields;
+	}
+
+	/**
+	 * Map wizard credential fields to their setup section.
+	 *
+	 * @param string                      $slug   Carrier slug.
+	 * @param array<string, array<mixed>> $fields Wizard credential fields.
+	 * @return array<string, string>
+	 */
+	private function get_wizard_credential_sections( string $slug, array $fields ): array {
+		$sections = array();
+
+		foreach ( $fields as $field_key => $field ) {
+			if ( is_array( $field ) ) {
+				$sections[ (string) $field_key ] = CarrierSetupSections::credential_field_section( $slug, (string) $field_key, $field );
+			}
+		}
+
+		return $sections;
+	}
+
+	/**
+	 * Get manifest settings fields for a wizard section.
+	 *
+	 * @param CarrierService $carrier_service Carrier service.
+	 * @param string         $slug            Carrier slug.
+	 * @param string         $section         Section key.
+	 * @return list<array<string, mixed>>
+	 */
+	private function get_wizard_manifest_settings_fields( CarrierService $carrier_service, string $slug, string $section ): array {
+		$manifest = $carrier_service->get_carrier_manifest();
+		$entry    = isset( $manifest[ $slug ] ) && is_array( $manifest[ $slug ] ) ? $manifest[ $slug ] : null;
+
+		if ( null === $entry ) {
+			return array();
+		}
+
+		$fields = array();
+		foreach ( CarrierFieldRegistry::for_surface( $entry, 'settings' ) as $field ) {
+			if ( ! is_array( $field ) || ! empty( $field['render'] ) ) {
+				continue;
+			}
+
+			$storage_key     = $this->field_storage_key( $field );
+			$is_sender_setup = CarrierSetupSections::is_sender_setup_setting_field( $slug, $storage_key );
+			if ( CarrierSetupSections::SENDER_SETUP === $section && ! $is_sender_setup ) {
+				continue;
+			}
+			if ( CarrierSetupSections::SHIPMENT_DEFAULTS === $section && $is_sender_setup ) {
+				continue;
+			}
+
+			$fields[] = $this->normalise_wizard_setting_field( $slug, $field );
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * Normalize a backend manifest field to the compact JS shape the wizard uses.
+	 *
+	 * @param string               $slug  Carrier slug.
+	 * @param array<string, mixed> $field Manifest field descriptor.
+	 * @return array<string, mixed>
+	 */
+	private function normalise_wizard_setting_field( string $slug, array $field ): array {
+		$key         = (string) ( $field['key'] ?? '' );
+		$storage_key = $this->field_storage_key( $field );
+		$type        = (string) ( $field['type'] ?? 'text' );
+
+		$out = array(
+			'key'         => $key,
+			'storage_key' => $storage_key,
+			'type'        => $type,
+			'label'       => CarrierFieldLabels::get( $slug . '.' . $key ),
+			'description' => $this->resolve_field_description( $field ),
+			'options'     => $this->normalise_wizard_field_options( $slug, $key, is_array( $field['options'] ?? null ) ? $field['options'] : array() ),
+		);
+
+		if ( array_key_exists( 'default', $field ) ) {
+			$out['default'] = $field['default'];
+		}
+
+		$dependencies = isset( $field['applies_when'] ) && is_array( $field['applies_when'] )
+			? $field['applies_when']
+			: $this->get_wizard_field_dependencies( $slug, $storage_key );
+		if ( ! empty( $dependencies ) ) {
+			$out['applies_when'] = $dependencies;
+		}
+
+		if ( isset( $field['empty_label_key'] ) ) {
+			$out['empty_label'] = CarrierFieldLabels::get( (string) $field['empty_label_key'] );
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Return wizard-only dependencies for fields whose backend manifest cannot express them yet.
+	 *
+	 * @param string $slug        Carrier slug.
+	 * @param string $storage_key Field storage key.
+	 * @return array<string, string>
+	 */
+	private function get_wizard_field_dependencies( string $slug, string $storage_key ): array {
+		if ( 'speedy' === $slug && 'sender_office_id' === $storage_key ) {
+			return array( 'send_from' => 'office' );
+		}
+
+		return array();
+	}
+
+	/**
+	 * Normalize manifest select options to value => translated label.
+	 *
+	 * @param string $slug    Carrier slug.
+	 * @param string $key     Field schema key.
+	 * @param array  $options Raw options.
+	 * @return array<string, string>
+	 */
+	private function normalise_wizard_field_options( string $slug, string $key, array $options ): array {
+		if ( empty( $options ) ) {
+			return array();
+		}
+
+		$normalised = array();
+		$is_list    = array_keys( $options ) === range( 0, count( $options ) - 1 );
+		foreach ( $options as $option_value => $option_label ) {
+			$value = $is_list ? (string) $option_label : (string) $option_value;
+			$label = $is_list ? CarrierFieldLabels::get( $slug . '.' . $key . '.' . $value ) : CarrierFieldLabels::get( (string) $option_label );
+
+			if ( $label === (string) $option_label && ! $is_list ) {
+				$label = CarrierFieldLabels::get( $slug . '.' . $key . '.' . $value );
+			}
+
+			$normalised[ $value ] = $label;
+		}
+
+		return $normalised;
+	}
+
+	/**
+	 * Resolve a manifest field description through the label catalog.
+	 *
+	 * @param array<string, mixed> $field Field descriptor.
+	 */
+	private function resolve_field_description( array $field ): string {
+		$description = isset( $field['description'] ) ? (string) $field['description'] : '';
+
+		return '' !== $description ? CarrierFieldLabels::get( $description ) : '';
+	}
+
+	/**
+	 * Get manifest field storage key.
+	 *
+	 * @param array<string, mixed> $field Field descriptor.
+	 */
+	private function field_storage_key( array $field ): string {
+		return (string) ( $field['wire_key'] ?? $field['key'] ?? '' );
+	}
+
+	/**
+	 * Read saved default values for one carrier account settings bag.
+	 *
+	 * @param string               $slug     Carrier slug.
+	 * @param array<string, mixed> $settings Carrier account settings.
+	 * @return array<string, mixed>
+	 */
+	private function get_account_defaults( string $slug, array $settings ): array {
+		$key = $slug . '_defaults';
+
+		return isset( $settings[ $key ] ) && is_array( $settings[ $key ] ) ? $settings[ $key ] : array();
 	}
 
 	/**
@@ -490,7 +716,7 @@ class SetupWizard {
 	 */
 	private function get_carrier_help_text( string $carrier ): string {
 		$texts = array(
-			'econt'   => __( 'Create a free e-Econt account at login.econt.com/register — the same username and password authenticate the API.', 'shipbg-for-woocommerce' ),
+			'econt'   => __( 'Register or log in to the Econt account you will send from at login.econt.com/register. Then open e-Econt: Профил → Интеграция за онлайн магазини → Създай потребителско име и парола. Use that integration username and password here.', 'shipbg-for-woocommerce' ),
 			'speedy'  => __( 'Register as a Speedy client at myspeedy.speedy.bg/signup, then email api.registration@speedy.bg to request API credentials (include your name, company, client number and phone).', 'shipbg-for-woocommerce' ),
 			'boxnow'  => __( 'Become a BoxNow partner at boxnow.bg/get-in-touch. Their team issues your client ID, secret, partner ID and warehouse ID, plus Partner Portal access.', 'shipbg-for-woocommerce' ),
 			'pigeon'  => __( 'Request API access at pigeonexpress.com/contact or call 0700 111 33 — Pigeon will issue your API Key and Secret.', 'shipbg-for-woocommerce' ),
@@ -524,9 +750,10 @@ class SetupWizard {
 		switch ( $carrier ) {
 			case 'econt':
 				$html = sprintf(
-					/* translators: %s: e-Econt registration URL. */
-					__( 'Create a free e-Econt account at <a href="%s" target="_blank" rel="noopener noreferrer">login.econt.com/register</a> — the same username and password authenticate the API.', 'shipbg-for-woocommerce' ),
-					esc_url( 'https://login.econt.com/register' )
+					/* translators: 1: Econt registration/login URL. 2: e-Econt URL. */
+					__( 'Register or log in to the Econt account you will send from at <a href="%1$s" target="_blank" rel="noopener noreferrer">login.econt.com/register</a>. Then open <a href="%2$s" target="_blank" rel="noopener noreferrer">e-Econt</a>: Профил → Интеграция за онлайн магазини → Създай потребителско име и парола. Use that integration username and password here.', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://login.econt.com/register/' ),
+					esc_url( 'https://ee.econt.com/index.php' )
 				);
 				break;
 

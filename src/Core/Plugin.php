@@ -370,8 +370,7 @@ class Plugin {
 		$shipping_zone_setup = new ShippingZoneSetup();
 		$shipping_zone_setup->init_hooks();
 
-		// Recommends enabling WC's "hide shipping costs until address entered" so we
-		// don't query carriers against an empty cart and surface wrong-city pickups.
+		// Requires a deterministic WC default customer location for initial checkout rates.
 		$shipping_calculation_notice = new ShippingCalculationNotice();
 		$shipping_calculation_notice->init_hooks();
 
@@ -733,6 +732,7 @@ class Plugin {
 			'shipbg_setup_wizard_completed',
 			'shipbg_wizard_step',
 			'shipbg_wizard_selected_carriers',
+			CarrierService::OPTION_CHECKOUT_CARRIERS,
 			'shipbg_shipping_zone_setup_done',
 			'shipbg_econt_settings',
 			'shipbg_webhook_secret',

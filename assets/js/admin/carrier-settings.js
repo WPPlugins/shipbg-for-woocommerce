@@ -34,6 +34,10 @@
 	}
 
 	function selectEnhance( $element, options ) {
+		if ( $element.data( 'select2' ) || $element.data( 'selectWoo' ) ) {
+			return true;
+		}
+
 		if ( $.isFunction( $element.selectWoo ) ) {
 			$element.selectWoo( options );
 			return true;
@@ -94,6 +98,17 @@
 		settings[ parts[ 0 ] ][ parts[ 1 ] ] = value;
 	}
 
+	function getCarrierSaveStage( $form ) {
+		if ( $form.data( 'account-id' ) ) {
+			return 'sender';
+		}
+
+		var carrier = String( $form.data( 'carrier' ) || '' );
+		var stagedSenderCarriers = [ 'speedy', 'sameday', 'postone', 'pigeon' ];
+
+		return $.inArray( carrier, stagedSenderCarriers ) !== -1 ? 'auth' : '';
+	}
+
 	function bindCarrierActions() {
 		$( '.shipbg-configure-carrier' ).on( 'click', function() {
 			var carrier = $( this ).data( 'carrier' );
@@ -129,6 +144,7 @@
 				carrier_settings: collectSettings( $form ),
 				is_test: parseInt( $form.data( 'is-test' ), 10 ) ? 1 : 0,
 				account_id: $form.data( 'account-id' ) || '',
+				wizard_stage: getCarrierSaveStage( $form ),
 			} ).then( function( response ) {
 				if ( response.success ) {
 					$result.addClass( 'success' ).text( response.data.message ).show();
@@ -237,6 +253,7 @@
 				window.alert( i18n.failedUpdateCarrierStatus || 'Failed to update carrier status.' );
 			} );
 		} );
+
 	}
 
 	function initDeliveryMethods() {
@@ -398,6 +415,14 @@
 		} );
 	}
 
+	function initEnhancedSelects() {
+		$( 'select.shipbg-enhanced-select' ).each( function() {
+			selectEnhance( $( this ), {
+				width: 'resolve',
+			} );
+		} );
+	}
+
 	function loadDynamicSelect( $select, source, emptyLabel ) {
 		var $form = $select.closest( '.shipbg-carrier-config-form' );
 		var accountId = $form.data( 'account-id' ) || '';
@@ -433,7 +458,7 @@
 					label = item.name || item.code;
 				} else if ( source === 'pickup_points' ) {
 					value = String( item.id );
-					var pickupLabel = item.alias || ( 'Pickup Point ' + item.id );
+					var pickupLabel = item.alias || item.name || ( 'Pickup Point ' + item.id );
 					if ( item.address ) {
 						pickupLabel += ' — ' + item.address;
 					}
@@ -452,6 +477,10 @@
 			if ( storedValue ) {
 				$select.val( storedValue );
 			}
+			$select.trigger( 'change' );
+			selectEnhance( $select, {
+				width: 'resolve',
+			} );
 		} );
 	}
 
@@ -919,6 +948,7 @@
 		initPostOneHsSelect();
 		initPostOneInsurance();
 		initDynamicCredentialSelects();
+		initEnhancedSelects();
 		initSpeedyContracts();
 		initSpeedyServices();
 		initSpeedyDefaults();

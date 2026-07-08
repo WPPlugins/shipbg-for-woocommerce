@@ -17,6 +17,7 @@ use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\CarrierSetupRequirements;
 
 /**
  * Carriers Endpoint class
@@ -382,6 +383,15 @@ class CarriersEndpoint extends RestController {
 			return $this->error_response( 'carrier_unavailable', CarrierService::get_unavailable_message( (string) $carrier ), 400 );
 		}
 
+		if ( 'pigeon' === (string) $carrier ) {
+			foreach ( array( 'pickup_type', 'pickup_office_id' ) as $sender_field ) {
+				if ( array_key_exists( $sender_field, $credentials ) ) {
+					$carrier_settings[ $sender_field ] = $credentials[ $sender_field ];
+					unset( $credentials[ $sender_field ] );
+				}
+			}
+		}
+
 		if ( empty( $account_id ) && empty( $credentials ) ) {
 			return $this->error_response( 'missing_credentials', __( 'Credentials are required.', 'shipbg-for-woocommerce' ), 400 );
 		}
@@ -421,7 +431,7 @@ class CarriersEndpoint extends RestController {
 		}
 
 		$settings_payload = $this->normalise_carrier_settings( (string) $carrier, $carrier_settings );
-		$missing_sender   = 'auth' === $wizard_stage ? array() : $this->missing_sender_fields( $settings_payload );
+		$missing_sender   = in_array( $wizard_stage, array( 'auth', 'settings' ), true ) ? array() : $this->missing_sender_fields( (string) $carrier, $settings_payload, $credentials );
 		if ( ! empty( $missing_sender ) ) {
 			return $this->error_response(
 				'missing_sender',
@@ -500,7 +510,7 @@ class CarriersEndpoint extends RestController {
 	private function sanitize_wizard_stage( string $value ): string {
 		$value = strtolower( trim( $value ) );
 
-		return in_array( $value, array( 'auth', 'sender' ), true ) ? $value : '';
+		return in_array( $value, array( 'auth', 'sender', 'settings' ), true ) ? $value : '';
 	}
 
 	/**
@@ -530,10 +540,7 @@ class CarriersEndpoint extends RestController {
 		}
 
 		if ( isset( $carrier_settings['excluded_countries'] ) ) {
-			$raw_countries                          = trim( (string) $carrier_settings['excluded_countries'] );
-			$settings_payload['excluded_countries'] = '' !== $raw_countries
-				? array_values( array_filter( array_map( 'strtoupper', array_map( 'trim', explode( ',', $raw_countries ) ) ) ) )
-				: array();
+			$settings_payload['excluded_countries'] = self::normalise_country_code_list( $carrier_settings['excluded_countries'] );
 			unset( $carrier_settings['excluded_countries'] );
 		}
 
@@ -563,6 +570,33 @@ class CarriersEndpoint extends RestController {
 			unset( $carrier_settings['pickup_point_id'] );
 		}
 
+		if ( 'pigeon' === $carrier && ( array_key_exists( 'pickup_type', $carrier_settings ) || array_key_exists( 'pickup_office_id', $carrier_settings ) ) ) {
+			$existing_sender_config = isset( $settings_payload['sender_config'] ) && is_array( $settings_payload['sender_config'] )
+				? $settings_payload['sender_config']
+				: array();
+
+			if ( array_key_exists( 'pickup_type', $carrier_settings ) ) {
+				$raw_pickup_type = trim( (string) $carrier_settings['pickup_type'] );
+				if ( '' !== $raw_pickup_type ) {
+					$existing_sender_config['pickup_type'] = $raw_pickup_type;
+				}
+				unset( $carrier_settings['pickup_type'] );
+			}
+
+			if ( array_key_exists( 'pickup_office_id', $carrier_settings ) ) {
+				$raw_pickup_office = trim( (string) $carrier_settings['pickup_office_id'] );
+				if ( '' !== $raw_pickup_office ) {
+					$existing_sender_config['pickup_office_id'] = $raw_pickup_office;
+					if ( empty( $existing_sender_config['pickup_type'] ) ) {
+						$existing_sender_config['pickup_type'] = 'office';
+					}
+				}
+				unset( $carrier_settings['pickup_office_id'] );
+			}
+
+			$settings_payload['sender_config'] = $existing_sender_config;
+		}
+
 		if ( ! empty( $carrier_settings ) ) {
 			$settings_key                      = $carrier . '_defaults';
 			$settings_payload[ $settings_key ] = $carrier_settings;
@@ -572,19 +606,74 @@ class CarriersEndpoint extends RestController {
 	}
 
 	/**
-	 * Return required sender fields that are missing from the account settings.
+	 * Normalize a country-code list coming from either legacy comma text input
+	 * or the multi-select country field.
 	 *
-	 * @param array<string, mixed> $settings Account settings payload.
+	 * @param mixed $value Raw country-code list.
 	 * @return list<string>
 	 */
-	private function missing_sender_fields( array $settings ): array {
+	private static function normalise_country_code_list( $value ): array {
+		$values = is_array( $value ) ? $value : explode( ',', (string) $value );
+		$codes  = array();
+
+		foreach ( $values as $country_code ) {
+			if ( ! is_scalar( $country_code ) ) {
+				continue;
+			}
+
+			$code = strtoupper( trim( (string) $country_code ) );
+			if ( '' !== $code ) {
+				$codes[] = $code;
+			}
+		}
+
+		return array_values( array_unique( $codes ) );
+	}
+
+	/**
+	 * Return required sender fields that are missing from the account settings.
+	 *
+	 * @param string               $carrier Carrier slug.
+	 * @param array<string, mixed> $settings Account settings payload.
+	 * @param array<string, mixed> $credentials Credential payload.
+	 * @return list<string>
+	 */
+	private function missing_sender_fields( string $carrier, array $settings, array $credentials = array() ): array {
 		$sender = isset( $settings['sender'] ) && is_array( $settings['sender'] )
 			? $settings['sender']
 			: array();
 
-		$missing = array();
-		foreach ( array( 'name', 'phone', 'city', 'country_code' ) as $field ) {
+		$missing       = array();
+		$sender_config = isset( $settings['sender_config'] ) && is_array( $settings['sender_config'] )
+			? $settings['sender_config']
+			: array();
+
+		foreach ( CarrierSetupRequirements::required_sender_fields( $carrier, $sender_config, $credentials ) as $field ) {
 			if ( empty( $sender[ $field ] ) ) {
+				$missing[] = $field;
+			}
+		}
+
+		foreach ( CarrierSetupRequirements::required_identity_fields( $carrier, $sender_config, $credentials ) as $field ) {
+			if ( 'sender_account' === $field ) {
+				if ( empty( $sender_config['sender_type'] ) ) {
+					$missing[] = $field;
+				}
+				continue;
+			}
+			if ( 'pickup_point_id' === $field ) {
+				if ( empty( $sender_config['pickup_point_id'] ) ) {
+					$missing[] = $field;
+				}
+				continue;
+			}
+			if ( 'pickup_office_id' === $field ) {
+				if ( empty( $sender_config['pickup_office_id'] ) && empty( $credentials['pickup_office_id'] ) ) {
+					$missing[] = $field;
+				}
+				continue;
+			}
+			if ( empty( $credentials[ $field ] ) ) {
 				$missing[] = $field;
 			}
 		}

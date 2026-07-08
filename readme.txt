@@ -1,44 +1,52 @@
 === ShipBG for WooCommerce ===
 Contributors: sksoft
-Tags: shipping, woocommerce, courier, delivery, bulgaria
+Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.7.4
+Stable tag: 1.7.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Multi-carrier shipping for WooCommerce — Speedy, Econt, BoxNow, Sameday & PostOne with live rates, labels and tracking.
+WooCommerce shipping for Bulgaria: live rates, pickup map, labels and tracking for Speedy, Econt, Pigeon, BoxNow, Sameday and PostOne.
 
 == Description ==
 
-ShipBG for WooCommerce integrates your WooCommerce store with the ShipBG shipping platform, providing access to multiple Bulgarian courier services through a single plugin.
+ShipBG connects your WooCommerce store to the Bulgarian courier accounts you already use.
 
-Connect Speedy (Спиди), Econt (Еконт), BoxNow, Sameday and PostOne to your store and offer real-time shipping rates (доставка), automatic waybills (товарителници), pickup-point and locker selection, and shipment tracking — all from one WooCommerce plugin.
+You connect your own carrier accounts, and the plugin brings live delivery prices, pickup-point selection, waybill creation, label printing and tracking into WooCommerce.
 
-**Features:**
+Supported carriers:
 
-* **Multi-carrier aggregation** — Speedy, Econt Express, PostOne, BoxNow, Sameday, A1 Post, BG Post in one plugin
-* **Live shipping rates** — Real-time rate calculation from all carriers at checkout
-* **Smart pickup point search** — Typo-tolerant search with interactive map picker
-* **Shipment management** — Create shipments, generate labels, and track packages from WooCommerce admin
-* **Bulk operations** — Batch label generation for multiple orders
-* **Customer tracking** — Tracking timeline widget on My Account page
-* **Webhook support** — Auto-registered endpoint with HMAC signature verification for real-time status updates
-* **Returns** — Initiate return shipments from admin
-* **COD support** — Automatic cash-on-delivery amount mapping
-* **Block checkout** — Full support for WooCommerce Blocks checkout via React components
-* **Classic checkout** — jQuery-based delivery type selector and pickup point map
-* **HPOS compatible** — Uses WooCommerce CRUD methods, no direct postmeta access
-* **Setup wizard** — Step-by-step onboarding to connect your ShipBG account and configure carriers
-* **Flexible carrier overrides** — Per-carrier configurable settings and pricing rules
+* Speedy
+* Econt
+* Pigeon
+* BoxNow
+* Sameday
+* PostOne
+
+**Main features:**
+
+* **Live rates in checkout** — show delivery prices from your connected carriers for address, office or locker delivery.
+* **Pickup-point map and search** — customers choose offices and lockers directly in checkout, with typo-tolerant search.
+* **No extra checkout clutter** — ShipBG works with the normal WooCommerce address flow and suggests nearby pickup points when possible.
+* **Waybills from the order screen** — create shipments without copying order data into carrier portals.
+* **PDF and ZPL labels** — print one label or generate labels in bulk for many orders.
+* **COD support** — send cash-on-delivery details to supported carriers while payouts stay under your own carrier contract.
+* **Tracking updates** — sync shipment statuses back to WooCommerce and show customers a tracking timeline.
+* **Returns and cancellation** — start returns or cancel shipments from WooCommerce where the carrier supports it.
+* **Flexible delivery pricing** — set free-shipping thresholds, fixed prices or merchant subsidies by carrier, delivery type, order value or weight.
+* **Checkout resilience** — optional merchant-configured fallback rates can keep checkout available during temporary API or carrier outages.
+* **Classic and Blocks checkout** — supports both WooCommerce checkout experiences.
+* **HPOS compatible** — uses WooCommerce order APIs, not direct postmeta writes.
 
 **Requirements:**
 
 * WordPress 5.0 or higher
 * WooCommerce 8.0 or higher
 * PHP 7.4 or higher
-* A ShipBG account with API credentials
+* A ShipBG account
+* Your own account or contract with each carrier you want to enable
 
 **External Service Usage:**
 
@@ -46,18 +54,18 @@ This plugin relies on the following external services:
 
 1. ShipBG API (https://shipbg.com/api/v1) — Required. This is the core backend the plugin is an integration for.
 
-What it's used for: Real-time shipping rate calculation, shipment creation, label generation, shipment tracking, pickup-point search, address autocomplete/geocoding, and OAuth-based account connection.
+What it's used for: real-time shipping rate calculation, shipment creation, label generation, shipment tracking, pickup-point search, address autocomplete/geocoding, returns, cancellation and account connection.
 
 What data is sent, and when:
 * Order details, customer shipping address (name, street, city, postcode, country, phone, email), and parcel dimensions/weight are sent whenever the merchant calculates rates at checkout or creates a shipment from the admin order screen.
 * Free-text address queries are sent when a customer uses the pickup-point map or address autocomplete at checkout.
-* Shipment IDs are sent when the merchant refreshes tracking status.
+* Shipment IDs are sent when the merchant refreshes tracking status, downloads a label, cancels a shipment or starts a return.
 * A store-identifying OAuth token is sent with every request (configured once during setup).
 
 Terms of Service: https://shipbg.com/terms-and-conditions
 Privacy Policy: https://shipbg.com/privacy-policy
 
-A ShipBG account with API credentials is required for the plugin to function.
+A ShipBG account is required for the plugin to function.
 
 2. OpenStreetMap tile server (https://{s}.tile.openstreetmap.org/) — Browser-side only.
 
@@ -72,24 +80,55 @@ Privacy Policy: https://wiki.osmfoundation.org/wiki/Privacy_Policy
 
 1. Upload the `shipbg-for-woocommerce` folder to the `/wp-content/plugins/` directory.
 2. Activate the plugin through the 'Plugins' menu in WordPress.
-3. Go to WooCommerce > Settings > Shipping > ShipBG to configure your API credentials.
-4. Enable the ShipBG shipping method in your WooCommerce shipping zones.
+3. Open the ShipBG setup wizard and connect your store to your ShipBG account.
+4. Add the carrier accounts you want to use.
+5. Enable the ShipBG shipping method in your WooCommerce shipping zones.
 
 == Frequently Asked Questions ==
 
 = Do I need a ShipBG account? =
 
-Yes, you need an active ShipBG account with API credentials. Visit [shipbg.com](https://shipbg.com) to create one.
+Yes. The plugin connects WooCommerce to the ShipBG API, so an active ShipBG account is required.
+
+= Do I need my own carrier contracts? =
+
+Yes. ShipBG connects your existing carrier accounts. You keep your own Speedy, Econt, Pigeon, BoxNow, Sameday or PostOne account/contract, and the carrier invoices or pays you directly under that relationship.
 
 = Which carriers are supported? =
 
-ShipBG supports multiple Bulgarian courier services including Speedy, Econt, Sameday, BoxNow, PostOne, A1 Post, BG Post. The available carriers depend on your ShipBG account configuration.
+ShipBG currently supports Speedy, Econt, Pigeon, BoxNow, Sameday and PostOne. The exact carriers available in checkout depend on which accounts you connect and enable.
 
 = Does this plugin support WooCommerce Blocks checkout? =
 
-Yes, the plugin fully supports both the classic WooCommerce checkout and the newer Blocks-based checkout.
+Yes. ShipBG supports both classic checkout and WooCommerce Blocks checkout.
+
+= Does ShipBG handle COD payouts? =
+
+No. COD is sent to the supported carrier as part of the shipment request. The carrier pays you directly according to your own carrier contract.
+
+= What happens if a carrier or API is temporarily unavailable? =
+
+The plugin can show an optional fallback delivery rate configured by the merchant, so customers can still complete checkout. Fallback rates are clearly separate from live carrier quotes.
+
+== Screenshots ==
+
+1. Live address-delivery rates in WooCommerce Blocks checkout.
+2. Smart office and locker selection directly in checkout.
+3. Carrier routing by delivery type.
+4. Shipment creation from the WooCommerce order screen.
+5. Tracking status and events after a shipment is created.
+6. Pricing rules and ready-made templates.
 
 == Changelog ==
+
+= 1.7.5 =
+* Adds a checkout exposure summary before finishing setup.
+* Adds direct setup links to carrier settings, pricing rules, and carrier routing.
+* Aligns sender and checkout setup wording between the wizard and carrier settings.
+
+= 1.7.4 =
+* Added Pigeon carrier support.
+* Updated carrier settings and defaults flow.
 
 = 1.6.1 =
 * Fixed: the order delivery-type label now reflects your per-carrier "Send From" setting. Merchants who drop parcels at a carrier office (Send From = Office) previously saw orders labelled "Door to Office"; they now correctly show "Office to Office" (or "Office to Door"). The sender side follows your carrier configuration instead of a hardcoded "Door". This was a label-only issue — the actual sender office was already used when creating the shipment.

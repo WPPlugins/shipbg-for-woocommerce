@@ -10,29 +10,28 @@ declare(strict_types=1);
 
 namespace ShipBG\WooCommerce\Admin;
 
+use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Admin notice recommending the WooCommerce "Hide shipping costs until an
- * address is entered" setting, with a one-click AJAX enable button.
+ * Admin notice requiring a deterministic WooCommerce default customer location.
  *
- * Without this setting, WooCommerce calls every registered shipping method
- * (including ShipBG) as soon as the cart loads. The backend then queries
- * carriers against an empty / store-default address and surfaces pickup
- * points that match no real customer location. Enabling the WC option
- * short-circuits calculate_shipping_for_package() until country + postcode
- * are present.
+ * WooCommerce calls shipping methods before the customer enters an address.
+ * ShipBG uses WooCommerce's default customer location for those initial rate
+ * and pickup-point requests, so the setting must resolve to the shop base
+ * address rather than "no location".
  *
- * Self-resolves the moment the option flips to 'yes' (either via the inline
- * button or directly in WC settings) — no manual dismiss flow needed.
+ * Self-resolves when the setting is fixed. Dismissal hides this advisory
+ * notice only; the setup wizard preflight check still reports the real state.
  *
  * @since 1.0.0
  */
 class ShippingCalculationNotice {
 
-	const WC_OPTION_KEY = 'woocommerce_shipping_cost_requires_address';
-	const AJAX_ACTION   = 'shipbg_enable_shipping_cost_requires_address';
-	const NOTICE_ID     = 'shipping_calc';
+	const WC_OPTION_KEY = DefaultCustomerLocation::OPTION_KEY;
+	const AJAX_ACTION   = 'shipbg_use_shop_base_customer_location';
+	const NOTICE_ID     = 'default_customer_location';
 
 	/**
 	 * Register WordPress hooks.
@@ -54,22 +53,20 @@ class ShippingCalculationNotice {
 			return;
 		}
 
-		if ( 'yes' === get_option( self::WC_OPTION_KEY, 'no' ) ) {
+		if ( DefaultCustomerLocation::is_configured() ) {
 			return;
 		}
 
-		// Some merchants deliberately keep the WC option off and don't want to
-		// be nagged. Honour a persistent dismissal.
 		if ( DismissibleNotices::is_dismissed( self::NOTICE_ID ) ) {
 			return;
 		}
 
-		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=shipping&section=options' );
+		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=general' );
 		$ajax_url     = admin_url( 'admin-ajax.php' );
 		$nonce        = wp_create_nonce( self::AJAX_ACTION );
 
 		$script = '(function($){'
-			. '$(document).on("click",".shipbg-enable-requires-address-btn",function(e){'
+			. '$(document).on("click",".shipbg-use-shop-base-location-btn",function(e){'
 			. 'e.preventDefault();'
 			. 'var $btn=$(this);'
 			. 'var original=$btn.text();'
@@ -92,32 +89,29 @@ class ShippingCalculationNotice {
 		?>
 		<div class="notice notice-warning" <?php echo wp_kses_post( DismissibleNotices::container_attrs( self::NOTICE_ID ) ); ?>>
 			<p>
-				<strong><?php esc_html_e( 'ShipBG: Shipping rates may show a wrong default location at checkout', 'shipbg-for-woocommerce' ); ?></strong>
+				<strong><?php esc_html_e( 'ShipBG: Set WooCommerce default customer location', 'shipbg-for-woocommerce' ); ?></strong>
 			</p>
 			<p>
-				<?php esc_html_e( 'WooCommerce calculates shipping as soon as the cart loads — even before the customer has entered an address. ShipBG then queries carriers (Econt, Speedy…) against your store\'s default location, so customers may briefly see a pickup office in the wrong city.', 'shipbg-for-woocommerce' ); ?>
+				<?php esc_html_e( 'ShipBG needs WooCommerce to provide a default customer location before the customer enters an address. Set it to your shop base address so initial pickup options and rates stay selectable.', 'shipbg-for-woocommerce' ); ?>
 			</p>
 			<p>
-				<?php esc_html_e( 'Recommended: enable "Hide shipping costs until an address is entered" in WooCommerce → Settings → Shipping → Shipping options.', 'shipbg-for-woocommerce' ); ?>
+				<?php esc_html_e( 'The setup wizard will keep this check incomplete until WooCommerce default customer location uses the shop base address.', 'shipbg-for-woocommerce' ); ?>
 			</p>
 			<p>
-				<button type="button" class="button button-primary shipbg-enable-requires-address-btn">
-					<?php esc_html_e( 'Enable for me', 'shipbg-for-woocommerce' ); ?>
+				<button type="button" class="button button-primary shipbg-use-shop-base-location-btn">
+					<?php esc_html_e( 'Use shop base address', 'shipbg-for-woocommerce' ); ?>
 				</button>
 				<a href="<?php echo esc_url( $settings_url ); ?>" class="button button-secondary">
-					<?php esc_html_e( 'Or open shipping options', 'shipbg-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Open WooCommerce settings', 'shipbg-for-woocommerce' ); ?>
 				</a>
 				<?php echo wp_kses_post( DismissibleNotices::dismiss_button() ); ?>
-			</p>
-			<p class="description">
-				<?php esc_html_e( 'Affects Classic Checkout only — Blocks Checkout always calculates on load.', 'shipbg-for-woocommerce' ); ?>
 			</p>
 		</div>
 		<?php
 	}
 
 	/**
-	 * AJAX handler — flips the WC option to 'yes'.
+	 * AJAX handler — sets WooCommerce default customer location to shop base.
 	 *
 	 * @return void
 	 */
@@ -128,8 +122,12 @@ class ShippingCalculationNotice {
 			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'shipbg-for-woocommerce' ) ), 403 );
 		}
 
-		update_option( self::WC_OPTION_KEY, 'yes' );
+		DefaultCustomerLocation::use_shop_base_address();
 
-		wp_send_json_success();
+		wp_send_json_success(
+			array(
+				'default_location_configured' => DefaultCustomerLocation::is_configured(),
+			)
+		);
 	}
 }

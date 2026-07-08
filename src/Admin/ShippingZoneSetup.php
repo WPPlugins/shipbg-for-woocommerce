@@ -299,6 +299,10 @@ class ShippingZoneSetup {
 	 * @return bool True when ShipBG is configured in a zone.
 	 */
 	public static function is_configured(): bool {
+		if ( ! class_exists( '\WC_Shipping_Zone' ) || ! class_exists( '\WC_Shipping_Zones' ) ) {
+			return false;
+		}
+
 		return ( new self() )->shipbg_exists_in_any_zone();
 	}
 }

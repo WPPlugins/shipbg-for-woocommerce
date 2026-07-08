@@ -471,6 +471,7 @@
 .shipbg-carrier-field input[type="text"],
 .shipbg-carrier-field input[type="password"],
 .shipbg-carrier-field input[type="number"],
+.shipbg-carrier-field select,
 .shipbg-carrier-field input.regular-text,
 .shipbg-carrier-field .shipbg-credential-input,
 .shipbg-carrier-field .regular-text {
@@ -478,6 +479,71 @@
 	max-width: 100% !important;
 	box-sizing: border-box !important;
 	min-width: 0;
+}
+
+.shipbg-carrier-field .select2-container,
+.shipbg-carrier-field .selectWoo-container {
+	width: 100% !important;
+}
+
+.shipbg-carrier-settings-section,
+.shipbg-carrier-sender {
+	margin-top: 16px;
+	padding: 14px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.shipbg-carrier-settings-section h4,
+.shipbg-carrier-sender h4 {
+	margin: 0 0 10px;
+	font-size: 14px;
+	line-height: 1.35;
+}
+
+.shipbg-carrier-settings-section .shipbg-carrier-field + .shipbg-carrier-field,
+.shipbg-carrier-sender .shipbg-carrier-field + .shipbg-carrier-field {
+	margin-top: 10px;
+}
+
+.shipbg-checkout-pricing-notice {
+	margin: 0 0 16px;
+	padding: 14px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.shipbg-checkout-pricing-notice h3 {
+	margin: 0 0 8px;
+	font-size: 14px;
+	line-height: 1.35;
+}
+
+.shipbg-checkout-pricing-notice p {
+	margin: 0 0 10px;
+	color: #50575e;
+	line-height: 1.45;
+}
+
+.shipbg-checkout-exposure-summary-list {
+	display: grid;
+	gap: 6px;
+	margin-top: 10px;
+}
+
+.shipbg-checkout-exposure-summary-row {
+	display: grid;
+	grid-template-columns: minmax(130px, 180px) 1fr;
+	gap: 10px;
+	align-items: start;
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+.shipbg-checkout-exposure-summary-row strong {
+	color: #1d2327;
 }
 
 .shipbg-carrier-actions {
@@ -659,7 +725,10 @@
 }
 
 .shipbg-wizard-finish-wrap {
-	text-align: center;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 10px;
 	margin-top: 24px;
 }
 
@@ -1165,7 +1234,8 @@
 	margin: 4px 0 0;
 	font-size: 12px;
 	color: #646970;
-	font-style: italic;
+	font-style: normal;
+	line-height: 1.45;
 }
 
 /* Hide "Run again" button + debug details until first verification completes */

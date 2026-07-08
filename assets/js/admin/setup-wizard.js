@@ -3,6 +3,8 @@
 
 	var config = window.shipbgWizard || {};
 	var settings = window.shipbgSettings || {};
+	var restBase = ( window.shipbg_rest && window.shipbg_rest.base_url ) ? window.shipbg_rest.base_url : '/wp-json/shipbg/v1/';
+	var restNonce = ( window.shipbg_rest && window.shipbg_rest.rest_nonce ) ? window.shipbg_rest.rest_nonce : '';
 
 	var currentStep = 1;
 	var totalSteps = 6;
@@ -22,16 +24,22 @@
 	// collapsed if the env-side has saved credentials, expanded otherwise.
 	var editingState = {};
 
-	// Carrier-specific identifier key used to render "Connected as X" in the collapsed summary.
-	var summaryKeyByCarrier = {
-		econt: 'username',
-		speedy: 'username',
-		boxnow: 'partner_id',
-		sameday: 'username',
-		bgpost: 'portal_username',
-		a1post: 'username',
-		postone: 'client_id',
-	};
+	function shouldEnhanceSelect( field, isDynamic ) {
+		var options = field && field.options ? Object.keys( field.options ) : [];
+		return !! isDynamic || options.length > 5;
+	}
+
+	function getSelectClass( field, isDynamic ) {
+		return shouldEnhanceSelect( field, isDynamic ) ? 'wc-enhanced-select' : '';
+	}
+
+	function getAutocompleteValue( type ) {
+		return ( type || '' ).toLowerCase() === 'password' ? 'new-password' : 'off';
+	}
+
+	function getNoAutofillName() {
+		return 'sbg_na_' + Date.now().toString( 36 ) + '_' + Math.random().toString( 36 ).slice( 2, 10 );
+	}
 
 	function init() {
 		currentStep = parseInt( $( '.shipbg-step-item.is-active' ).data( 'step' ), 10 ) || 1;
@@ -134,8 +142,8 @@
 			// carriers immediately see they must Re-test each one.
 			$next.prop( 'disabled', true ).attr( 'title', config.i18n.nextDisabledReason || 'Save and verify every selected carrier before continuing.' );
 			$configError.toggle( hasUnverifiedSavedCarrier() );
-		} else {
-			$next.prop( 'disabled', true ).attr( 'title', config.i18n.senderNextDisabledReason || 'Complete sender details before continuing.' );
+		} else if ( currentStep === 4 ) {
+			$next.prop( 'disabled', true ).attr( 'title', config.i18n.senderNextDisabledReason || 'Complete sender information before continuing.' );
 			$senderError.show();
 		}
 	}
@@ -241,7 +249,7 @@
 
 		$.each( config.carriers || {}, function ( slug, info ) {
 			var unavailable = !! info.unavailable;
-			var preselected = ! unavailable && ( info.has_credentials || ( selectedCarriers.indexOf( slug ) !== -1 ) );
+			var preselected = ! unavailable && ( selectedCarriers.indexOf( slug ) !== -1 );
 			var selectedClass = preselected ? ' is-selected' : '';
 			var unavailableClass = unavailable ? ' is-unavailable' : '';
 			var checked = preselected ? ' checked' : '';
@@ -252,7 +260,7 @@
 				: '';
 			var html =
 				'<label class="shipbg-carrier-card' + selectedClass + unavailableClass + '" data-slug="' + slug + '">' +
-				'<input type="checkbox" class="shipbg-carrier-check" value="' + slug + '"' + checked + disabled + ' />' +
+				'<input type="checkbox" class="shipbg-carrier-check" value="' + slug + '"' + checked + disabled + ' autocomplete="off" />' +
 				'<img class="shipbg-carrier-logo" src="' + escapeHtml( logoUrl ) + '" alt="" />' +
 				'<span class="shipbg-carrier-name">' + escapeHtml( info.name ) + '</span>' +
 				badge +
@@ -293,7 +301,7 @@
 			if ( ! info || info.unavailable ) {
 				return;
 			}
-			var fields = filterCarrierFieldsForStage( ( config.carrierFields || {} )[ slug ] || {}, 'auth' );
+			var fields = filterCarrierFieldsForStage( ( config.carrierFields || {} )[ slug ] || {}, 'auth', slug );
 			var defaultSandbox = !! ( info.has_sandbox_credentials && ! info.has_prod_credentials );
 			var hasActiveAccount = defaultSandbox ? !! info.sandbox_account_id : !! info.account_id;
 			if ( hasActiveAccount ) {
@@ -310,15 +318,15 @@
 			$.each( fields, function ( key, field ) {
 				var type = field.type || 'text';
 				var isDynamic = 'select' === type && !! field.dynamic_source;
+				var settingsAttr = ( field.settings_field || field.sender_config_field ) ? ' data-settings-field="1"' : '';
 				html += '<div class="shipbg-carrier-field' + ( isDynamic ? ' shipbg-carrier-field--dynamic' : '' ) + '">';
 				html += '<label>' + escapeHtml( field.label ) + '</label>';
 				if ( 'select' === type ) {
 					var dynAttr = isDynamic ? ' data-dynamic-source="' + escapeHtml( String( field.dynamic_source ) ) + '"' : '';
 					var emptyLabelAttr = field.dynamic_empty_label ? ' data-dynamic-empty-label="' + escapeHtml( String( field.dynamic_empty_label ) ) + '"' : '';
-					var settingsAttr = field.settings_field ? ' data-settings-field="1"' : '';
-					html += '<select class="shipbg-credential-input regular-text" data-key="' + key + '"' + dynAttr + emptyLabelAttr + settingsAttr + ( isDynamic ? ' disabled' : '' ) + '>';
+					html += '<select class="' + getSelectClass( field, isDynamic ) + ' shipbg-credential-input regular-text" data-key="' + key + '"' + dynAttr + emptyLabelAttr + settingsAttr + ' autocomplete="off"' + ( isDynamic ? ' disabled' : '' ) + '>';
 					if ( isDynamic ) {
-						var loadingLabel = field.dynamic_empty_label || config.i18n.dynamicLoading || ( field.description || 'Save credentials first to populate.' );
+						var loadingLabel = field.dynamic_empty_label || config.i18n.dynamicLoading || ( field.description || 'Loading options...' );
 						html += '<option value="">' + escapeHtml( String( loadingLabel ) ) + '</option>';
 					} else {
 						var options = field.options || {};
@@ -334,7 +342,7 @@
 						html += '<p class="shipbg-field-description">' + escapeHtml( String( field.description ) ) + '</p>';
 					}
 				} else {
-					html += '<input type="' + type + '" class="shipbg-credential-input regular-text" data-key="' + key + '" />';
+					html += '<input type="' + type + '" class="shipbg-credential-input regular-text" data-key="' + key + '"' + settingsAttr + ' autocomplete="' + getAutocompleteValue( type ) + '" />';
 				}
 				html += '</div>';
 			} );
@@ -343,7 +351,7 @@
 			if ( info.supports_sandbox === true ) {
 				html += '<div class="shipbg-carrier-sandbox">';
 				html += '<label class="shipbg-sandbox-label">';
-				html += '<input type="checkbox" class="shipbg-sandbox-check"' + ( defaultSandbox ? ' checked' : '' ) + ' /> ';
+				html += '<input type="checkbox" class="shipbg-sandbox-check"' + ( defaultSandbox ? ' checked' : '' ) + ' autocomplete="off" /> ';
 				html += escapeHtml( config.i18n.useSandbox || 'Use sandbox/test mode' );
 				html += '</label>';
 				html += '</div>';
@@ -369,7 +377,9 @@
 			html += '</div>';
 			$container.append( html );
 
-			populateCredentialFields( $container.find( '.shipbg-carrier-config[data-slug="' + slug + '"]' ), info, defaultSandbox, 'auth' );
+			var $card = $container.find( '.shipbg-carrier-config[data-slug="' + slug + '"]' );
+			populateCredentialFields( $card, info, defaultSandbox, 'auth' );
+			initializeEnhancedSelects( $card );
 		} );
 
 		$container.off( 'click.shipbg-save click.shipbg-remove click.shipbg-edit click.shipbg-retest click.shipbg-cancel change.shipbg-sandbox change.shipbg-dynamic' );
@@ -407,6 +417,7 @@
 			// old red lines persist after env toggle and re-flow next to the buttons.
 			$card.find( '.shipbg-carrier-msg' ).empty().removeClass( 'is-error is-success is-stale' );
 			populateCredentialFields( $card, info, $( this ).is( ':checked' ), 'auth' );
+			initializeEnhancedSelects( $card );
 			refreshNextButton();
 		} );
 		$container.on( 'change.shipbg-dynamic', '.shipbg-credential-input[data-dynamic-source]', function () {
@@ -436,44 +447,17 @@
 			if ( ! info || info.unavailable ) {
 				return;
 			}
-			var fields = filterCarrierFieldsForStage( ( config.carrierFields || {} )[ slug ] || {}, 'sender' );
+			var fields = filterCarrierFieldsForStage( ( config.carrierFields || {} )[ slug ] || {}, 'sender', slug );
 			var defaultSandbox = !! ( info.has_sandbox_credentials && ! info.has_prod_credentials );
-			var html = '<div class="shipbg-carrier-config shipbg-carrier-sender-config" data-slug="' + slug + '" data-account-id="' + ( info.account_id || '' ) + '" data-sandbox-account-id="' + ( info.sandbox_account_id || '' ) + '">';
+			var html = '<div class="shipbg-carrier-config shipbg-carrier-sender-config" data-slug="' + slug + '" data-account-id="' + ( info.account_id || '' ) + '" data-sandbox-account-id="' + ( info.sandbox_account_id || '' ) + '" data-is-test="' + ( defaultSandbox ? '1' : '0' ) + '">';
 			html += '<div class="shipbg-carrier-config-header">';
 			html += '<strong>' + escapeHtml( info.name ) + '</strong>';
 			html += '<span class="shipbg-carrier-status"></span>';
 			html += '</div>';
-			html += renderSenderFields();
-			if ( Object.keys( fields ).length ) {
-				html += '<div class="shipbg-carrier-fields shipbg-carrier-identity-fields">';
-				$.each( fields, function ( key, field ) {
-					var isDynamic = !! field.dynamic_source;
-					html += '<div class="shipbg-carrier-field' + ( isDynamic ? ' shipbg-carrier-field--dynamic' : '' ) + '">';
-					html += '<label>' + escapeHtml( field.label ) + '</label>';
-					var dynAttr = isDynamic ? ' data-dynamic-source="' + escapeHtml( String( field.dynamic_source ) ) + '"' : '';
-					var emptyLabelAttr = field.dynamic_empty_label ? ' data-dynamic-empty-label="' + escapeHtml( String( field.dynamic_empty_label ) ) + '"' : '';
-					var settingsAttr = field.settings_field ? ' data-settings-field="1"' : '';
-					html += '<select class="shipbg-credential-input regular-text" data-key="' + key + '"' + dynAttr + emptyLabelAttr + settingsAttr + ( isDynamic ? ' disabled' : '' ) + '>';
-					var loadingLabel = field.dynamic_empty_label || config.i18n.dynamicLoading || ( field.description || 'Save credentials first to populate.' );
-					html += '<option value="">' + escapeHtml( String( loadingLabel ) ) + '</option>';
-					html += '</select>';
-					if ( field.description ) {
-						html += '<p class="shipbg-field-description">' + escapeHtml( String( field.description ) ) + '</p>';
-					}
-					html += '</div>';
-				} );
-				html += '</div>';
-			}
-			if ( info.supports_sandbox === true ) {
-				html += '<div class="shipbg-carrier-sandbox">';
-				html += '<label class="shipbg-sandbox-label">';
-				html += '<input type="checkbox" class="shipbg-sandbox-check"' + ( defaultSandbox ? ' checked' : '' ) + ' /> ';
-				html += escapeHtml( config.i18n.useSandbox || 'Use sandbox/test mode' );
-				html += '</label>';
-				html += '</div>';
-			}
+			html += renderSenderSetupSection( slug, info, defaultSandbox, fields );
+			html += renderSenderFields( slug, info, defaultSandbox );
 			html += '<div class="shipbg-carrier-actions">';
-			html += '<button type="button" class="button button-primary shipbg-save-sender">' + escapeHtml( i18n.saveSenderDetails || 'Save sender details' ) + '</button>';
+			html += '<button type="button" class="button button-primary shipbg-save-sender">' + escapeHtml( i18n.saveSenderDetails || 'Save sender information' ) + '</button>';
 			html += '<button type="button" class="button-link shipbg-remove-carrier">' + escapeHtml( i18n.remove || 'Remove' ) + '</button>';
 			html += '<span class="shipbg-carrier-msg" aria-live="polite"></span>';
 			html += '</div>';
@@ -482,10 +466,12 @@
 
 			var $card = $container.find( '.shipbg-carrier-config[data-slug="' + slug + '"]' );
 			populateCredentialFields( $card, info, defaultSandbox, 'sender' );
+			initializeSettingWidgets( $card );
+			initializeEnhancedSelects( $card );
 			updateSenderCardState( $card );
 		} );
 
-		$container.off( 'click.shipbg-save-sender click.shipbg-remove change.shipbg-sandbox change.shipbg-dynamic input.shipbg-sender' );
+		$container.off( 'click.shipbg-save-sender click.shipbg-remove change.shipbg-dynamic change.shipbg-sender input.shipbg-sender' );
 		$container.on( 'click.shipbg-save-sender', '.shipbg-save-sender', function () {
 			var $card = $( this ).closest( '.shipbg-carrier-config' );
 			saveSenderDetails( $card );
@@ -494,18 +480,10 @@
 			var $card = $( this ).closest( '.shipbg-carrier-config' );
 			removeCarrier( $card );
 		} );
-		$container.on( 'change.shipbg-sandbox', '.shipbg-sandbox-check', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			var slug = $card.data( 'slug' );
-			var info = config.carriers[ slug ];
-			delete senderReadyCarriers[ slug ];
-			$card.removeData( 'shipbg-sender-dirty' );
-			$card.find( '.shipbg-carrier-msg' ).empty().removeClass( 'is-error is-success is-stale' );
-			populateCredentialFields( $card, info, $( this ).is( ':checked' ), 'sender' );
-			updateSenderCardState( $card );
-			refreshNextButton();
-		} );
-		$container.on( 'change.shipbg-dynamic input.shipbg-sender', '.shipbg-credential-input[data-dynamic-source], .shipbg-sender-input', function () {
+		$container.on( 'change.shipbg-dynamic change.shipbg-sender input.shipbg-sender change.shipbg-settings input.shipbg-settings', '.shipbg-carrier-identity-fields .shipbg-credential-input, .shipbg-sender-input, .shipbg-setting-input', function () {
+			if ( $( this ).data( 'shipbg-loading-options' ) ) {
+				return;
+			}
 			var $card = $( this ).closest( '.shipbg-carrier-config' );
 			var slug = $card.data( 'slug' );
 			delete senderReadyCarriers[ slug ];
@@ -515,9 +493,90 @@
 		refreshNextButton();
 	}
 
-	function filterCarrierFieldsForStage( fields, stage ) {
+	function renderSenderSetupSection( slug, info, isTest, credentialFields ) {
+		var i18n = config.i18n || {};
+		var settingsFields = ( getCarrierSetupSection( slug ).sender_setup_settings || [] );
+		if ( ! Object.keys( credentialFields || {} ).length && ! settingsFields.length ) {
+			return '';
+		}
+
+		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
+		var defaults = getCarrierDefaults( info, isTest );
+		var html = '<div class="shipbg-carrier-settings-section shipbg-carrier-settings-section--sender-setup shipbg-carrier-identity-fields">';
+		html += '<h4>' + escapeHtml( i18n.senderSetup || 'Sender setup' ) + '</h4>';
+		html += '<p class="shipbg-field-description">' + escapeHtml( i18n.senderSetupHelp || 'Choose how this carrier collects parcels from you, and select the registered sender location or profile when required.' ) + '</p>';
+
+		$.each( credentialFields || {}, function ( key, field ) {
+			var value = senderConfig[ key ] != null ? senderConfig[ key ] : ( field[ 'default' ] != null ? field[ 'default' ] : '' );
+			html += renderCredentialSetupField( key, field, value, true );
+		} );
+
+		$.each( settingsFields, function ( _, field ) {
+			html += renderSettingField( field, getFieldValue( field, defaults ) );
+		} );
+
+		html += '</div>';
+		return html;
+	}
+
+	function renderCredentialSetupField( key, field, value, required ) {
+		var type = field.type || 'text';
+		var isDynamic = 'select' === type && !! field.dynamic_source;
+		var requiredMark = required ? ' *' : '';
+		var settingsAttr = ( field.settings_field || field.sender_config_field ) ? ' data-settings-field="1"' : '';
+		var html = '<div class="shipbg-carrier-field' + ( isDynamic ? ' shipbg-carrier-field--dynamic' : '' ) + '">';
+		html += '<label>' + escapeHtml( field.label || key ) + requiredMark + '</label>';
+
+		if ( 'select' === type ) {
+			var dynAttr = isDynamic ? ' data-dynamic-source="' + escapeHtml( String( field.dynamic_source ) ) + '"' : '';
+			var emptyLabelAttr = field.dynamic_empty_label ? ' data-dynamic-empty-label="' + escapeHtml( String( field.dynamic_empty_label ) ) + '"' : '';
+			html += '<select class="' + getSelectClass( field, isDynamic ) + ' shipbg-credential-input regular-text" data-key="' + escapeHtml( key ) + '"' + dynAttr + emptyLabelAttr + settingsAttr + ' autocomplete="off"' + ( isDynamic ? ' disabled' : '' ) + '>';
+			if ( isDynamic ) {
+				var loadingLabel = field.dynamic_empty_label || config.i18n.dynamicLoading || ( field.description || 'Loading options...' );
+				html += '<option value="">' + escapeHtml( String( loadingLabel ) ) + '</option>';
+			} else {
+				var options = field.options || {};
+				var selectedValue = value != null ? String( value ) : '';
+				html += '<option value="">' + escapeHtml( field.empty_label || config.i18n.dynamicEmpty || '— Select —' ) + '</option>';
+				$.each( options, function ( optionValue, optionLabel ) {
+					var optValue = String( optionValue );
+					var selected = selectedValue === optValue ? ' selected' : '';
+					html += '<option value="' + escapeHtml( optValue ) + '"' + selected + '>' + escapeHtml( String( optionLabel ) ) + '</option>';
+				} );
+			}
+			html += '</select>';
+		} else {
+			html += '<input type="' + escapeHtml( type ) + '" class="shipbg-credential-input regular-text" data-key="' + escapeHtml( key ) + '"' + settingsAttr + ' value="' + escapeHtml( value || '' ) + '" autocomplete="' + getAutocompleteValue( type ) + '" />';
+		}
+
+		if ( field.description ) {
+			html += '<p class="shipbg-field-description">' + escapeHtml( String( field.description ) ) + '</p>';
+		}
+		html += '</div>';
+		return html;
+	}
+
+	function filterCarrierFieldsForStage( fields, stage, slug ) {
 		var filtered = {};
+		var sections = ( config.carrierFieldSections || {} )[ slug ] || {};
+		var targetSection = stage === 'sender' ? 'sender_setup' : 'authentication';
+
 		$.each( fields || {}, function ( key, field ) {
+			var mappedSection = sections[ key ] || '';
+			if ( mappedSection ) {
+				if ( mappedSection === targetSection ) {
+					filtered[ key ] = field;
+				}
+				return;
+			}
+
+			var explicitStage = field.wizard_stage || field.stage || '';
+			if ( explicitStage ) {
+				if ( explicitStage === stage ) {
+					filtered[ key ] = field;
+				}
+				return;
+			}
 			var isSenderIdentity = !! field.dynamic_source;
 			if ( stage === 'sender' && isSenderIdentity ) {
 				filtered[ key ] = field;
@@ -535,7 +594,7 @@
 		var hasUnset = false;
 		Object.keys( fields ).forEach( function ( key ) {
 			var field = fields[ key ];
-			if ( ! field || ! field.dynamic_source ) {
+			if ( ! field || ( ! field.dynamic_source && field.wizard_stage !== 'sender' && field.stage !== 'sender' ) ) {
 				return;
 			}
 			var value = senderConfig[ key ];
@@ -554,25 +613,127 @@
 		return hasUnset;
 	}
 
-	function renderSenderFields() {
+	function getCarrierSetupSection( slug ) {
+		return ( config.carrierSetupSections || {} )[ slug ] || {};
+	}
+
+	function getCarrierDefaults( info, isTest ) {
+		return $.extend( {}, isTest ? ( info.sandbox_defaults || {} ) : ( info.production_defaults || {} ) );
+	}
+
+	function getFieldValue( field, defaults ) {
+		var key = field.storage_key || field.key || '';
+		if ( key && defaults && defaults[ key ] != null ) {
+			return String( defaults[ key ] );
+		}
+		if ( field[ 'default' ] != null && ! Array.isArray( field[ 'default' ] ) ) {
+			return String( field[ 'default' ] );
+		}
+		return '';
+	}
+
+	function renderSettingField( field, value ) {
+		var type = String( field.type || 'text' );
+		var key = String( field.storage_key || field.key || '' );
+		var label = field.label || key;
+		var description = field.description || '';
+		var appliesWhen = field.applies_when ? JSON.stringify( field.applies_when ) : '';
+		var wrapperAttr = appliesWhen ? ' data-applies-when="' + escapeHtml( appliesWhen ) + '"' : '';
+		var html = '<div class="shipbg-carrier-field shipbg-setting-field-wrap"' + wrapperAttr + '>';
+		if ( type !== 'checkbox' && type !== 'boolean' ) {
+			html += '<label>' + escapeHtml( label ) + '</label>';
+		}
+
+		if ( type === 'select' ) {
+			html += '<select class="' + getSelectClass( field, false ) + ' shipbg-setting-input regular-text" data-key="' + escapeHtml( key ) + '" autocomplete="off">';
+			html += '<option value="">' + escapeHtml( field.empty_label || config.i18n.dynamicEmpty || '— Select —' ) + '</option>';
+			$.each( field.options || {}, function ( optionValue, optionLabel ) {
+				var optValue = String( optionValue );
+				var selected = String( value ) === optValue ? ' selected' : '';
+				html += '<option value="' + escapeHtml( optValue ) + '"' + selected + '>' + escapeHtml( String( optionLabel ) ) + '</option>';
+			} );
+			html += '</select>';
+		} else if ( type === 'checkbox' || type === 'boolean' ) {
+			var checked = value && value !== '0' && value !== 'false' ? ' checked' : '';
+			html += '<label class="shipbg-checkbox-label"><input type="checkbox" class="shipbg-setting-input" data-key="' + escapeHtml( key ) + '" value="1"' + checked + ' autocomplete="off" /> ' + escapeHtml( label ) + '</label>';
+		} else if ( type === 'office_search' ) {
+			html += '<select class="wc-enhanced-select shipbg-setting-input shipbg-office-search-input regular-text" data-key="' + escapeHtml( key ) + '" data-selected-office="' + escapeHtml( value ) + '" autocomplete="off">';
+			if ( value ) {
+				html += '<option value="' + escapeHtml( value ) + '" selected>' + escapeHtml( value ) + '</option>';
+			}
+			html += '</select>';
+			html += '<p class="shipbg-office-search-error shipbg-field-description" style="display:none;color:#b32d2e;"></p>';
+		} else if ( type === 'async_select' && key === 'cod_agreement_num' ) {
+			html += '<select class="wc-enhanced-select shipbg-setting-input shipbg-econt-agreement-input regular-text" data-key="' + escapeHtml( key ) + '" data-selected-value="' + escapeHtml( value ) + '" autocomplete="off">';
+			html += '<option value="">' + escapeHtml( field.empty_label || config.i18n.none || 'None' ) + '</option>';
+			if ( value ) {
+				html += '<option value="' + escapeHtml( value ) + '" selected>' + escapeHtml( value ) + '</option>';
+			}
+			html += '</select>';
+		} else {
+			var inputType = type === 'number' ? 'number' : ( type === 'date' ? 'date' : 'text' );
+			html += '<input type="' + inputType + '" class="shipbg-setting-input regular-text" data-key="' + escapeHtml( key ) + '" value="' + escapeHtml( value ) + '" autocomplete="off" />';
+		}
+
+		if ( description && type !== 'checkbox' && type !== 'boolean' ) {
+			html += '<p class="shipbg-field-description">' + escapeHtml( description ) + '</p>';
+		}
+		html += '</div>';
+		return html;
+	}
+
+	function populateSettingFields( $card, info, isTest ) {
+		var defaults = getCarrierDefaults( info, isTest );
+
+		$card.find( '.shipbg-setting-input' ).each( function () {
+			var $input = $( this );
+			var key = String( $input.data( 'key' ) || '' );
+			var value = key && defaults[ key ] != null ? String( defaults[ key ] ) : String( $input.data( 'selected-office' ) || $input.data( 'selected-value' ) || $input.val() || '' );
+
+			if ( $input.is( ':checkbox' ) ) {
+				$input.prop( 'checked', value && value !== '0' && value !== 'false' );
+				return;
+			}
+
+			if ( value ) {
+				$input.val( value );
+				if ( $input.hasClass( 'shipbg-office-search-input' ) && ! $input.find( 'option[value="' + value + '"]' ).length ) {
+					$input.append( $( '<option>' ).val( value ).text( value ) );
+				}
+			}
+		} );
+	}
+
+	function renderSenderFields( slug, info, isTest ) {
+		var i18n = config.i18n || {};
 		var fields = {
 			name: 'Name',
 			company: 'Company',
 			phone: 'Phone',
 			email: 'Email',
-			country_code: 'Country Code',
+			country_code: i18n.country || 'Country',
 			city: 'City',
 			postal_code: 'Postal Code',
 			street: 'Street',
 			street_number: 'Street Number',
 		};
-		var required = { name: true, phone: true, country_code: true, city: true };
-		var i18n = config.i18n || {};
-		var html = '<div class="shipbg-carrier-sender"><h4>' + escapeHtml( i18n.pickupSenderAddress || 'Pickup / sender address' ) + '</h4><p class="shipbg-field-description">' + escapeHtml( i18n.senderAddressHelp || 'Physical pickup / sender address for this carrier account.' ) + '</p>';
+		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
+		var required = {};
+		getRequiredSenderFields( slug, senderConfig ).forEach( function ( key ) {
+			required[ key ] = true;
+		} );
+		var html = '<div class="shipbg-carrier-sender"><h4>' + escapeHtml( i18n.pickupSenderAddress || 'Sender information' ) + '</h4><p class="shipbg-field-description">' + escapeHtml( i18n.senderAddressHelp || 'Enter the sender contact details ShipBG sends to this carrier. For courier pickup, the carrier uses this address as the pickup location. If you drop parcels at an office or warehouse, select that sender location in Sender setup above. These details should match the sender registered with the carrier.' ) + '</p>';
 		$.each( fields, function ( key, label ) {
 			html += '<div class="shipbg-carrier-field">';
 			html += '<label>' + escapeHtml( label ) + ( required[ key ] ? ' *' : '' ) + '</label>';
-			html += '<input type="' + ( key === 'email' ? 'email' : 'text' ) + '" class="shipbg-sender-input regular-text" data-key="' + key + '" />';
+			if ( key === 'country_code' ) {
+				html += '<select class="wc-enhanced-select shipbg-sender-input shipbg-sender-country-select regular-text" data-key="' + key + '" name="' + getNoAutofillName( slug, key ) + '" autocomplete="off">';
+				html += '<option value="">' + escapeHtml( i18n.selectCountry || 'Select country' ) + '</option>';
+				html += renderCountryOptions( '' );
+				html += '</select>';
+			} else {
+				html += '<input type="text" class="shipbg-sender-input regular-text" data-key="' + key + '" name="' + getNoAutofillName( slug, key ) + '" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />';
+			}
 			html += '</div>';
 		} );
 		html += '</div>';
@@ -613,7 +774,7 @@
 		$card.toggleClass( 'is-collapsed', isCollapsed );
 		$card.toggleClass( 'is-pending-config', isPending );
 		$card.find( '.shipbg-cancel-edit' ).toggle( hasAccount );
-		setSummaryText( $card, info, senderConfig, isTest );
+		$card.find( '.shipbg-carrier-summary-text' ).empty().hide();
 
 		$card.find( '.shipbg-credential-input' ).each( function () {
 			var $input = $( this );
@@ -629,6 +790,9 @@
 				} else if ( senderConfig.sender_type === 'company' && senderConfig.client_id != null && senderConfig.client_id !== '' ) {
 					prefill = String( senderConfig.client_id );
 				}
+			}
+			if ( Array.isArray( prefill ) ) {
+				prefill = prefill.join( ',' );
 			}
 
 			// Show "Leave blank to keep current" when stored creds exist AND user is not in Edit mode.
@@ -654,6 +818,7 @@
 			var key = $input.data( 'key' );
 			$input.val( sender && sender[ key ] != null ? sender[ key ] : '' );
 		} );
+		populateSettingFields( $card, info, isTest );
 
 		var $status = $card.find( '.shipbg-carrier-status' );
 		if ( hasAccount ) {
@@ -666,16 +831,18 @@
 		if ( hasAccount && accountId ) {
 			loadDynamicSelects( $card, accountId );
 		}
+		initializeSettingWidgets( $card );
 
 	}
 
 	function getSenderStatus( $card ) {
 		var slug = $card.data( 'slug' );
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var info = config.carriers[ slug ] || {};
 		var hasAccount = isTest ? !! info.has_sandbox_credentials : !! info.has_prod_credentials;
 		var sender = isTest ? ( info.sandbox_sender || {} ) : ( info.production_sender || {} );
-		var missingSender = getMissingSenderFields( sender );
+		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
+		var missingSender = getMissingSenderFields( sender, slug, senderConfig );
 		var missingIdentity = hasUnsetRequiredDynamicFieldForInfo( slug, info, isTest );
 
 		if ( ! hasAccount ) {
@@ -697,9 +864,9 @@
 		var i18n = config.i18n || {};
 		var labels = {
 			unauthenticated: i18n.authenticated || 'Authenticated',
-			needs_sender: i18n.needsSenderDetails || 'Needs sender details',
+			needs_sender: i18n.needsSenderDetails || 'Needs sender information',
 			needs_identity: i18n.needsCarrierSenderSelection || 'Needs carrier sender selection',
-			unsaved: i18n.saveSenderDetails || 'Save sender details',
+			unsaved: i18n.saveSenderDetails || 'Save sender information',
 			ready: i18n.readyForLiveCheck || 'Ready for live check',
 		};
 		return labels[ status ] || status;
@@ -725,11 +892,12 @@
 
 	function getSenderFormStatus( $card ) {
 		var slug = $card.data( 'slug' );
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var info = config.carriers[ slug ] || {};
 		var hasAccount = isTest ? !! info.has_sandbox_credentials : !! info.has_prod_credentials;
 		var sender = collectSenderInputValues( $card );
-		var missingSender = getMissingSenderFields( sender );
+		var senderConfig = collectSenderConfigInputValues( $card, info, isTest );
+		var missingSender = getMissingSenderFields( sender, slug, senderConfig );
 		var missingIdentity = hasUnsetRequiredDynamicFieldForCard( $card );
 
 		if ( ! hasAccount ) {
@@ -752,9 +920,47 @@
 		return sender;
 	}
 
-	function getMissingSenderFields( sender ) {
+	function collectSenderConfigInputValues( $card, info, isTest ) {
+		var senderConfig = $.extend( {}, isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} ) );
+		$card.find( '.shipbg-credential-input' ).each( function () {
+			var key = $( this ).data( 'key' );
+			var value = $( this ).val();
+			if ( key && value != null && value !== '' ) {
+				senderConfig[ key ] = value;
+			}
+		} );
+		return senderConfig;
+	}
+
+	function getRequiredSenderFields( slug, senderConfig ) {
+		senderConfig = senderConfig || {};
+		if ( slug === 'econt' ) {
+			return [ 'name', 'phone', 'country_code', 'city', 'postal_code', 'street', 'street_number' ];
+		}
+		if ( slug === 'speedy' ) {
+			if ( senderConfig.sender_account && senderConfig.sender_account !== 'private_person' ) {
+				return [ 'name', 'phone' ];
+			}
+			if ( senderConfig.sender_type === 'company' && senderConfig.client_id ) {
+				return [ 'name', 'phone' ];
+			}
+			return [ 'name', 'phone', 'country_code', 'city', 'postal_code', 'street', 'street_number' ];
+		}
+		if ( slug === 'boxnow' ) {
+			return [ 'name', 'phone', 'email' ];
+		}
+		if ( slug === 'pigeon' && senderConfig.pickup_type === 'address' ) {
+			return [ 'name', 'phone', 'country_code', 'city', 'postal_code', 'street', 'street_number' ];
+		}
+		if ( slug === 'postone' || slug === 'sameday' || slug === 'pigeon' ) {
+			return [];
+		}
+		return [ 'name', 'phone', 'country_code' ];
+	}
+
+	function getMissingSenderFields( sender, slug, senderConfig ) {
 		var missing = [];
-		[ 'name', 'phone', 'country_code', 'city' ].forEach( function ( key ) {
+		getRequiredSenderFields( slug, senderConfig ).forEach( function ( key ) {
 			if ( ! sender[ key ] ) {
 				missing.push( key );
 			}
@@ -764,27 +970,13 @@
 
 	function hasUnsetRequiredDynamicFieldForCard( $card ) {
 		var hasUnset = false;
-		$card.find( '.shipbg-credential-input[data-dynamic-source]' ).each( function () {
+		$card.find( '.shipbg-carrier-identity-fields .shipbg-credential-input' ).each( function () {
 			var value = $( this ).val();
 			if ( value == null || value === '' ) {
 				hasUnset = true;
 			}
 		} );
 		return hasUnset;
-	}
-
-	function setSummaryText( $card, info, senderConfig, isTest ) {
-		var slug = $card.data( 'slug' );
-		var i18n = config.i18n || {};
-		var key = summaryKeyByCarrier[ slug ];
-		var identifier = key && senderConfig && senderConfig[ key ] ? String( senderConfig[ key ] ) : '';
-		var connectedLabel = isTest
-			? ( i18n.sandboxConnected || 'Sandbox connected' )
-			: ( i18n.productionConnected || 'Production connected' );
-		var text = identifier
-			? ( i18n.connectedAs ? i18n.connectedAs.replace( '%s', identifier ) : 'Connected as ' + identifier )
-			: connectedLabel;
-		$card.find( '.shipbg-carrier-summary-text' ).text( text );
 	}
 
 	function loadDynamicSelects( $card, accountId ) {
@@ -811,6 +1003,7 @@
 				var $selectCard = $select.closest( '.shipbg-carrier-config' );
 				var slug = $selectCard.data( 'slug' );
 				var key = $select.data( 'key' );
+				var info = ( config.carriers || {} )[ slug ] || {};
 				var field = ( ( config.carrierFields || {} )[ slug ] || {} )[ key ] || {};
 				var staticOptions = field.options && typeof field.options === 'object' ? field.options : {};
 				var staticKeys = Object.keys( staticOptions );
@@ -831,7 +1024,7 @@
 					label = ( item.name || ( 'Contract ' + value ) ) + ' (' + value + ')';
 				} else if ( source === 'pickup_points' ) {
 					value = String( item.id );
-					var pickupLabel = item.alias || ( 'Pickup Point ' + item.id );
+					var pickupLabel = item.alias || item.name || ( 'Pickup Point ' + item.id );
 					if ( item.address ) {
 						pickupLabel += ' — ' + item.address;
 					}
@@ -850,13 +1043,17 @@
 				if ( savedValue ) {
 					$select.val( savedValue );
 				}
+				$select.data( 'shipbg-loading-options', true );
+				$select.trigger( 'change' );
+				$select.removeData( 'shipbg-loading-options' );
 				// Do NOT auto-select the only option for source='contracts' — empty value ("Send as private person") must remain the explicit user choice.
 			} );
 			if ( $card.hasClass( 'shipbg-carrier-sender-config' ) ) {
-			updateSenderCardState( $card );
-		} else {
-			syncLoadedDynamicFields( $card );
-		}
+				updateSenderCardState( $card );
+			} else {
+				syncLoadedDynamicFields( $card );
+			}
+			initializeEnhancedSelects( $card );
 		} ).catch( function () {
 			$selects.each( function () {
 				var $select = $( this );
@@ -864,6 +1061,7 @@
 				$select.empty().prop( 'disabled', false );
 				$select.append( $( '<option>' ).val( '' ).text( emptyLabel ) );
 			} );
+			initializeEnhancedSelects( $card );
 		} );
 	}
 
@@ -874,7 +1072,7 @@
 			return;
 		}
 
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var senderConfigKey = isTest ? 'sandbox_sender_config' : 'production_sender_config';
 		info[ senderConfigKey ] = info[ senderConfigKey ] || {};
 
@@ -908,7 +1106,7 @@
 		// placeholder hint); the backend never sees the key and won't re-validate it.
 		// In create mode (no stored account) empty values are still sent so the backend
 		// applies its required-field validation and the merchant sees the real error.
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
 		var isUpdate = !! accountId;
 
@@ -938,6 +1136,20 @@
 		$card.find( '.shipbg-sender-input' ).each( function () {
 			setSettingValue( settings, 'sender.' + $( this ).data( 'key' ), $( this ).val() );
 		} );
+		$card.find( '.shipbg-setting-input' ).each( function () {
+			var $input = $( this );
+			var key = $input.data( 'key' );
+			if ( ! key ) {
+				return;
+			}
+
+			if ( $input.is( ':checkbox' ) ) {
+				setSettingValue( settings, key, $input.is( ':checked' ) ? '1' : '0' );
+				return;
+			}
+
+			setSettingValue( settings, key, $input.val() );
+		} );
 		return { credentials: credentials, settings: settings };
 	}
 
@@ -957,7 +1169,7 @@
 			return;
 		}
 		var slug = $card.data( 'slug' );
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
 		var $msg = $card.find( '.shipbg-carrier-msg' );
 		var i18n = config.i18n || {};
@@ -1113,7 +1325,7 @@
 
 	function editCarrier( $card ) {
 		var slug = $card.data( 'slug' );
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var info = config.carriers[ slug ] || {};
 		// Editing invalidates the verified-this-session flag — user is about to replace creds.
 		delete verifiedCarriers[ slug ];
@@ -1137,7 +1349,7 @@
 
 	function cancelEdit( $card ) {
 		var slug = $card.data( 'slug' );
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var info = config.carriers[ slug ] || {};
 		delete editingState[ slug + '-' + ( isTest ? 'sandbox' : 'prod' ) ];
 		$card.find( '.shipbg-carrier-msg' ).empty().removeClass( 'is-error is-success is-stale' );
@@ -1149,7 +1361,7 @@
 			return;
 		}
 		var slug = $card.data( 'slug' );
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
 		var $msg = $card.find( '.shipbg-carrier-msg-summary' );
 		var i18n = config.i18n || {};
@@ -1209,7 +1421,7 @@
 			return;
 		}
 
-		var isTest = $card.find( '.shipbg-sandbox-check' ).is( ':checked' );
+		var isTest = getCardIsTest( $card );
 		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
 		if ( ! accountId ) {
 			$msg.text( i18n.allCarriersRequired || 'Authenticate this carrier before continuing.' ).removeClass( 'is-success is-stale' ).addClass( 'is-error' );
@@ -1285,9 +1497,242 @@
 			+ '</div>';
 	}
 
+	function getCardIsTest( $card ) {
+		var $checkbox = $card.find( '.shipbg-sandbox-check' );
+		if ( $checkbox.length ) {
+			return $checkbox.is( ':checked' );
+		}
+
+		return String( $card.attr( 'data-is-test' ) || '' ) === '1';
+	}
+
+	function getCardAccountId( $card ) {
+		if ( getCardIsTest( $card ) ) {
+			return $card.data( 'sandbox-account-id' ) || '';
+		}
+
+		return $card.data( 'account-id' ) || '';
+	}
+
+	function initializeSettingWidgets( $card ) {
+		applySettingVisibility( $card );
+
+		$card.off( 'change.shipbg-setting-visibility' ).on( 'change.shipbg-setting-visibility', '.shipbg-setting-input', function () {
+			applySettingVisibility( $card );
+		} );
+
+		initOfficeSearchFields( $card );
+		initEcontAgreementFields( $card );
+		initializeEnhancedSelects( $card );
+	}
+
+	function applySettingVisibility( $card ) {
+		$card.find( '.shipbg-setting-field-wrap' ).each( function () {
+			var $wrap = $( this );
+			var rules = getSettingVisibilityRules( $card, $wrap );
+			if ( ! Object.keys( rules ).length ) {
+				return;
+			}
+
+			var visible = true;
+			$.each( rules, function ( dep, expected ) {
+				var $dep = $card.find( '.shipbg-setting-input[data-key="' + dep + '"]' );
+				if ( ! $dep.length || String( $dep.val() || '' ) !== String( expected ) ) {
+					visible = false;
+					return false;
+				}
+			} );
+
+			$wrap.toggle( visible );
+			if ( ! visible ) {
+				$wrap.find( '.shipbg-setting-input' ).each( function () {
+					if ( $( this ).is( ':checkbox' ) ) {
+						$( this ).prop( 'checked', false );
+					} else {
+						$( this ).val( '' ).trigger( 'change.select2' );
+					}
+				} );
+			}
+		} );
+	}
+
+	function getSettingVisibilityRules( $card, $wrap ) {
+		var raw = $wrap.attr( 'data-applies-when' ) || '';
+		var rules = {};
+
+		try {
+			rules = raw ? JSON.parse( raw ) : {};
+		} catch ( e ) {
+			rules = {};
+		}
+
+		if ( Object.keys( rules ).length ) {
+			return rules;
+		}
+
+		var slug = String( $card.data( 'slug' ) || '' );
+		var key = String( $wrap.find( '.shipbg-setting-input' ).first().data( 'key' ) || '' );
+		if ( ( slug === 'speedy' && key === 'sender_office_id' ) || ( slug === 'econt' && key === 'sender_office_code' ) ) {
+			return { send_from: 'office' };
+		}
+
+		return {};
+	}
+
+	function selectEnhance( $element, options ) {
+		if ( $element.data( 'select2' ) || $element.data( 'selectWoo' ) ) {
+			return true;
+		}
+
+		if ( $.isFunction( $element.selectWoo ) ) {
+			$element.selectWoo( options );
+			return true;
+		}
+
+		if ( $.isFunction( $element.select2 ) ) {
+			$element.select2( options );
+			return true;
+		}
+
+		return false;
+	}
+
+	function unifiedItems( response ) {
+		if ( ! response || ! response.success || ! response.data ) {
+			return [];
+		}
+
+		return Array.isArray( response.data.items ) ? response.data.items : [];
+	}
+
+	function unifiedToOffice( item ) {
+		var fullAddress = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
+		return {
+			id: String( item.code || item.carrier_point_id || item.id || '' ),
+			name: String( item.name || '' ),
+			address: fullAddress.trim().replace( /^,\s*/, '' ),
+		};
+	}
+
+	function officeLabel( office ) {
+		return office.name + ( office.address ? ' — ' + office.address : '' ) + ' (' + office.id + ')';
+	}
+
+	function initOfficeSearchFields( $card ) {
+		var accountId = getCardAccountId( $card );
+		var slug = String( $card.data( 'slug' ) || '' );
+
+		$card.find( '.shipbg-office-search-input' ).each( function () {
+			var $select = $( this );
+			var $error = $select.siblings( '.shipbg-office-search-error' );
+			var stored = String( $select.data( 'selected-office' ) || $select.val() || '' );
+
+			if ( $select.data( 'shipbg-office-initialized' ) || ! accountId || ! slug ) {
+				return;
+			}
+			$select.data( 'shipbg-office-initialized', true );
+
+			if ( ! selectEnhance( $select, {
+				placeholder: config.i18n.searchOffice || 'Search for an office...',
+				allowClear: true,
+				minimumInputLength: 2,
+				width: '100%',
+				dropdownParent: $card,
+				ajax: {
+					url: restBase + 'pickup-points',
+					type: 'GET',
+					dataType: 'json',
+					delay: 300,
+					data: function ( params ) {
+						return {
+							_wpnonce: restNonce,
+							carrier: slug,
+							account_id: accountId,
+							type: 'office',
+							query: params.term || '',
+						};
+					},
+					processResults: function ( response ) {
+						return {
+							results: $.map( unifiedItems( response ), function ( item ) {
+								var office = unifiedToOffice( item );
+								return { id: office.id, text: officeLabel( office ) };
+							} ),
+						};
+					},
+					cache: true,
+				},
+			} ) ) {
+				return;
+			}
+
+			if ( ! stored ) {
+				return;
+			}
+
+			window.ShipBGRestClient.get( 'pickup-points', {
+				carrier: slug,
+				account_id: accountId,
+				type: 'office',
+				carrier_point_id: stored,
+			} ).then( function ( response ) {
+				var items = unifiedItems( response );
+				if ( ! items.length ) {
+					return;
+				}
+
+				var office = unifiedToOffice( items[ 0 ] );
+				$select.append( new window.Option( officeLabel( office ), office.id, true, true ) ).trigger( 'change' );
+			} ).catch( function () {
+				$error.text( config.i18n.failedLoadOffice || 'Failed to load office.' ).show();
+			} );
+		} );
+	}
+
+	function initEcontAgreementFields( $card ) {
+		var accountId = getCardAccountId( $card );
+		if ( String( $card.data( 'slug' ) || '' ) !== 'econt' || ! accountId ) {
+			return;
+		}
+
+		$card.find( '.shipbg-econt-agreement-input' ).each( function () {
+			var $select = $( this );
+			var saved = String( $select.data( 'selected-value' ) || $select.val() || '' );
+
+			if ( $select.data( 'shipbg-agreement-initialized' ) ) {
+				return;
+			}
+			$select.data( 'shipbg-agreement-initialized', true );
+
+			window.ShipBGRestClient.get( 'carriers/lookup/econt-agreements', { account_id: accountId } ).then( function ( response ) {
+				$select.empty();
+				$select.append( $( '<option>' ).val( '' ).text( config.i18n.none || 'None' ) );
+
+				if ( response.success && response.data.agreements && response.data.agreements.length ) {
+					$.each( response.data.agreements, function ( _, agreement ) {
+						var parts = [ agreement.num ];
+						if ( agreement.name ) {
+							parts.push( agreement.name );
+						}
+						if ( agreement.method ) {
+							parts.push( agreement.method );
+						}
+						$select.append( $( '<option>' ).val( agreement.num ).text( parts.join( ' — ' ) ) );
+					} );
+				}
+
+				if ( saved ) {
+					$select.val( saved );
+				}
+				$select.trigger( 'change' );
+			} );
+		} );
+	}
+
 	function renderStep5() {
 		setStepLoading( true );
 		$( '#shipbg-step-5 .shipbg-support-box' ).remove();
+		renderCheckoutExposureSummary();
 
 		var ratePromise = runRateVerification();
 		$( '#shipbg-rate-verification-rerun' ).off( 'click' ).on( 'click', function () {
@@ -1347,7 +1792,14 @@
 		$list.off( 'click.shipbgfix' ).on( 'click.shipbgfix', '.shipbg-fix-btn', function () {
 			var fixAction = $( this ).closest( '.shipbg-preflight-item' ).data( 'fix-action' );
 			var $btn = $( this );
-			var endpoint = 'fix_phone' === fixAction ? 'wizard/fix-phone' : ( 'setup_zones' === fixAction ? 'wizard/zone' : null );
+			var endpoint = null;
+			if ( 'fix_phone' === fixAction ) {
+				endpoint = 'wizard/fix-phone';
+			} else if ( 'setup_zones' === fixAction ) {
+				endpoint = 'wizard/zone';
+			} else if ( 'set_default_location' === fixAction ) {
+				endpoint = 'wizard/default-location';
+			}
 			if ( ! endpoint ) {
 				return;
 			}
@@ -1369,6 +1821,52 @@
 				$( '#shipbg-rate-verification' ).after( renderSupportBox() );
 			}
 		} );
+	}
+
+	function renderCheckoutExposureSummary() {
+		var $summary = $( '#shipbg-checkout-exposure-summary' );
+		if ( ! $summary.length ) {
+			return;
+		}
+
+		var i18n = config.i18n || {};
+		var selected = selectedCarriers.filter( function ( slug ) {
+			return config.carriers[ slug ] && ! config.carriers[ slug ].unavailable;
+		} );
+
+		if ( ! selected.length ) {
+			$summary
+				.html(
+					'<h3>' + escapeHtml( i18n.checkoutExposureSummary || 'Checkout exposure' ) + '</h3>'
+					+ '<p>' + escapeHtml( i18n.checkoutExposureNone || 'No carriers selected for checkout yet.' ) + '</p>'
+				)
+				.show();
+			return;
+		}
+
+		var selectedNames = selected.map( carrierDisplayName );
+		var configuredButNotSelected = Object.keys( config.carriers || {} ).filter( function ( slug ) {
+			var info = config.carriers[ slug ] || {};
+			return ! info.unavailable
+				&& selected.indexOf( slug ) === -1
+				&& !! ( info.has_credentials || info.has_prod_credentials || info.has_sandbox_credentials );
+		} ).map( carrierDisplayName );
+
+		var html = '<h3>' + escapeHtml( i18n.checkoutExposureSummary || 'Checkout exposure' ) + '</h3>';
+		html += '<p>' + escapeHtml( i18n.checkoutExposureSummaryHelp || 'When you finish, ShipBG checkout rates will use the carriers selected in this wizard. Pricing rules and carrier routing can be adjusted after setup.' ) + '</p>';
+		html += '<div class="shipbg-checkout-exposure-summary-list">';
+		html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureEnabled || 'Enabled in checkout' ) + '</strong><span>' + escapeHtml( selectedNames.join( ', ' ) ) + '</span></div>';
+		if ( configuredButNotSelected.length ) {
+			html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureNotSelected || 'Configured but not selected' ) + '</strong><span>' + escapeHtml( configuredButNotSelected.join( ', ' ) ) + '</span></div>';
+		}
+		html += '</div>';
+
+		$summary.html( html ).show();
+	}
+
+	function carrierDisplayName( slug ) {
+		var info = config.carriers[ slug ] || {};
+		return info.name || slug;
 	}
 
 	function runRateVerification( options ) {
@@ -1671,7 +2169,7 @@
 			html += '<label class="shipbg-rate-address-field' + ( field.short ? ' is-short' : '' ) + ( field.wide ? ' is-wide' : '' ) + '">';
 			html += '<span>' + escapeHtml( field.label ) + '</span>';
 			if ( 'country' === field.type ) {
-				html += '<select class="wc-enhanced-select shipbg-rate-address-input shipbg-rate-country-select" data-field="' + escapeHtml( field.key ) + '">';
+				html += '<select class="wc-enhanced-select shipbg-rate-address-input shipbg-rate-country-select" data-field="' + escapeHtml( field.key ) + '" autocomplete="off">';
 				html += renderCountryOptions( value );
 				html += '</select>';
 			} else {
@@ -1736,6 +2234,30 @@
 			var options = {
 				width: '100%',
 				dropdownParent: $form.length ? $form : $( document.body ),
+			};
+
+			if ( $select.data( 'select2' ) || $select.data( 'selectWoo' ) ) {
+				return;
+			}
+
+			if ( $.isFunction( $select.selectWoo ) ) {
+				$select.selectWoo( options );
+				return;
+			}
+
+			if ( $.isFunction( $select.select2 ) ) {
+				$select.select2( options );
+			}
+		} );
+	}
+
+	function initializeEnhancedSelects( $scope ) {
+		$scope.find( '.wc-enhanced-select' ).each( function () {
+			var $select = $( this );
+			var $card = $select.closest( '.shipbg-carrier-config' );
+			var options = {
+				width: '100%',
+				dropdownParent: $card.length ? $card : $( document.body ),
 			};
 
 			if ( $select.data( 'select2' ) || $select.data( 'selectWoo' ) ) {
@@ -1819,11 +2341,15 @@
 
 	function renderStep6() {
 		$( '#shipbg-wizard-next' ).hide();
-		$( '#shipbg-wizard-finish' ).off( 'click' ).on( 'click', function () {
+		$( '.shipbg-wizard-finish-target' ).off( 'click' ).on( 'click', function () {
+			var targetUrl = $( this ).data( 'target-url' ) || '';
+			$( '.shipbg-wizard-finish-target' ).prop( 'disabled', true );
 			window.ShipBGRestClient.post( 'wizard/finish' ).then( function ( res ) {
 				if ( res.success && res.data && res.data.redirect ) {
-					window.location = res.data.redirect;
+					window.location = targetUrl || res.data.redirect;
 				}
+			} ).catch( function () {
+				$( '.shipbg-wizard-finish-target' ).prop( 'disabled', false );
 			} );
 		} );
 	}

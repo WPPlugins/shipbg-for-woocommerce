@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\CarrierSetupRequirements;
 
 /**
  * Carrier settings page for the ShipBG WooCommerce plugin.
@@ -381,15 +382,21 @@ class CarrierSettings {
 	 * @param  bool                      $force_active Force this panel to render in the active state regardless of the environment.
 	 */
 	private function render_carrier_config_form( string $slug, string $env, ?array $api_account = null, bool $force_active = false ): void {
-		$fields       = $this->carrier_service->get_credential_fields( $slug );
-		$is_connected = ! empty( $api_account ) && ! empty( $api_account['has_credentials'] );
-		$is_active    = ! empty( $api_account ) && ! empty( $api_account['is_active'] );
-		$account_id   = $api_account['id'] ?? '';
-		$is_test      = 'sandbox' === $env;
-		$env_prefix   = $env . '-';
-		$is_first_tab = $force_active || 'sandbox' === $env;
-		$form_class   = $is_first_tab ? 'shipbg-carrier-config-form shipbg-env-panel active' : 'shipbg-carrier-config-form shipbg-env-panel';
-		$status_class = $is_active ? 'shipbg-active-env-indicator' : 'shipbg-inactive-env-indicator';
+		$fields        = $this->carrier_service->get_credential_fields( $slug );
+		$is_connected  = ! empty( $api_account ) && ! empty( $api_account['has_credentials'] );
+		$is_active     = ! empty( $api_account ) && ! empty( $api_account['is_active'] );
+		$account_id    = (string) ( $api_account['id'] ?? '' );
+		$is_test       = 'sandbox' === $env;
+		$env_prefix    = $env . '-';
+		$is_first_tab  = $force_active || 'sandbox' === $env;
+		$form_class    = $is_first_tab ? 'shipbg-carrier-config-form shipbg-env-panel active' : 'shipbg-carrier-config-form shipbg-env-panel';
+		$status_class  = $is_active ? 'shipbg-active-env-indicator' : 'shipbg-inactive-env-indicator';
+		$sender        = isset( $api_account['settings']['sender'] ) && is_array( $api_account['settings']['sender'] )
+			? $api_account['settings']['sender']
+			: array();
+		$sender_config = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
+			? $api_account['sender_config']
+			: array();
 
 		?>
 		<div class="<?php echo esc_attr( $form_class ); ?>"
@@ -424,6 +431,7 @@ class CarrierSettings {
 								type="checkbox"
 								class="shipbg-carrier-toggle"
 								data-carrier="<?php echo esc_attr( $slug ); ?>"
+								autocomplete="off"
 							/>
 							<span class="shipbg-toggle-slider"></span>
 						</label>
@@ -435,6 +443,7 @@ class CarrierSettings {
 								type="checkbox"
 								class="shipbg-carrier-toggle"
 								data-carrier="<?php echo esc_attr( $slug ); ?>"
+								autocomplete="off"
 								checked
 							/>
 							<span class="shipbg-toggle-slider"></span>
@@ -443,343 +452,11 @@ class CarrierSettings {
 				</div>
 			<?php } ?>
 
-			<table class="form-table">
-				<tbody>
-				<?php
-				foreach ( $fields as $field_key => $field ) {
-					$input_type = $field['type'] ?? 'text';
-					if ( ! in_array( $input_type, array( 'text', 'password', 'number', 'select' ), true ) ) {
-						continue;
-					}
-					if ( ! empty( $field['dynamic_source'] ) && ! empty( $field['settings_field'] ) ) {
-						continue;
-					}
-					$placeholder = '';
-					$field_value = '';
-					$saved_value = '';
-					if ( $is_connected ) {
-						$placeholder = 'password' === $input_type ? '••••••••' : __( '(already saved)', 'shipbg-for-woocommerce' );
-
-						if ( isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] ) && array_key_exists( $field_key, $api_account['sender_config'] ) ) {
-							$saved_value = (string) $api_account['sender_config'][ $field_key ];
-						}
-						if ( ! empty( $field['preserve_saved_value'] ) && '' !== $saved_value ) {
-							$field_value = $saved_value;
-							$placeholder = '';
-						}
-					}
-					$dynamic_source = isset( $field['dynamic_source'] ) ? (string) $field['dynamic_source'] : '';
-					$field_id       = 'shipbg-' . $env_prefix . $slug . '-' . $field_key;
-					?>
-					<tr>
-						<th scope="row">
-							<label for="<?php echo esc_attr( $field_id ); ?>">
-								<?php echo esc_html( $field['label'] ); ?>
-							</label>
-						</th>
-						<td>
-							<?php if ( 'select' === $input_type ) : ?>
-								<select
-									id="<?php echo esc_attr( $field_id ); ?>"
-									class="regular-text shipbg-credential-field<?php echo $dynamic_source ? ' shipbg-dynamic-select' : ''; ?>"
-									data-field="<?php echo esc_attr( $field_key ); ?>"
-									data-shipbg-saved-value="<?php echo esc_attr( $saved_value ); ?>"
-									<?php
-									if ( $dynamic_source ) :
-										?>
-										data-shipbg-dynamic-source="<?php echo esc_attr( $dynamic_source ); ?>"<?php endif; ?>
-								>
-									<?php
-									$static_options = isset( $field['options'] ) && is_array( $field['options'] ) ? $field['options'] : array();
-									$default_value  = isset( $field['default'] ) ? (string) $field['default'] : '';
-									$selected_value = '' !== $saved_value ? $saved_value : $default_value;
-									?>
-								<option value=""><?php esc_html_e( '— Select —', 'shipbg-for-woocommerce' ); ?></option>
-									<?php if ( ! empty( $static_options ) ) : ?>
-										<?php foreach ( $static_options as $opt_value => $opt_label ) : ?>
-											<option value="<?php echo esc_attr( (string) $opt_value ); ?>"<?php echo (string) $opt_value === $selected_value ? ' selected' : ''; ?>>
-												<?php echo esc_html( (string) $opt_label ); ?>
-											</option>
-										<?php endforeach; ?>
-									<?php elseif ( '' !== $saved_value ) : ?>
-										<option value="<?php echo esc_attr( $saved_value ); ?>" selected><?php echo esc_html( $saved_value ); ?></option>
-									<?php endif; ?>
-								</select>
-							<?php else : ?>
-								<input
-									type="<?php echo esc_attr( $input_type ); ?>"
-									id="<?php echo esc_attr( $field_id ); ?>"
-									class="regular-text shipbg-credential-field"
-									data-field="<?php echo esc_attr( $field_key ); ?>"
-									placeholder="<?php echo esc_attr( $placeholder ); ?>"
-									<?php
-									if ( '' !== $field_value ) {
-										?>
-										value="<?php echo esc_attr( $field_value ); ?>"
-									<?php } ?>
-									<?php
-									if ( ! empty( $field['required'] ) ) {
-										?>
-										required
-									<?php } ?>
-									<?php
-									if ( isset( $field['min'] ) ) {
-										?>
-										min="<?php echo esc_attr( (string) $field['min'] ); ?>"
-									<?php } ?>
-									<?php
-									if ( isset( $field['step'] ) ) {
-										?>
-										step="<?php echo esc_attr( (string) $field['step'] ); ?>"
-									<?php } ?>
-									autocomplete="off"
-								/>
-							<?php endif; ?>
-							<?php
-							if ( ! empty( $field['description'] ) ) {
-								?>
-								<p class="description"><?php echo esc_html( $field['description'] ); ?></p>
-							<?php } ?>
-						</td>
-					</tr>
-				<?php } ?>
-				</tbody>
-			</table>
-
-			<?php
-			$sender = isset( $api_account['settings']['sender'] ) && is_array( $api_account['settings']['sender'] )
-				? $api_account['settings']['sender']
-				: array();
-			$this->render_sender_fields( $env_prefix, $sender );
-			?>
-
-			<?php if ( 'postone' === $slug && $is_connected ) { ?>
-				<?php
-				$raw_enabled = $api_account['sender_config']['enabled_products'] ?? null;
-				if ( is_array( $raw_enabled ) && ! empty( $raw_enabled ) ) {
-					$enabled_products = array_map( 'strtoupper', $raw_enabled );
-				} elseif ( is_string( $raw_enabled ) && '' !== $raw_enabled ) {
-					$enabled_products = array_map( 'strtoupper', array_map( 'trim', explode( ',', $raw_enabled ) ) );
-				} else {
-					$enabled_products = array();
-				}
-				$stored_enabled_products = implode( ',', $enabled_products );
-				$products_list_id        = 'shipbg-' . $env_prefix . 'postone-products-list';
-				$products_hidden_id      = 'shipbg-' . $env_prefix . 'postone-enabled-products';
-				?>
-				<div class="shipbg-postone-product-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'PostOne Services', 'shipbg-for-woocommerce' ); ?></h4>
-					<p class="description" style="margin: 0 0 8px;">
-						<?php esc_html_e( 'Loaded live from PostOne. Each enabled service will appear as a separate shipping option at checkout.', 'shipbg-for-woocommerce' ); ?>
-					</p>
-					<div id="<?php echo esc_attr( $products_list_id ); ?>" class="shipbg-postone-products-list">
-						<em><?php esc_html_e( 'Loading…', 'shipbg-for-woocommerce' ); ?></em>
-					</div>
-					<p class="shipbg-postone-products-error" style="display:none;color:#b32d2e;margin:6px 0 0;"></p>
-					<input
-						type="hidden"
-						class="shipbg-credential-field"
-						data-field="enabled_products"
-						id="<?php echo esc_attr( $products_hidden_id ); ?>"
-						value="<?php echo esc_attr( $stored_enabled_products ); ?>"
-					/>
-				</div>
-			<?php } ?>
-
-			<?php if ( 'postone' === $slug && $is_connected ) { ?>
-				<?php
-				$postone_defaults = isset( $api_account['settings']['postone_defaults'] ) && is_array( $api_account['settings']['postone_defaults'] )
-					? $api_account['settings']['postone_defaults']
-					: array();
-				?>
-				<?php $this->render_carrier_defaults( 'postone', $env_prefix, $postone_defaults, $is_connected ); ?>
-			<?php } ?>
-
-			<?php if ( 'boxnow' === $slug && $is_connected ) { ?>
-				<?php
-				$boxnow_defaults = isset( $api_account['settings']['boxnow_defaults'] ) && is_array( $api_account['settings']['boxnow_defaults'] )
-					? $api_account['settings']['boxnow_defaults']
-					: array();
-				?>
-				<?php $this->render_carrier_defaults( 'boxnow', $env_prefix, $boxnow_defaults, $is_connected ); ?>
-			<?php } ?>
-
-			<?php if ( 'speedy' === $slug && $is_connected ) { ?>
-				<?php
-				$speedy_sender_config  = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
-					? $api_account['sender_config']
-					: array();
-				$speedy_sender_type    = (string) ( $speedy_sender_config['sender_type'] ?? '' );
-				$stored_sender_account = '';
-				if ( 'private_person' === $speedy_sender_type ) {
-					$stored_sender_account = 'private_person';
-				} elseif ( in_array( $speedy_sender_type, array( 'company', 'contract' ), true ) && ! empty( $speedy_sender_config['client_id'] ) ) {
-					$stored_sender_account = (string) $speedy_sender_config['client_id'];
-				}
-				?>
-				<div class="shipbg-speedy-contract-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Speedy contract', 'shipbg-for-woocommerce' ); ?></h4>
-					<p class="description" style="margin: 0 0 8px;">
-						<?php esc_html_e( 'Select which Speedy contract to use as the sender.', 'shipbg-for-woocommerce' ); ?>
-					</p>
-					<select
-						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-sender-contract"
-						class="shipbg-setting-field shipbg-speedy-sender-contract"
-						data-setting="sender_account"
-						data-shipbg-saved-value="<?php echo esc_attr( $stored_sender_account ); ?>"
-						style="min-width: 300px;"
-					>
-						<option value=""><?php esc_html_e( '— Loading contracts… —', 'shipbg-for-woocommerce' ); ?></option>
-					</select>
-					<p class="shipbg-speedy-contracts-error description" style="color:#a00; display:none;"></p>
-				</div>
-
-			<?php } ?>
-
-			<?php if ( 'speedy' === $slug && $is_connected ) { ?>
-				<?php
-				$raw_enabled_services = $api_account['sender_config']['enabled_services'] ?? null;
-				if ( is_array( $raw_enabled_services ) && ! empty( $raw_enabled_services ) ) {
-					$enabled_services = array_map( 'intval', $raw_enabled_services );
-				} elseif ( is_string( $raw_enabled_services ) && '' !== $raw_enabled_services ) {
-					$enabled_services = array_map( 'intval', array_map( 'trim', explode( ',', $raw_enabled_services ) ) );
-				} else {
-					$enabled_services = array();
-				}
-				$stored_enabled_services = implode( ',', $enabled_services );
-				?>
-				<div class="shipbg-speedy-service-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Speedy Services', 'shipbg-for-woocommerce' ); ?></h4>
-					<p class="description" style="margin: 0 0 8px;">
-						<?php esc_html_e( 'Select which Speedy services are allowed for rate calculation. Only checked services will be used when calculating shipping cost — the cheapest applicable rate is shown at checkout.', 'shipbg-for-woocommerce' ); ?>
-					</p>
-					<div id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-services-list">
-						<em><?php esc_html_e( 'Loading services…', 'shipbg-for-woocommerce' ); ?></em>
-					</div>
-					<p class="shipbg-speedy-services-error description" style="color:#a00; display:none;"></p>
-					<input
-						type="hidden"
-						class="shipbg-credential-field"
-						data-field="enabled_services"
-						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-enabled-services"
-						value="<?php echo esc_attr( $stored_enabled_services ); ?>"
-					/>
-				</div>
-
-			<?php } ?>
-
-			<?php if ( 'speedy' === $slug && $is_connected ) { ?>
-				<?php
-				$speedy_defaults = isset( $api_account['settings']['speedy_defaults'] ) && is_array( $api_account['settings']['speedy_defaults'] )
-					? $api_account['settings']['speedy_defaults']
-					: array();
-				?>
-				<?php $this->render_carrier_defaults( 'speedy', $env_prefix, $speedy_defaults, $is_connected ); ?>
-			<?php } ?>
-
-			<?php if ( 'sameday' === $slug && $is_connected ) { ?>
-				<?php
-				$sameday_sender_config = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
-					? $api_account['sender_config']
-					: array();
-				$sameday_stored_pickup = isset( $sameday_sender_config['pickup_point_id'] ) ? (string) $sameday_sender_config['pickup_point_id'] : '';
-				?>
-				<div class="shipbg-sameday-pickup-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-					<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Send From (Warehouse)', 'shipbg-for-woocommerce' ); ?></h4>
-					<p class="description" style="margin: 0 0 8px;">
-						<?php esc_html_e( 'Loaded live from Sameday. Pick the merchant warehouse where parcels are collected.', 'shipbg-for-woocommerce' ); ?>
-					</p>
-					<select
-						id="shipbg-<?php echo esc_attr( $env_prefix ); ?>sameday-pickup-point"
-						class="shipbg-setting-field shipbg-dynamic-select"
-						data-setting="pickup_point_id"
-						data-shipbg-dynamic-source="pickup_points"
-						data-shipbg-saved-value="<?php echo esc_attr( $sameday_stored_pickup ); ?>"
-						style="min-width: 300px;"
-					>
-						<option value=""><?php esc_html_e( '— Loading pickup points… —', 'shipbg-for-woocommerce' ); ?></option>
-					</select>
-					<p class="shipbg-sameday-pickup-error description" style="color:#a00; display:none;"></p>
-				</div>
-				<?php
-				$sameday_defaults = isset( $api_account['settings']['sameday_defaults'] ) && is_array( $api_account['settings']['sameday_defaults'] )
-					? $api_account['settings']['sameday_defaults']
-					: array();
-				?>
-				<?php $this->render_carrier_defaults( 'sameday', $env_prefix, $sameday_defaults, $is_connected ); ?>
-			<?php } ?>
-
-			<?php if ( 'econt' === $slug && $is_connected ) { ?>
-				<?php
-				$econt_defaults = isset( $api_account['settings']['econt_defaults'] ) && is_array( $api_account['settings']['econt_defaults'] )
-					? $api_account['settings']['econt_defaults']
-					: array();
-				?>
-				<?php $this->render_carrier_defaults( 'econt', $env_prefix, $econt_defaults, $is_connected ); ?>
-			<?php } ?>
-
-			<?php if ( 'pigeon' === $slug && $is_connected ) { ?>
-				<?php
-				$pigeon_defaults = isset( $api_account['settings']['pigeon_defaults'] ) && is_array( $api_account['settings']['pigeon_defaults'] )
-					? $api_account['settings']['pigeon_defaults']
-					: array();
-				?>
-				<?php $this->render_carrier_defaults( 'pigeon', $env_prefix, $pigeon_defaults, $is_connected ); ?>
-			<?php } ?>
-
-		<?php
-		$delivery_methods = CarrierService::get_carrier_delivery_methods( $slug );
-		if ( ! empty( $delivery_methods ) && $is_connected ) {
-			$raw_allowed = $api_account['settings']['allowed_delivery_methods'] ?? null;
-			// null means all enabled (backward compatible).
-			$allowed_methods = is_array( $raw_allowed ) ? $raw_allowed : array_keys( $delivery_methods );
-			$stored_allowed  = implode( ',', $allowed_methods );
-			?>
-			<div class="shipbg-delivery-methods-selector" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-				<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Delivery Methods', 'shipbg-for-woocommerce' ); ?></h4>
-				<p class="description" style="margin: 0 0 8px;">
-					<?php esc_html_e( 'Select which delivery options appear at checkout for this carrier. Unchecking all methods disables this carrier in rate calculations.', 'shipbg-for-woocommerce' ); ?>
-				</p>
-				<?php foreach ( $delivery_methods as $method_key => $method_label ) { ?>
-				<label style="display: block; margin: 0 0 4px;">
-					<input
-						type="checkbox"
-						class="shipbg-delivery-method-checkbox"
-						value="<?php echo esc_attr( $method_key ); ?>"
-						<?php checked( in_array( $method_key, $allowed_methods, true ) ); ?>
-					/>
-					<?php echo esc_html( $method_label ); ?>
-				</label>
-				<?php } ?>
-				<input
-					type="hidden"
-					class="shipbg-setting-field"
-					data-setting="allowed_delivery_methods"
-					id="shipbg-<?php echo esc_attr( $env_prefix ); ?><?php echo esc_attr( $slug ); ?>-allowed-delivery-methods"
-					value="<?php echo esc_attr( $stored_allowed ); ?>"
-				/>
-			</div>
-		<?php } ?>
-
-		<?php
-		if ( $is_connected ) {
-			$raw_excluded    = $api_account['settings']['excluded_countries'] ?? null;
-			$stored_excluded = is_array( $raw_excluded ) ? implode( ',', $raw_excluded ) : '';
-			?>
-			<div style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-				<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Excluded Countries', 'shipbg-for-woocommerce' ); ?></h4>
-				<p class="description" style="margin: 0 0 8px;">
-					<?php esc_html_e( 'Comma-separated ISO country codes (e.g. BG,RO). This carrier will be excluded from calculations for these destinations.', 'shipbg-for-woocommerce' ); ?>
-				</p>
-				<input
-					type="text"
-					class="regular-text shipbg-setting-field"
-					data-setting="excluded_countries"
-					placeholder="BG,RO"
-					value="<?php echo esc_attr( $stored_excluded ); ?>"
-				/>
-			</div>
-		<?php } ?>
+			<?php $this->render_credential_fields_section( $slug, $env_prefix, $fields, $api_account, $sender_config, $is_connected, $account_id, 'authentication' ); ?>
+			<?php $this->render_sender_setup_section( $slug, $env_prefix, $fields, $api_account, $sender_config, $is_connected, $account_id ); ?>
+			<?php $this->render_sender_fields( $slug, $env_prefix, $sender, $sender_config ); ?>
+			<?php $this->render_shipment_defaults_section( $slug, $env_prefix, $api_account, $is_connected ); ?>
+			<?php $this->render_checkout_exposure_section( $slug, $env_prefix, $fields, $api_account, $sender_config, $is_connected, $account_id ); ?>
 
 		<div class="shipbg-form-actions">
 			<button
@@ -813,6 +490,672 @@ class CarrierSettings {
 	}
 
 	/**
+	 * Render one credential section.
+	 *
+	 * @param string                    $slug          Carrier slug.
+	 * @param string                    $env_prefix    Environment-prefixed ID namespace.
+	 * @param array<string, array>      $fields        Credential field definitions.
+	 * @param array<string, mixed>|null $api_account   API account data for pre-filling state.
+	 * @param array<string, mixed>      $sender_config Public sender/account config.
+	 * @param bool                      $is_connected  Whether the carrier account is connected.
+	 * @param string                    $account_id    API account UUID.
+	 * @param string                    $section       Section key.
+	 */
+	private function render_credential_fields_section( string $slug, string $env_prefix, array $fields, ?array $api_account, array $sender_config, bool $is_connected, string $account_id, string $section ): void {
+		$section_fields = $this->get_credential_fields_for_section( $slug, $fields, $section );
+		if ( empty( $section_fields ) ) {
+			return;
+		}
+
+		$section_slug = str_replace( '_', '-', $section );
+		$title        = CarrierSetupSections::section_title( CarrierSetupSections::AUTHENTICATION );
+		$description  = CarrierSetupSections::section_description( CarrierSetupSections::AUTHENTICATION );
+
+		if ( 'checkout' === $section ) {
+			$title       = CarrierSetupSections::section_title( CarrierSetupSections::CHECKOUT );
+			$description = CarrierSetupSections::section_description( CarrierSetupSections::CHECKOUT );
+		}
+		?>
+		<div class="<?php echo esc_attr( 'shipbg-' . $section_slug . '-settings' ); ?>" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
+			<h4 style="margin: 0 0 8px;"><?php echo esc_html( $title ); ?></h4>
+			<p class="description" style="margin: 0 0 12px;"><?php echo esc_html( $description ); ?></p>
+			<table class="form-table" style="margin: 0;">
+				<tbody>
+				<?php foreach ( $section_fields as $field_key => $field ) { ?>
+					<?php $this->render_credential_field_row( $slug, $env_prefix, (string) $field_key, $field, $api_account, $sender_config, $is_connected, $account_id, $section ); ?>
+				<?php } ?>
+				</tbody>
+			</table>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Return credential fields assigned to one visual section.
+	 *
+	 * @param string               $slug    Carrier slug.
+	 * @param array<string, array> $fields  Credential field definitions.
+	 * @param string               $section Section key.
+	 * @return array<string, array>
+	 */
+	private function get_credential_fields_for_section( string $slug, array $fields, string $section ): array {
+		return CarrierSetupSections::credential_fields_for_section( $slug, $fields, $section );
+	}
+
+	/**
+	 * Resolve the visual section for a credential-backed field.
+	 *
+	 * @param string $slug      Carrier slug.
+	 * @param string $field_key Credential field key.
+	 * @param array  $field     Field descriptor.
+	 * @return string Section key.
+	 */
+	private function credential_field_section( string $slug, string $field_key, array $field ): string {
+		return CarrierSetupSections::credential_field_section( $slug, $field_key, $field );
+	}
+
+	/**
+	 * Whether a credential-backed field should be rendered despite ui_hidden.
+	 *
+	 * @param string $slug      Carrier slug.
+	 * @param string $field_key Credential field key.
+	 * @param string $section   Section key.
+	 * @return bool
+	 */
+	private function force_credential_field_visible( string $slug, string $field_key, string $section ): bool {
+		return CarrierSetupSections::force_credential_field_visible( $slug, $field_key, $section );
+	}
+
+	/**
+	 * Whether a credential-backed field can render as a settings-page row.
+	 *
+	 * @param array $field         Field descriptor.
+	 * @param bool  $force_visible Whether ui_hidden should be ignored.
+	 * @return bool
+	 */
+	private function is_renderable_credential_field( array $field, bool $force_visible = false ): bool {
+		return CarrierSetupSections::is_renderable_credential_field( $field, $force_visible );
+	}
+
+	/**
+	 * Render a credential-backed field row.
+	 *
+	 * @param string                    $slug          Carrier slug.
+	 * @param string                    $env_prefix    Environment-prefixed ID namespace.
+	 * @param string                    $field_key     Credential field key.
+	 * @param array<string, mixed>      $field         Field descriptor.
+	 * @param array<string, mixed>|null $api_account   API account data for pre-filling state.
+	 * @param array<string, mixed>      $sender_config Public sender/account config.
+	 * @param bool                      $is_connected  Whether the carrier account is connected.
+	 * @param string                    $account_id    API account UUID.
+	 * @param string                    $section       Section key.
+	 */
+	private function render_credential_field_row( string $slug, string $env_prefix, string $field_key, array $field, ?array $api_account, array $sender_config, bool $is_connected, string $account_id, string $section ): void {
+		$input_type             = $field['type'] ?? 'text';
+		$placeholder            = '';
+		$field_value            = '';
+		$saved_value            = '';
+		$is_sender_config_field = ! empty( $field['sender_config_field'] );
+		$public_config          = isset( $api_account['sender_config'] ) && is_array( $api_account['sender_config'] )
+			? $api_account['sender_config']
+			: array();
+
+		if ( $is_connected ) {
+			$placeholder = 'password' === $input_type ? '••••••••' : __( '(already saved)', 'shipbg-for-woocommerce' );
+
+			if ( array_key_exists( $field_key, $public_config ) ) {
+				$saved_value = (string) $public_config[ $field_key ];
+			}
+
+			if ( '' !== $saved_value && ( ! empty( $field['preserve_saved_value'] ) || ( 'authentication' !== $section && 'password' !== $input_type ) ) ) {
+				$field_value = $saved_value;
+				$placeholder = '';
+			}
+		}
+
+		$dynamic_source                 = isset( $field['dynamic_source'] ) ? (string) $field['dynamic_source'] : '';
+		$dynamic_requires_saved_account = '' !== $dynamic_source && '' === $account_id;
+		$field_id                       = 'shipbg-' . $env_prefix . $slug . '-' . $field_key;
+		$required_identity_fields       = CarrierSetupRequirements::required_identity_fields( $slug, $sender_config, $sender_config );
+		$is_required_identity           = in_array( $field_key, $required_identity_fields, true );
+		$enhance_select                 = $dynamic_source || count( $field['options'] ?? array() ) > 5;
+		?>
+		<tr>
+			<th scope="row">
+				<label for="<?php echo esc_attr( $field_id ); ?>">
+				<?php echo esc_html( $field['label'] ); ?>
+				<?php if ( $is_required_identity ) { ?>
+						<abbr class="required" title="required">*</abbr>
+					<?php } ?>
+				</label>
+			</th>
+			<td>
+			<?php if ( 'select' === $input_type ) : ?>
+						<select
+							id="<?php echo esc_attr( $field_id ); ?>"
+							class="regular-text <?php echo $is_sender_config_field ? 'shipbg-setting-field' : 'shipbg-credential-field'; ?><?php echo $enhance_select ? ' wc-enhanced-select shipbg-enhanced-select' : ''; ?><?php echo $dynamic_source ? ' shipbg-dynamic-select' : ''; ?>"
+							<?php if ( $is_sender_config_field ) { ?>
+								data-setting="<?php echo esc_attr( $field_key ); ?>"
+							<?php } else { ?>
+								data-field="<?php echo esc_attr( $field_key ); ?>"
+							<?php } ?>
+							data-shipbg-saved-value="<?php echo esc_attr( $saved_value ); ?>"
+							autocomplete="off"
+							<?php
+							if ( $dynamic_source ) :
+								?>
+							data-shipbg-dynamic-source="<?php echo esc_attr( $dynamic_source ); ?>"<?php endif; ?>
+						<?php echo $dynamic_requires_saved_account ? ' disabled' : ''; ?>
+					>
+						<?php
+						$static_options = isset( $field['options'] ) && is_array( $field['options'] ) ? $field['options'] : array();
+						$default_value  = isset( $field['default'] ) ? (string) $field['default'] : '';
+						$selected_value = '' !== $saved_value ? $saved_value : $default_value;
+						?>
+					<option value="">
+						<?php
+						echo esc_html(
+							$dynamic_requires_saved_account
+								? __( 'Save & Connect first to load options', 'shipbg-for-woocommerce' )
+								: __( '— Select —', 'shipbg-for-woocommerce' )
+						);
+						?>
+					</option>
+						<?php if ( ! empty( $static_options ) ) : ?>
+							<?php foreach ( $static_options as $opt_value => $opt_label ) : ?>
+								<option value="<?php echo esc_attr( (string) $opt_value ); ?>"<?php echo (string) $opt_value === $selected_value ? ' selected' : ''; ?>>
+									<?php echo esc_html( (string) $opt_label ); ?>
+								</option>
+							<?php endforeach; ?>
+						<?php elseif ( '' !== $saved_value ) : ?>
+							<option value="<?php echo esc_attr( $saved_value ); ?>" selected><?php echo esc_html( $saved_value ); ?></option>
+						<?php endif; ?>
+					</select>
+				<?php else : ?>
+					<input
+							type="<?php echo esc_attr( $input_type ); ?>"
+							id="<?php echo esc_attr( $field_id ); ?>"
+							class="regular-text <?php echo $is_sender_config_field ? 'shipbg-setting-field' : 'shipbg-credential-field'; ?>"
+							<?php if ( $is_sender_config_field ) { ?>
+								data-setting="<?php echo esc_attr( $field_key ); ?>"
+							<?php } else { ?>
+								data-field="<?php echo esc_attr( $field_key ); ?>"
+							<?php } ?>
+							placeholder="<?php echo esc_attr( $placeholder ); ?>"
+						<?php
+						if ( '' !== $field_value ) {
+							?>
+							value="<?php echo esc_attr( $field_value ); ?>"
+						<?php } ?>
+						<?php
+						if ( ! empty( $field['required'] ) ) {
+							?>
+							required
+						<?php } ?>
+						<?php
+						if ( isset( $field['min'] ) ) {
+							?>
+							min="<?php echo esc_attr( (string) $field['min'] ); ?>"
+						<?php } ?>
+						<?php
+						if ( isset( $field['step'] ) ) {
+							?>
+							step="<?php echo esc_attr( (string) $field['step'] ); ?>"
+						<?php } ?>
+						autocomplete="<?php echo esc_attr( 'password' === $input_type ? 'new-password' : 'off' ); ?>"
+					/>
+				<?php endif; ?>
+				<?php
+				if ( ! empty( $field['description'] ) ) {
+					?>
+					<p class="description"><?php echo esc_html( $field['description'] ); ?></p>
+				<?php } ?>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Render sender identity and sender handoff controls.
+	 *
+	 * @param string                    $slug          Carrier slug.
+	 * @param string                    $env_prefix    Environment-prefixed ID namespace.
+	 * @param array<string, array>      $fields        Credential field definitions.
+	 * @param array<string, mixed>|null $api_account   API account data for pre-filling state.
+	 * @param array<string, mixed>      $sender_config Public sender/account config.
+	 * @param bool                      $is_connected  Whether the carrier account is connected.
+	 * @param string                    $account_id    API account UUID.
+	 */
+	private function render_sender_setup_section( string $slug, string $env_prefix, array $fields, ?array $api_account, array $sender_config, bool $is_connected, string $account_id ): void {
+		$credential_fields = $this->get_credential_fields_for_section( $slug, $fields, 'sender_setup' );
+		$defaults          = $this->get_carrier_defaults_from_account( $slug, $api_account );
+		$setting_fields    = $this->get_sender_setup_setting_fields( $slug, $is_connected );
+		$has_live_identity = $is_connected && in_array( $slug, array( 'speedy', 'sameday' ), true );
+
+		if ( ! $has_live_identity && empty( $credential_fields ) && empty( $setting_fields ) ) {
+			return;
+		}
+		?>
+		<div class="shipbg-sender-setup-settings" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
+			<h4 style="margin: 0 0 8px;"><?php echo esc_html( CarrierSetupSections::section_title( CarrierSetupSections::SENDER_SETUP ) ); ?></h4>
+			<p class="description" style="margin: 0 0 12px;">
+				<?php echo esc_html( CarrierSetupSections::section_description( CarrierSetupSections::SENDER_SETUP ) ); ?>
+			</p>
+			<table class="form-table" style="margin: 0;">
+				<tbody>
+					<?php if ( 'speedy' === $slug && $is_connected ) { ?>
+						<?php $this->render_speedy_sender_contract_row( $env_prefix, $sender_config ); ?>
+					<?php } ?>
+					<?php if ( 'sameday' === $slug && $is_connected ) { ?>
+						<?php $this->render_sameday_pickup_point_row( $env_prefix, $sender_config ); ?>
+					<?php } ?>
+					<?php foreach ( $credential_fields as $field_key => $field ) { ?>
+						<?php $this->render_credential_field_row( $slug, $env_prefix, (string) $field_key, $field, $api_account, $sender_config, $is_connected, $account_id, 'sender_setup' ); ?>
+					<?php } ?>
+					<?php foreach ( $setting_fields as $field ) { ?>
+						<?php $this->render_field( $slug, $env_prefix, $defaults, $field ); ?>
+					<?php } ?>
+				</tbody>
+			</table>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Get sender setup manifest fields for carriers that define them.
+	 *
+	 * @param string $slug         Carrier slug.
+	 * @param bool   $is_connected Whether the carrier account is connected.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function get_sender_setup_setting_fields( string $slug, bool $is_connected ): array {
+		$setting_keys = CarrierSetupSections::sender_setup_setting_keys( $slug );
+		if ( ! $is_connected || empty( $setting_keys ) ) {
+			return array();
+		}
+
+		return $this->get_manifest_settings_fields( $slug, $setting_keys );
+	}
+
+	/**
+	 * Render the Speedy sender contract row.
+	 *
+	 * @param string               $env_prefix    Environment-prefixed ID namespace.
+	 * @param array<string, mixed> $sender_config Public sender/account config.
+	 */
+	private function render_speedy_sender_contract_row( string $env_prefix, array $sender_config ): void {
+		$speedy_sender_type    = (string) ( $sender_config['sender_type'] ?? '' );
+		$stored_sender_account = '';
+		if ( 'private_person' === $speedy_sender_type ) {
+			$stored_sender_account = 'private_person';
+		} elseif ( in_array( $speedy_sender_type, array( 'company', 'contract' ), true ) && ! empty( $sender_config['client_id'] ) ) {
+			$stored_sender_account = (string) $sender_config['client_id'];
+		}
+		?>
+		<tr>
+			<th scope="row">
+				<label for="<?php echo esc_attr( 'shipbg-' . $env_prefix . 'speedy-sender-contract' ); ?>">
+					<?php esc_html_e( 'Sender Contract', 'shipbg-for-woocommerce' ); ?>
+					<abbr class="required" title="required">*</abbr>
+				</label>
+			</th>
+			<td>
+				<select
+					id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-sender-contract"
+					class="wc-enhanced-select shipbg-enhanced-select shipbg-setting-field shipbg-speedy-sender-contract"
+					data-setting="sender_account"
+					data-shipbg-saved-value="<?php echo esc_attr( $stored_sender_account ); ?>"
+					autocomplete="off"
+				>
+					<option value=""><?php esc_html_e( '— Loading contracts… —', 'shipbg-for-woocommerce' ); ?></option>
+				</select>
+				<p class="shipbg-speedy-contracts-error description" style="color:#a00; display:none;"></p>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Render the Sameday sender warehouse row.
+	 *
+	 * @param string               $env_prefix    Environment-prefixed ID namespace.
+	 * @param array<string, mixed> $sender_config Public sender/account config.
+	 */
+	private function render_sameday_pickup_point_row( string $env_prefix, array $sender_config ): void {
+		$sameday_stored_pickup = isset( $sender_config['pickup_point_id'] ) ? (string) $sender_config['pickup_point_id'] : '';
+		?>
+		<tr>
+			<th scope="row">
+				<label for="<?php echo esc_attr( 'shipbg-' . $env_prefix . 'sameday-pickup-point' ); ?>">
+					<?php esc_html_e( 'Sender Warehouse', 'shipbg-for-woocommerce' ); ?>
+					<abbr class="required" title="required">*</abbr>
+				</label>
+			</th>
+			<td>
+				<select
+					id="shipbg-<?php echo esc_attr( $env_prefix ); ?>sameday-pickup-point"
+					class="wc-enhanced-select shipbg-enhanced-select shipbg-setting-field shipbg-dynamic-select"
+					data-setting="pickup_point_id"
+					data-shipbg-dynamic-source="pickup_points"
+					data-shipbg-saved-value="<?php echo esc_attr( $sameday_stored_pickup ); ?>"
+					autocomplete="off"
+				>
+					<option value=""><?php esc_html_e( '— Loading sender warehouses… —', 'shipbg-for-woocommerce' ); ?></option>
+				</select>
+				<p class="shipbg-sameday-pickup-error description" style="color:#a00; display:none;"></p>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Render defaults that affect shipment creation/labels.
+	 *
+	 * @param string                    $slug         Carrier slug.
+	 * @param string                    $env_prefix   Environment-prefixed ID namespace.
+	 * @param array<string, mixed>|null $api_account  API account data.
+	 * @param bool                      $is_connected Whether the carrier account is connected.
+	 */
+	private function render_shipment_defaults_section( string $slug, string $env_prefix, ?array $api_account, bool $is_connected ): void {
+		if ( ! $is_connected ) {
+			return;
+		}
+
+		$defaults = $this->get_carrier_defaults_from_account( $slug, $api_account );
+		$this->render_carrier_defaults(
+			$slug,
+			$env_prefix,
+			$defaults,
+			$is_connected,
+			array(
+				'exclude_fields' => CarrierSetupSections::sender_setup_setting_keys( $slug ),
+			)
+		);
+	}
+
+	/**
+	 * Render checkout-facing visibility and price controls.
+	 *
+	 * @param string                    $slug          Carrier slug.
+	 * @param string                    $env_prefix    Environment-prefixed ID namespace.
+	 * @param array<string, array>      $fields        Credential field definitions.
+	 * @param array<string, mixed>|null $api_account   API account data for pre-filling state.
+	 * @param array<string, mixed>      $sender_config Public sender/account config.
+	 * @param bool                      $is_connected  Whether the carrier account is connected.
+	 * @param string                    $account_id    API account UUID.
+	 */
+	private function render_checkout_exposure_section( string $slug, string $env_prefix, array $fields, ?array $api_account, array $sender_config, bool $is_connected, string $account_id ): void {
+		$checkout_fields  = $this->get_credential_fields_for_section( $slug, $fields, 'checkout' );
+		$delivery_methods = CarrierService::get_carrier_delivery_methods( $slug );
+
+		if ( empty( $checkout_fields ) && ! $is_connected ) {
+			return;
+		}
+		?>
+		<div class="shipbg-checkout-exposure-settings" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
+			<h4 style="margin: 0 0 8px;"><?php echo esc_html( CarrierSetupSections::section_title( CarrierSetupSections::CHECKOUT ) ); ?></h4>
+			<p class="description" style="margin: 0 0 12px;">
+				<?php echo esc_html( CarrierSetupSections::section_description( CarrierSetupSections::CHECKOUT ) ); ?>
+			</p>
+			<p class="description shipbg-checkout-exposure-actions" style="margin: -4px 0 12px; display: flex; flex-wrap: wrap; gap: 8px;">
+				<a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=pricing_rules' ) ); ?>">
+					<?php esc_html_e( 'Open pricing rules', 'shipbg-for-woocommerce' ); ?>
+				</a>
+				<a class="button button-secondary" href="<?php echo esc_url( admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=carrier_routing' ) ); ?>">
+					<?php esc_html_e( 'Open carrier routing', 'shipbg-for-woocommerce' ); ?>
+				</a>
+			</p>
+
+			<?php if ( ! empty( $checkout_fields ) ) { ?>
+				<table class="form-table" style="margin: 0 0 12px;">
+					<tbody>
+					<?php foreach ( $checkout_fields as $field_key => $field ) { ?>
+						<?php $this->render_credential_field_row( $slug, $env_prefix, (string) $field_key, $field, $api_account, $sender_config, $is_connected, $account_id, 'checkout' ); ?>
+					<?php } ?>
+					</tbody>
+				</table>
+			<?php } ?>
+
+			<?php if ( 'postone' === $slug && $is_connected ) { ?>
+				<?php $this->render_postone_product_selector( $env_prefix, $api_account ); ?>
+			<?php } ?>
+
+			<?php if ( 'speedy' === $slug && $is_connected ) { ?>
+				<?php $this->render_speedy_service_selector( $env_prefix, $api_account ); ?>
+			<?php } ?>
+
+			<?php if ( ! empty( $delivery_methods ) && $is_connected ) { ?>
+				<?php $this->render_delivery_methods_selector( $slug, $env_prefix, $api_account, $delivery_methods ); ?>
+			<?php } ?>
+
+			<?php if ( $is_connected ) { ?>
+				<?php $this->render_excluded_countries_selector( $api_account ); ?>
+			<?php } ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render PostOne checkout service toggles.
+	 *
+	 * @param string                    $env_prefix  Environment-prefixed ID namespace.
+	 * @param array<string, mixed>|null $api_account API account data.
+	 */
+	private function render_postone_product_selector( string $env_prefix, ?array $api_account ): void {
+		$raw_enabled = $api_account['sender_config']['enabled_products'] ?? null;
+		if ( is_array( $raw_enabled ) && ! empty( $raw_enabled ) ) {
+			$enabled_products = array_map( 'strtoupper', $raw_enabled );
+		} elseif ( is_string( $raw_enabled ) && '' !== $raw_enabled ) {
+			$enabled_products = array_map( 'strtoupper', array_map( 'trim', explode( ',', $raw_enabled ) ) );
+		} else {
+			$enabled_products = array();
+		}
+
+		$stored_enabled_products = implode( ',', $enabled_products );
+		$products_list_id        = 'shipbg-' . $env_prefix . 'postone-products-list';
+		$products_hidden_id      = 'shipbg-' . $env_prefix . 'postone-enabled-products';
+		?>
+		<div class="shipbg-postone-product-selector" style="margin: 12px 0;">
+			<h5 style="margin: 0 0 8px;"><?php esc_html_e( 'PostOne services', 'shipbg-for-woocommerce' ); ?></h5>
+			<p class="description" style="margin: 0 0 8px;">
+				<?php esc_html_e( 'Each enabled service appears as a separate shipping option at checkout.', 'shipbg-for-woocommerce' ); ?>
+			</p>
+			<div id="<?php echo esc_attr( $products_list_id ); ?>" class="shipbg-postone-products-list">
+				<em><?php esc_html_e( 'Loading…', 'shipbg-for-woocommerce' ); ?></em>
+			</div>
+			<p class="shipbg-postone-products-error" style="display:none;color:#b32d2e;margin:6px 0 0;"></p>
+			<input
+					type="hidden"
+					class="shipbg-credential-field"
+					data-field="enabled_products"
+					id="<?php echo esc_attr( $products_hidden_id ); ?>"
+					value="<?php echo esc_attr( $stored_enabled_products ); ?>"
+					autocomplete="off"
+				/>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render Speedy checkout service toggles.
+	 *
+	 * @param string                    $env_prefix  Environment-prefixed ID namespace.
+	 * @param array<string, mixed>|null $api_account API account data.
+	 */
+	private function render_speedy_service_selector( string $env_prefix, ?array $api_account ): void {
+		$raw_enabled_services = $api_account['sender_config']['enabled_services'] ?? null;
+		if ( is_array( $raw_enabled_services ) && ! empty( $raw_enabled_services ) ) {
+			$enabled_services = array_map( 'intval', $raw_enabled_services );
+		} elseif ( is_string( $raw_enabled_services ) && '' !== $raw_enabled_services ) {
+			$enabled_services = array_map( 'intval', array_map( 'trim', explode( ',', $raw_enabled_services ) ) );
+		} else {
+			$enabled_services = array();
+		}
+
+		$stored_enabled_services = implode( ',', $enabled_services );
+		?>
+		<div class="shipbg-speedy-service-selector" style="margin: 12px 0;">
+			<h5 style="margin: 0 0 8px;"><?php esc_html_e( 'Speedy services', 'shipbg-for-woocommerce' ); ?></h5>
+			<p class="description" style="margin: 0 0 8px;">
+				<?php esc_html_e( 'Select which Speedy services are allowed for rate calculation. Only checked services will be used when calculating shipping cost; the cheapest applicable rate is shown at checkout.', 'shipbg-for-woocommerce' ); ?>
+			</p>
+			<div id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-services-list">
+				<em><?php esc_html_e( 'Loading services…', 'shipbg-for-woocommerce' ); ?></em>
+			</div>
+			<p class="shipbg-speedy-services-error description" style="color:#a00; display:none;"></p>
+			<input
+					type="hidden"
+					class="shipbg-credential-field"
+					data-field="enabled_services"
+					id="shipbg-<?php echo esc_attr( $env_prefix ); ?>speedy-enabled-services"
+					value="<?php echo esc_attr( $stored_enabled_services ); ?>"
+					autocomplete="off"
+				/>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render delivery-method checkout toggles.
+	 *
+	 * @param string                    $slug             Carrier slug.
+	 * @param string                    $env_prefix       Environment-prefixed ID namespace.
+	 * @param array<string, mixed>|null $api_account      API account data.
+	 * @param array<string, string>     $delivery_methods Delivery methods.
+	 */
+	private function render_delivery_methods_selector( string $slug, string $env_prefix, ?array $api_account, array $delivery_methods ): void {
+		$raw_allowed = $api_account['settings']['allowed_delivery_methods'] ?? null;
+		// null means all enabled (backward compatible).
+		$allowed_methods = is_array( $raw_allowed ) ? $raw_allowed : array_keys( $delivery_methods );
+		$stored_allowed  = implode( ',', $allowed_methods );
+		?>
+		<div class="shipbg-delivery-methods-selector" style="margin: 12px 0;">
+			<h5 style="margin: 0 0 8px;"><?php esc_html_e( 'Delivery methods', 'shipbg-for-woocommerce' ); ?></h5>
+			<p class="description" style="margin: 0 0 8px;">
+				<?php esc_html_e( 'Select which delivery options appear at checkout for this carrier. Unchecking all methods disables this carrier in rate calculations.', 'shipbg-for-woocommerce' ); ?>
+			</p>
+			<?php foreach ( $delivery_methods as $method_key => $method_label ) { ?>
+			<label style="display: block; margin: 0 0 4px;">
+				<input
+						type="checkbox"
+						class="shipbg-delivery-method-checkbox"
+						value="<?php echo esc_attr( $method_key ); ?>"
+						autocomplete="off"
+						<?php checked( in_array( $method_key, $allowed_methods, true ) ); ?>
+					/>
+				<?php echo esc_html( $method_label ); ?>
+			</label>
+			<?php } ?>
+			<input
+				type="hidden"
+					class="shipbg-setting-field"
+					data-setting="allowed_delivery_methods"
+					id="shipbg-<?php echo esc_attr( $env_prefix ); ?><?php echo esc_attr( $slug ); ?>-allowed-delivery-methods"
+					value="<?php echo esc_attr( $stored_allowed ); ?>"
+					autocomplete="off"
+				/>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render excluded-country checkout filter.
+	 *
+	 * @param array<string, mixed>|null $api_account API account data.
+	 */
+	private function render_excluded_countries_selector( ?array $api_account ): void {
+		$raw_excluded       = $api_account['settings']['excluded_countries'] ?? null;
+		$excluded_countries = self::normalise_country_code_list( $raw_excluded );
+		$countries          = $this->get_country_options();
+		?>
+		<div class="shipbg-excluded-countries-selector" style="margin: 12px 0 0;">
+			<h5 style="margin: 0 0 8px;"><?php esc_html_e( 'Excluded countries', 'shipbg-for-woocommerce' ); ?></h5>
+			<p class="description" style="margin: 0 0 8px;">
+				<?php esc_html_e( 'Select destination countries where this carrier must be excluded from rate calculations.', 'shipbg-for-woocommerce' ); ?>
+			</p>
+			<select
+				class="wc-enhanced-select shipbg-enhanced-select shipbg-setting-field"
+				data-setting="excluded_countries"
+				data-placeholder="<?php esc_attr_e( 'Select countries', 'shipbg-for-woocommerce' ); ?>"
+				multiple="multiple"
+				autocomplete="off"
+				style="width: 100%;"
+			>
+				<?php foreach ( $countries as $country_code => $country_name ) { ?>
+					<option value="<?php echo esc_attr( (string) $country_code ); ?>"<?php selected( in_array( strtoupper( (string) $country_code ), $excluded_countries, true ) ); ?>>
+						<?php echo esc_html( (string) $country_name ); ?>
+					</option>
+				<?php } ?>
+			</select>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Get the saved defaults bag for one carrier account.
+	 *
+	 * @param string                    $slug        Carrier slug.
+	 * @param array<string, mixed>|null $api_account API account data.
+	 * @return array<string, mixed>
+	 */
+	private function get_carrier_defaults_from_account( string $slug, ?array $api_account ): array {
+		$settings_key = $slug . '_defaults';
+
+		return isset( $api_account['settings'][ $settings_key ] ) && is_array( $api_account['settings'][ $settings_key ] )
+			? $api_account['settings'][ $settings_key ]
+			: array();
+	}
+
+	/**
+	 * Get carrier manifest settings fields filtered by storage/wire key.
+	 *
+	 * @param string        $slug         Carrier slug.
+	 * @param array<string> $only_fields  Storage keys to include; empty means all.
+	 * @param array<string> $exclude_keys Storage keys to exclude.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function get_manifest_settings_fields( string $slug, array $only_fields = array(), array $exclude_keys = array() ): array {
+		$manifest = $this->carrier_service->get_carrier_manifest();
+		$entry    = isset( $manifest[ $slug ] ) && is_array( $manifest[ $slug ] ) ? $manifest[ $slug ] : null;
+
+		if ( null === $entry ) {
+			return array();
+		}
+
+		$fields = array();
+		foreach ( CarrierFieldRegistry::for_surface( $entry, 'settings' ) as $field ) {
+			// Custom-rendered widgets (non-empty 'render', e.g. speedy parcels,
+			// pigeon service_codes) are metabox-only by design; guard anyway.
+			if ( ! empty( $field['render'] ) ) {
+				continue;
+			}
+
+			$storage_key = $this->field_storage_key( $field );
+			if ( ! empty( $only_fields ) && ! in_array( $storage_key, $only_fields, true ) ) {
+				continue;
+			}
+
+			if ( in_array( $storage_key, $exclude_keys, true ) ) {
+				continue;
+			}
+
+			$fields[] = $field;
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * Get the storage key for a manifest settings field.
+	 *
+	 * @param array<string, mixed> $field Manifest field descriptor.
+	 * @return string
+	 */
+	private function field_storage_key( array $field ): string {
+		return (string) ( $field['wire_key'] ?? $field['key'] );
+	}
+
+	/**
 	 * Render carrier-specific default settings from the backend /carriers manifest.
 	 *
 	 * The field list is the carrier's manifest entry filtered to the
@@ -829,9 +1172,10 @@ class CarrierSettings {
 	 * @param string $env_prefix   Environment prefix (e.g. "sandbox-").
 	 * @param array  $defaults     Saved default values (storage-keyed).
 	 * @param bool   $is_connected Whether the carrier account is connected.
+	 * @param array  $options      Optional field filters.
 	 * @return void
 	 */
-	private function render_carrier_defaults( string $slug, string $env_prefix, array $defaults, bool $is_connected ): void {
+	private function render_carrier_defaults( string $slug, string $env_prefix, array $defaults, bool $is_connected, array $options = array() ): void {
 		if ( ! $is_connected ) {
 			return;
 		}
@@ -841,8 +1185,11 @@ class CarrierSettings {
 			return;
 		}
 
-		$manifest = $this->carrier_service->get_carrier_manifest();
-		$entry    = isset( $manifest[ $slug ] ) && is_array( $manifest[ $slug ] ) ? $manifest[ $slug ] : null;
+		$only_fields        = isset( $options['only_fields'] ) && is_array( $options['only_fields'] ) ? array_values( $options['only_fields'] ) : array();
+		$exclude_fields     = isset( $options['exclude_fields'] ) && is_array( $options['exclude_fields'] ) ? array_values( $options['exclude_fields'] ) : array();
+		$include_local_rows = ! array_key_exists( 'include_local_rows', $options ) || (bool) $options['include_local_rows'];
+		$manifest           = $this->carrier_service->get_carrier_manifest();
+		$entry              = isset( $manifest[ $slug ] ) && is_array( $manifest[ $slug ] ) ? $manifest[ $slug ] : null;
 
 		if ( null === $entry ) {
 			?>
@@ -853,20 +1200,12 @@ class CarrierSettings {
 			return;
 		}
 
-		$fields = array();
-		foreach ( CarrierFieldRegistry::for_surface( $entry, 'settings' ) as $field ) {
-			// Custom-rendered widgets (non-empty 'render', e.g. speedy parcels,
-			// pigeon service_codes) are metabox-only by design; guard anyway.
-			if ( ! empty( $field['render'] ) ) {
-				continue;
-			}
-			$fields[] = $field;
-		}
+		$fields = $this->get_manifest_settings_fields( $slug, $only_fields, $exclude_fields );
 
 		// The BoxNow COD gate is plugin-local (not on the manifest) — see
 		// render_boxnow_cod_gate_row(). It must render even though it is not
 		// a manifest field.
-		$has_local_rows = ( 'boxnow' === $slug );
+		$has_local_rows = $include_local_rows && ( 'boxnow' === $slug );
 
 		if ( empty( $fields ) && ! $has_local_rows ) {
 			return;
@@ -913,28 +1252,33 @@ class CarrierSettings {
 	/**
 	 * Render sender fields stored on this carrier account.
 	 *
-	 * @param string $env_prefix Environment prefix.
-	 * @param array  $sender     Saved sender details.
+	 * @param string               $slug          Carrier slug.
+	 * @param string               $env_prefix    Environment prefix.
+	 * @param array<string, mixed> $sender        Saved sender details.
+	 * @param array<string, mixed> $sender_config Saved sender/account config.
 	 * @return void
 	 */
-	private function render_sender_fields( string $env_prefix, array $sender ): void {
-		$fields   = array(
+	private function render_sender_fields( string $slug, string $env_prefix, array $sender, array $sender_config ): void {
+		$fields    = array(
 			'name'          => __( 'Name', 'shipbg-for-woocommerce' ),
 			'company'       => __( 'Company', 'shipbg-for-woocommerce' ),
 			'phone'         => __( 'Phone', 'shipbg-for-woocommerce' ),
 			'email'         => __( 'Email', 'shipbg-for-woocommerce' ),
-			'country_code'  => __( 'Country Code', 'shipbg-for-woocommerce' ),
+			'country_code'  => __( 'Country', 'shipbg-for-woocommerce' ),
 			'city'          => __( 'City', 'shipbg-for-woocommerce' ),
 			'postal_code'   => __( 'Postal Code', 'shipbg-for-woocommerce' ),
 			'street'        => __( 'Street', 'shipbg-for-woocommerce' ),
 			'street_number' => __( 'Street Number', 'shipbg-for-woocommerce' ),
 		);
-		$required = array( 'name', 'phone', 'country_code', 'city' );
+		$required  = CarrierSetupRequirements::required_sender_fields( $slug, $sender_config, $sender_config );
+		$countries = function_exists( 'WC' ) && WC() && WC()->countries
+			? WC()->countries->get_countries()
+			: array( 'BG' => __( 'Bulgaria', 'shipbg-for-woocommerce' ) );
 		?>
 		<div class="shipbg-sender-settings" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
-			<h4 style="margin: 0 0 8px;"><?php esc_html_e( 'Sender', 'shipbg-for-woocommerce' ); ?></h4>
-			<p class="description" style="margin: 0 0 12px;"><?php esc_html_e( 'Sender details for this carrier account only.', 'shipbg-for-woocommerce' ); ?></p>
-			<table class="form-table">
+			<h4 style="margin: 0 0 8px;"><?php echo esc_html( CarrierSetupSections::section_title( CarrierSetupSections::SENDER_INFORMATION ) ); ?></h4>
+			<p class="description" style="margin: 0 0 12px;"><?php echo esc_html( CarrierSetupSections::section_description( CarrierSetupSections::SENDER_INFORMATION ) ); ?></p>
+			<table class="form-table" style="margin: 0;">
 				<tbody>
 				<?php foreach ( $fields as $key => $label ) { ?>
 					<tr>
@@ -947,13 +1291,35 @@ class CarrierSettings {
 							</label>
 						</th>
 						<td>
-							<input
-								type="<?php echo 'email' === $key ? 'email' : 'text'; ?>"
-								id="<?php echo esc_attr( 'shipbg-' . $env_prefix . 'sender-' . str_replace( '_', '-', $key ) ); ?>"
-								class="regular-text shipbg-setting-field"
-								data-setting="<?php echo esc_attr( 'sender.' . $key ); ?>"
-								value="<?php echo esc_attr( (string) ( $sender[ $key ] ?? '' ) ); ?>"
-							/>
+							<?php if ( 'country_code' === $key ) { ?>
+									<select
+										id="<?php echo esc_attr( 'shipbg-' . $env_prefix . 'sender-' . str_replace( '_', '-', $key ) ); ?>"
+										name="<?php echo esc_attr( 'sbg_na_' . wp_rand( 100000, 999999 ) ); ?>"
+										class="wc-enhanced-select shipbg-enhanced-select shipbg-setting-field"
+										data-setting="<?php echo esc_attr( 'sender.' . $key ); ?>"
+										autocomplete="off"
+									>
+									<option value=""><?php esc_html_e( 'Select country', 'shipbg-for-woocommerce' ); ?></option>
+									<?php foreach ( $countries as $country_code => $country_name ) { ?>
+										<option value="<?php echo esc_attr( (string) $country_code ); ?>"<?php selected( (string) ( $sender[ $key ] ?? '' ), (string) $country_code ); ?>>
+											<?php echo esc_html( (string) $country_name ); ?>
+										</option>
+									<?php } ?>
+								</select>
+							<?php } else { ?>
+								<input
+									type="text"
+									id="<?php echo esc_attr( 'shipbg-' . $env_prefix . 'sender-' . str_replace( '_', '-', $key ) ); ?>"
+									name="<?php echo esc_attr( 'sbg_na_' . wp_rand( 100000, 999999 ) ); ?>"
+									class="regular-text shipbg-setting-field"
+									data-setting="<?php echo esc_attr( 'sender.' . $key ); ?>"
+									value="<?php echo esc_attr( (string) ( $sender[ $key ] ?? '' ) ); ?>"
+									autocomplete="off"
+									autocorrect="off"
+									autocapitalize="off"
+									spellcheck="false"
+								/>
+							<?php } ?>
 						</td>
 					</tr>
 				<?php } ?>
@@ -1154,6 +1520,9 @@ class CarrierSettings {
 		// storage key, element id and label itself; the caller resolves the
 		// current value (legacy storage-key precedence) and passes it in.
 		$value = $this->resolve_field_value( $slug, $defaults, $field );
+		if ( isset( $widget['input_class'] ) ) {
+			$field['settings_input_class'] = (string) $widget['input_class'];
+		}
 
 		echo wp_kses(
 			( new CarrierFieldRenderer( $slug ) )
@@ -1183,11 +1552,13 @@ class CarrierSettings {
 				'data-setting' => true,
 				'value'        => true,
 				'checked'      => true,
+				'autocomplete' => true,
 			),
 			'select' => array(
 				'id'           => true,
 				'class'        => true,
 				'data-setting' => true,
+				'autocomplete' => true,
 			),
 			'option' => array(
 				'value'    => true,
@@ -1227,7 +1598,7 @@ class CarrierSettings {
 				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
 			</th>
 			<td>
-				<select id="<?php echo esc_attr( $input_id ); ?>" class="<?php echo esc_attr( $input_class ); ?>" data-setting="<?php echo esc_attr( $storage_key ); ?>"<?php echo '' !== $input_style ? ' style="' . esc_attr( $input_style ) . '"' : ''; ?>>
+				<select id="<?php echo esc_attr( $input_id ); ?>" class="<?php echo esc_attr( $input_class ); ?>" data-setting="<?php echo esc_attr( $storage_key ); ?>" autocomplete="off"<?php echo '' !== $input_style ? ' style="' . esc_attr( $input_style ) . '"' : ''; ?>>
 					<?php if ( isset( $widget['empty_label'] ) ) { ?>
 						<option value=""><?php echo esc_html( (string) $widget['empty_label'] ); ?></option>
 					<?php } ?>
@@ -1274,7 +1645,7 @@ class CarrierSettings {
 		$applies_when = isset( $field['applies_when'] ) && is_array( $field['applies_when'] ) ? $field['applies_when'] : array();
 		$depends      = ! empty( $applies_when ) ? $applies_when : ( isset( $widget['depends'] ) && is_array( $widget['depends'] ) ? $widget['depends'] : array() );
 		$row_hidden   = ! empty( $depends ) && ! $this->applies_when_met( $slug, $defaults, $depends );
-		$aw_json      = ! empty( $applies_when ) ? (string) wp_json_encode( $applies_when ) : '';
+		$aw_json      = ! empty( $depends ) ? (string) wp_json_encode( $depends ) : '';
 
 		if ( 'office_row_inline' === $style ) {
 			$row_id       = $this->field_input_id( $slug, $env_prefix, (string) $widget['row_id'] );
@@ -1290,10 +1661,11 @@ class CarrierSettings {
 					<select
 						id="<?php echo esc_attr( $select_id ); ?>"
 						class="shipbg-setting-field <?php echo esc_attr( (string) $widget['search_class'] ); ?>"
-						data-setting="<?php echo esc_attr( $storage_key ); ?>"
-						data-selected-office="<?php echo esc_attr( $value ); ?>"
-						<?php echo '' !== $search_style ? 'style="' . esc_attr( $search_style ) . '"' : ''; ?>
-					></select>
+							data-setting="<?php echo esc_attr( $storage_key ); ?>"
+							data-selected-office="<?php echo esc_attr( $value ); ?>"
+							autocomplete="off"
+							<?php echo '' !== $search_style ? 'style="' . esc_attr( $search_style ) . '"' : ''; ?>
+						></select>
 					<?php if ( '' !== $error_class ) { ?>
 						<p class="<?php echo esc_attr( $error_class ); ?> description" style="color:#a00; display:none;"></p>
 					<?php } ?>
@@ -1315,13 +1687,14 @@ class CarrierSettings {
 					<div class="<?php echo esc_attr( (string) $widget['panel_class'] ); ?>" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
 						<h4 style="margin: 0 0 8px;"><?php echo esc_html( $label ); ?></h4>
 						<p class="description" style="margin: 0 0 8px;"><?php echo esc_html( (string) ( $widget['panel_description'] ?? '' ) ); ?></p>
-						<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( (string) $widget['search_class'] ); ?>"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>></select>
+						<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( (string) $widget['search_class'] ); ?>" autocomplete="off"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>></select>
 						<input
 							type="hidden"
 							id="<?php echo esc_attr( $hidden_id ); ?>"
 							class="shipbg-setting-field"
 							data-setting="<?php echo esc_attr( $storage_key ); ?>"
 							value="<?php echo esc_attr( $value ); ?>"
+							autocomplete="off"
 						/>
 						<?php if ( '' !== $error_class ) { ?>
 							<p class="<?php echo esc_attr( $error_class ); ?> description" style="color:#a00; display:none;"></p>
@@ -1343,7 +1716,7 @@ class CarrierSettings {
 				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
 			</th>
 			<td>
-				<select id="<?php echo esc_attr( $input_id ); ?>" class="shipbg-setting-field" data-setting="<?php echo esc_attr( $storage_key ); ?>">
+				<select id="<?php echo esc_attr( $input_id ); ?>" class="shipbg-setting-field" data-setting="<?php echo esc_attr( $storage_key ); ?>" autocomplete="off">
 					<?php if ( '' !== $value ) { ?>
 						<option value="<?php echo esc_attr( $value ); ?>" selected><?php echo esc_html( $value ); ?></option>
 					<?php } ?>
@@ -1383,7 +1756,7 @@ class CarrierSettings {
 			<div class="<?php echo esc_attr( (string) $widget['panel_class'] ); ?>" style="margin: 16px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 4px;">
 				<h4 style="margin: 0 0 8px;"><?php echo esc_html( (string) ( $widget['panel_title'] ?? '' ) ); ?></h4>
 				<p class="description" style="margin: 0 0 8px;"><?php echo esc_html( (string) ( $widget['panel_description'] ?? '' ) ); ?></p>
-				<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( (string) $widget['search_class'] ); ?>"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>>
+				<select id="<?php echo esc_attr( $select_id ); ?>" class="<?php echo esc_attr( (string) $widget['search_class'] ); ?>" autocomplete="off"<?php echo '' !== $search_style ? ' style="' . esc_attr( $search_style ) . '"' : ''; ?>>
 					<option value=""><?php esc_html_e( '— Loading agreements… —', 'shipbg-for-woocommerce' ); ?></option>
 				</select>
 				<input
@@ -1392,6 +1765,7 @@ class CarrierSettings {
 					class="shipbg-setting-field"
 					data-setting="<?php echo esc_attr( $storage_key ); ?>"
 					value="<?php echo esc_attr( $value ); ?>"
+					autocomplete="off"
 				/>
 				<p class="<?php echo esc_attr( (string) $widget['error_class'] ); ?> description" style="color:#a00; display:none;"></p>
 			</div>
@@ -1406,7 +1780,7 @@ class CarrierSettings {
 		?>
 		<div style="margin: 8px 0;">
 			<label for="<?php echo esc_attr( $input_id ); ?>" style="display: block; margin-bottom: 4px; font-weight: 600;"><?php echo esc_html( $label ); ?></label>
-			<select id="<?php echo esc_attr( $input_id ); ?>" class="shipbg-setting-field" data-setting="<?php echo esc_attr( $storage_key ); ?>">
+			<select id="<?php echo esc_attr( $input_id ); ?>" class="shipbg-setting-field" data-setting="<?php echo esc_attr( $storage_key ); ?>" autocomplete="off">
 				<?php if ( '' !== $value ) { ?>
 					<option value="<?php echo esc_attr( $value ); ?>" selected><?php echo esc_html( $value ); ?></option>
 				<?php } ?>
@@ -1462,9 +1836,10 @@ class CarrierSettings {
 						id="<?php echo esc_attr( $input_id ); ?>"
 						class="shipbg-setting-field"
 						data-setting="cod_enabled"
-						value="1"
-						<?php checked( $is_checked ); ?>
-					/>
+							value="1"
+							autocomplete="off"
+							<?php checked( $is_checked ); ?>
+						/>
 					<?php esc_html_e( 'Enable COD for BoxNow (requires BoxNow contract with COD)', 'shipbg-for-woocommerce' ); ?>
 				</label>
 			</td>
@@ -1525,6 +1900,46 @@ class CarrierSettings {
 			default:
 				return array();
 		}
+	}
+
+	/**
+	 * Normalize stored country-code values for selected options.
+	 *
+	 * @param mixed $value Raw country-code list.
+	 * @return list<string>
+	 */
+	private static function normalise_country_code_list( $value ): array {
+		$values = is_array( $value ) ? $value : explode( ',', (string) $value );
+		$codes  = array();
+
+		foreach ( $values as $country_code ) {
+			if ( ! is_scalar( $country_code ) ) {
+				continue;
+			}
+
+			$code = strtoupper( trim( (string) $country_code ) );
+			if ( '' !== $code ) {
+				$codes[] = $code;
+			}
+		}
+
+		return array_values( array_unique( $codes ) );
+	}
+
+	/**
+	 * Build the country options array for WooCommerce country selects.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_country_options(): array {
+		if ( function_exists( 'WC' ) && WC() && WC()->countries ) {
+			$countries = WC()->countries->get_countries();
+			if ( is_array( $countries ) && ! empty( $countries ) ) {
+				return array_map( 'strval', $countries );
+			}
+		}
+
+		return array();
 	}
 
 	/**

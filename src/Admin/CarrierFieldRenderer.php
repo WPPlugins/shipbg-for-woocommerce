@@ -106,6 +106,7 @@ final class CarrierFieldRenderer {
 		$attrs                             = MetaboxField::attrs( 'carrier:' . $this->carrier, $wire_key, $is_create );
 		$attrs['data-shipbg-carrier']      = $this->carrier;
 		$attrs['data-shipbg-applies-when'] = (string) $applies_when;
+		$attrs['autocomplete']             = 'off';
 
 		// Pure wire-body shapers (e.g. PostOne customs) don't affect the rate;
 		// the flag suppresses the "recalculate before create" nag in JS.
@@ -258,6 +259,7 @@ final class CarrierFieldRenderer {
 	 */
 	private function render_settings_text( array $field, string $storage_key, string $input_id, string $label, string $value ): string {
 		$description = $this->resolve_settings_description( $field );
+		$input_class = $this->settings_input_class( $field, 'regular-text shipbg-setting-field' );
 
 		ob_start();
 		?>
@@ -269,9 +271,10 @@ final class CarrierFieldRenderer {
 				<input
 					type="text"
 					id="<?php echo esc_attr( $input_id ); ?>"
-					class="regular-text shipbg-setting-field"
+					class="<?php echo esc_attr( $input_class ); ?>"
 					data-setting="<?php echo esc_attr( $storage_key ); ?>"
 					value="<?php echo esc_attr( $value ); ?>"
+					autocomplete="off"
 				/>
 				<?php if ( '' !== $description ) { ?>
 					<p class="description"><?php echo esc_html( $description ); ?></p>
@@ -299,6 +302,7 @@ final class CarrierFieldRenderer {
 	 */
 	private function render_settings_select( array $field, string $key, string $storage_key, string $input_id, string $label, string $value ): string {
 		$description = $this->resolve_settings_description( $field );
+		$input_class = $this->settings_input_class( $field, 'shipbg-setting-field' );
 
 		$options = array();
 		if ( ! empty( $field['empty_option'] ) ) {
@@ -317,7 +321,7 @@ final class CarrierFieldRenderer {
 				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
 			</th>
 			<td>
-				<select id="<?php echo esc_attr( $input_id ); ?>" class="shipbg-setting-field" data-setting="<?php echo esc_attr( $storage_key ); ?>">
+				<select id="<?php echo esc_attr( $input_id ); ?>" class="<?php echo esc_attr( $input_class ); ?>" data-setting="<?php echo esc_attr( $storage_key ); ?>" autocomplete="off">
 					<?php foreach ( $options as $option_value => $option_label ) { ?>
 						<option value="<?php echo esc_attr( (string) $option_value ); ?>" <?php selected( $value, (string) $option_value ); ?>><?php echo esc_html( $option_label ); ?></option>
 					<?php } ?>
@@ -348,6 +352,7 @@ final class CarrierFieldRenderer {
 	private function render_settings_checkbox( array $field, string $storage_key, string $input_id, string $label, string $value ): string {
 		$is_checked  = '' !== $value && '0' !== $value;
 		$description = $this->resolve_settings_description( $field );
+		$input_class = $this->settings_input_class( $field, 'shipbg-setting-field' );
 
 		ob_start();
 		?>
@@ -360,10 +365,11 @@ final class CarrierFieldRenderer {
 					<input
 						type="checkbox"
 						id="<?php echo esc_attr( $input_id ); ?>"
-						class="shipbg-setting-field"
+						class="<?php echo esc_attr( $input_class ); ?>"
 						data-setting="<?php echo esc_attr( $storage_key ); ?>"
 						value="1"
-						<?php checked( $is_checked ); ?>
+						autocomplete="off"
+					<?php checked( $is_checked ); ?>
 					/>
 				</label>
 				<?php if ( '' !== $description ) { ?>
@@ -373,6 +379,26 @@ final class CarrierFieldRenderer {
 		</tr>
 		<?php
 		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Resolve settings-surface input classes while preserving the save hook class.
+	 *
+	 * @param array<string, mixed> $field        Field descriptor.
+	 * @param string               $default_base Default class list.
+	 * @return string Input class list.
+	 */
+	private function settings_input_class( array $field, string $default_base ): string {
+		$class = isset( $field['settings_input_class'] ) ? trim( (string) $field['settings_input_class'] ) : '';
+		if ( '' === $class ) {
+			$class = $default_base;
+		}
+
+		if ( false === strpos( ' ' . $class . ' ', ' shipbg-setting-field ' ) ) {
+			$class = trim( $default_base . ' ' . $class );
+		}
+
+		return $class;
 	}
 
 	// -----------------------------------------------------------------------
