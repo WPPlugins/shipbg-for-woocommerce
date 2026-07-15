@@ -33,18 +33,18 @@ class ShippingZoneSetup {
 	}
 
 	/**
-	 * Enable the setup prompt when any configured shipping country is uncovered.
+	 * Configure every WooCommerce shipping zone after the first connection.
 	 *
 	 * @param array<string, mixed> $result Connection result.
 	 * @return void
 	 */
 	public function on_connected( array $result ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
-		if ( self::is_configured() ) {
-			update_option( self::OPTION_SETUP_DONE, 'yes' );
+		if ( 'yes' === get_option( self::OPTION_SETUP_DONE ) ) {
 			return;
 		}
 
-		if ( 'yes' !== get_option( self::OPTION_SETUP_DONE ) ) {
+		$setup_result = self::setup_zone();
+		if ( is_wp_error( $setup_result ) ) {
 			update_option( self::OPTION_SHOW_PROMPT, 'yes' );
 		}
 	}
@@ -64,6 +64,11 @@ class ShippingZoneSetup {
 		}
 
 		$coverage = self::coverage();
+		if ( $coverage['complete'] ) {
+			delete_option( self::OPTION_SHOW_PROMPT );
+			update_option( self::OPTION_SETUP_DONE, 'yes' );
+			return;
+		}
 
 		wp_enqueue_script(
 			'shipbg-rest-client',
@@ -98,10 +103,10 @@ class ShippingZoneSetup {
 			. 'return;'
 			. '}'
 			. '$status.html("<span style=\"color: #d63638;\">"+response.data.message+"</span>");'
-			. '$btn.prop("disabled",false).text(' . wp_json_encode( __( 'Enable ShipBG Shipping', 'shipbg-for-woocommerce' ) ) . ');'
+			. '$btn.prop("disabled",false).text(' . wp_json_encode( __( 'Enable ShipBG in all zones', 'shipbg-for-woocommerce' ) ) . ');'
 			. '}).catch(function(response){'
 			. '$status.html("<span style=\"color: #d63638;\">"+(response.message||"' . esc_js( __( 'Request failed. Please try again.', 'shipbg-for-woocommerce' ) ) . '")+"</span>");'
-			. '$btn.prop("disabled",false).text(' . wp_json_encode( __( 'Enable ShipBG Shipping', 'shipbg-for-woocommerce' ) ) . ');'
+			. '$btn.prop("disabled",false).text(' . wp_json_encode( __( 'Enable ShipBG in all zones', 'shipbg-for-woocommerce' ) ) . ');'
 			. '});'
 			. '});'
 			. '$("#shipbg-skip-zone-setup-btn").on("click",function(){'
@@ -114,22 +119,25 @@ class ShippingZoneSetup {
 		?>
 		<div class="notice notice-info is-dismissible" id="shipbg-shipping-zone-notice" <?php echo wp_kses_post( DismissibleNotices::container_attrs( self::NOTICE_ID ) ); ?>>
 			<p>
-				<strong><?php esc_html_e( 'ShipBG shipping-zone coverage is incomplete.', 'shipbg-for-woocommerce' ); ?></strong>
-				<?php if ( ! empty( $coverage['uncovered_country_names'] ) ) : ?>
+				<strong><?php esc_html_e( 'ShipBG shipping-zone setup needs attention.', 'shipbg-for-woocommerce' ); ?></strong>
+				<?php if ( $coverage['target_zone_count'] > 0 ) : ?>
 					<?php
-					printf(
-						/* translators: %s: comma-separated country names. */
-						esc_html__( 'ShipBG is not active in the WooCommerce zones matched for: %s.', 'shipbg-for-woocommerce' ),
-						'<strong>' . esc_html( implode( ', ', $coverage['uncovered_country_names'] ) ) . '</strong>'
+					echo esc_html(
+						sprintf(
+							/* translators: 1: missing zone count, 2: total zone count. */
+							__( 'Automatic setup did not finish. ShipBG is missing from %1$d of %2$d WooCommerce shipping zones.', 'shipbg-for-woocommerce' ),
+							count( $coverage['missing_zone_ids'] ),
+							$coverage['target_zone_count']
+						)
 					);
 					?>
 				<?php else : ?>
-					<?php esc_html_e( 'WooCommerce has no shipping countries configured.', 'shipbg-for-woocommerce' ); ?>
+					<?php esc_html_e( 'WooCommerce shipping zones are unavailable.', 'shipbg-for-woocommerce' ); ?>
 				<?php endif; ?>
 			</p>
 			<p style="margin-top: 10px;">
 				<button type="button" class="button button-primary" id="shipbg-setup-zone-btn">
-					<?php esc_html_e( 'Enable ShipBG Shipping', 'shipbg-for-woocommerce' ); ?>
+					<?php esc_html_e( 'Enable ShipBG in all zones', 'shipbg-for-woocommerce' ); ?>
 				</button>
 				<button type="button" class="button button-secondary" id="shipbg-skip-zone-setup-btn" style="margin-left: 8px;">
 					<?php esc_html_e( 'I\'ll set it up manually', 'shipbg-for-woocommerce' ); ?>
@@ -141,51 +149,51 @@ class ShippingZoneSetup {
 	}
 
 	/**
-	 * Add or enable ShipBG in every zone matched by a configured destination.
+	 * Add or enable ShipBG in every configured zone and Locations not covered.
 	 *
 	 * @since 1.0.0
 	 * @return array<string, mixed>|\WP_Error Success data or error.
 	 */
 	public static function setup_zone() {
 		$coverage = self::coverage();
-		if ( 0 === $coverage['target_country_count'] ) {
+		if ( 0 === $coverage['target_zone_count'] ) {
 			return new \WP_Error(
-				'no_shipping_countries',
-				__( 'Configure at least one WooCommerce shipping country before enabling ShipBG.', 'shipbg-for-woocommerce' )
+				'shipping_zones_unavailable',
+				__( 'WooCommerce shipping zones are unavailable.', 'shipbg-for-woocommerce' )
 			);
 		}
 
 		$instance = new self();
-		$changed  = array();
+		$changed  = 0;
 
-		foreach ( $coverage['uncovered_zone_ids'] as $zone_id ) {
+		foreach ( $coverage['missing_zone_ids'] as $zone_id ) {
 			$zone = new \WC_Shipping_Zone( $zone_id );
 			if ( $instance->enable_shipbg_in_zone( $zone ) ) {
-				$changed[] = $zone->get_zone_name();
+				++$changed;
 			}
 		}
 
 		$verified = self::coverage();
-		if ( ! $verified['configured'] ) {
+		if ( ! $verified['complete'] ) {
 			return new \WP_Error(
 				'shipping_zone_setup_failed',
-				__( 'ShipBG could not be enabled in every configured WooCommerce shipping zone.', 'shipbg-for-woocommerce' ),
-				array( 'uncovered_countries' => $verified['uncovered_country_codes'] )
+				__( 'ShipBG could not be enabled in every WooCommerce shipping zone.', 'shipbg-for-woocommerce' ),
+				array( 'missing_zone_ids' => $verified['missing_zone_ids'] )
 			);
 		}
 
 		delete_option( self::OPTION_SHOW_PROMPT );
 		update_option( self::OPTION_SETUP_DONE, 'yes' );
 
-		if ( empty( $changed ) ) {
-			return array( 'message' => __( 'ShipBG shipping is already configured for every shipping country.', 'shipbg-for-woocommerce' ) );
+		if ( 0 === $changed ) {
+			return array( 'message' => __( 'ShipBG shipping is already enabled in all WooCommerce shipping zones.', 'shipbg-for-woocommerce' ) );
 		}
 
 		return array(
 			'message' => sprintf(
-				/* translators: %s: comma-separated list of zone names. */
-				__( 'ShipBG enabled in: %s.', 'shipbg-for-woocommerce' ),
-				implode( ', ', array_unique( $changed ) )
+				/* translators: %d: number of WooCommerce shipping zones changed. */
+				_n( 'ShipBG enabled in %d WooCommerce shipping zone.', 'ShipBG enabled in %d WooCommerce shipping zones.', $changed, 'shipbg-for-woocommerce' ),
+				$changed
 			),
 		);
 	}
@@ -203,83 +211,82 @@ class ShippingZoneSetup {
 	}
 
 	/**
-	 * Inspect the zone WooCommerce would match for every allowed destination.
+	 * Inspect every configured WooCommerce zone and Locations not covered.
 	 *
 	 * @return array{
 	 *   configured: bool,
-	 *   target_country_count: int,
-	 *   uncovered_country_codes: string[],
-	 *   uncovered_country_names: string[],
-	 *   uncovered_zone_ids: int[]
+	 *   complete: bool,
+	 *   target_zone_count: int,
+	 *   enabled_zone_count: int,
+	 *   missing_zone_ids: int[],
+	 *   missing_zone_names: string[]
 	 * }
 	 */
 	public static function coverage(): array {
 		$result = array(
-			'configured'              => false,
-			'target_country_count'    => 0,
-			'uncovered_country_codes' => array(),
-			'uncovered_country_names' => array(),
-			'uncovered_zone_ids'      => array(),
+			'configured'         => false,
+			'complete'           => false,
+			'target_zone_count'  => 0,
+			'enabled_zone_count' => 0,
+			'missing_zone_ids'   => array(),
+			'missing_zone_names' => array(),
 		);
 
-		if ( ! class_exists( '\WC_Shipping_Zone' ) || ! class_exists( '\WC_Shipping_Zones' ) || ! function_exists( 'WC' ) ) {
+		if ( ! class_exists( '\WC_Shipping_Zone' ) || ! class_exists( '\WC_Shipping_Zones' ) ) {
 			return $result;
 		}
 
-		$woocommerce = WC();
-		if ( ! is_object( $woocommerce ) || ! isset( $woocommerce->countries ) || ! is_callable( array( $woocommerce->countries, 'get_shipping_countries' ) ) ) {
-			return $result;
-		}
+		$instance = new self();
+		$zones    = self::target_zones();
 
-		$countries = $woocommerce->countries->get_shipping_countries();
-		if ( ! is_array( $countries ) || empty( $countries ) ) {
-			return $result;
-		}
+		$result['target_zone_count'] = count( $zones );
 
-		$instance                       = new self();
-		$result['target_country_count'] = count( $countries );
-
-		foreach ( $countries as $country_code => $country_name ) {
-			$code = strtoupper( trim( (string) $country_code ) );
-			if ( '' === $code ) {
+		foreach ( $zones as $zone ) {
+			if ( $instance->zone_has_enabled_shipbg( $zone ) ) {
+				++$result['enabled_zone_count'];
 				continue;
 			}
 
-			$zone = \WC_Shipping_Zones::get_zone_matching_package(
-				array(
-					'destination' => array(
-						'country'  => $code,
-						'state'    => '',
-						'postcode' => '',
-					),
-				)
-			);
-
-			if ( ! $instance->zone_has_enabled_shipbg( $zone ) ) {
-				$result['uncovered_country_codes'][] = $code;
-				$result['uncovered_country_names'][] = (string) $country_name;
-				$result['uncovered_zone_ids'][]      = (int) $zone->get_id();
-			}
+			$result['missing_zone_ids'][]   = (int) $zone->get_id();
+			$result['missing_zone_names'][] = (string) $zone->get_zone_name();
 		}
 
-		$result['uncovered_country_codes'] = array_values( array_unique( $result['uncovered_country_codes'] ) );
-		$result['uncovered_country_names'] = array_values( array_unique( $result['uncovered_country_names'] ) );
-		$result['uncovered_zone_ids']      = array_values( array_unique( $result['uncovered_zone_ids'] ) );
-		$result['configured']              = empty( $result['uncovered_country_codes'] );
+		$result['configured'] = $result['enabled_zone_count'] > 0;
+		$result['complete']   = $result['target_zone_count'] > 0 && empty( $result['missing_zone_ids'] );
 
 		return $result;
 	}
 
 	/**
-	 * Whether ShipBG is enabled in the matched zone for every shipping country.
+	 * Whether ShipBG is enabled in at least one WooCommerce shipping zone.
 	 *
 	 * @since 1.7.2
-	 * @return bool True when all configured destinations are covered.
+	 * @return bool True when ShipBG is enabled in at least one zone.
 	 */
 	public static function is_configured(): bool {
-		$coverage = self::coverage();
+		return self::coverage()['configured'];
+	}
 
-		return $coverage['target_country_count'] > 0 && $coverage['configured'];
+	/**
+	 * Return all configured zones plus WooCommerce's Locations not covered zone.
+	 *
+	 * @return \WC_Shipping_Zone[] Shipping zones.
+	 */
+	private static function target_zones(): array {
+		$zones = array();
+
+		foreach ( \WC_Shipping_Zones::get_zones() as $zone_data ) {
+			if ( ! isset( $zone_data['id'] ) ) {
+				continue;
+			}
+
+			$zone_id           = (int) $zone_data['id'];
+			$zones[ $zone_id ] = new \WC_Shipping_Zone( $zone_id );
+		}
+
+		$zones[0] = new \WC_Shipping_Zone( 0 );
+
+		return array_values( $zones );
 	}
 
 	/**

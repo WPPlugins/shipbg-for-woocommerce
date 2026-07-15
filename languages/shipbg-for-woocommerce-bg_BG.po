@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: ShipBG for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-"
 "woocommerce\n"
-"POT-Creation-Date: 2026-07-10T21:53:42+00:00\n"
+"POT-Creation-Date: 2026-07-15T09:53:26+00:00\n"
 "PO-Revision-Date: 2026-07-07 10:55:00+0000\n"
 "Last-Translator: ShipBG Team <info@shipbg.com>\n"
 "Language-Team: Bulgarian <info@shipbg.com>\n"
@@ -1268,12 +1268,12 @@ msgstr "Телефон"
 msgid "Email"
 msgstr "Имейл"
 
-#: src/Admin/CarrierSettings.php:1313 src/Admin/CheckoutFieldsNotice.php:489
+#: src/Admin/CarrierSettings.php:1313 src/Admin/CheckoutFieldsNotice.php:461
 #: src/Admin/SetupWizard.php:391 templates/admin/order-metabox.php:461
 msgid "Country"
 msgstr "Държава"
 
-#: src/Admin/CarrierSettings.php:1314 src/Admin/CheckoutFieldsNotice.php:478
+#: src/Admin/CarrierSettings.php:1314 src/Admin/CheckoutFieldsNotice.php:450
 #: src/Admin/OrderMetaBox.php:1412 src/Admin/OrderMetaBox.php:1416
 #: src/Admin/SetupWizard.php:394 templates/admin/order-metabox.php:450
 msgid "City"
@@ -1565,43 +1565,51 @@ msgid "Customers aren't asked for a phone number yet"
 msgstr "Телефонният номер не се изисква при поръчка"
 
 #: src/Admin/CheckoutFieldsNotice.php:317
-#: src/Admin/CheckoutFieldsNotice.php:363
+#: src/Admin/CheckoutFieldsNotice.php:367
 msgid "Make it required"
 msgstr "Направи задължително"
 
-#: src/Admin/CheckoutFieldsNotice.php:322
-msgid "ShipBG is active in your shipping zones"
-msgstr "ShipBG е активен в зоните за доставка"
+#. translators: %d: number of WooCommerce shipping zones with ShipBG enabled.
+#: src/Admin/CheckoutFieldsNotice.php:324
+#, php-format
+msgid "ShipBG is active in %d shipping zone"
+msgid_plural "ShipBG is active in %d shipping zones"
+msgstr[0] "ShipBG е активен в %d зона за доставка"
+msgstr[1] "ShipBG е активен в %d зони за доставка"
 
-#: src/Admin/CheckoutFieldsNotice.php:326
-msgid "Add it automatically"
-msgstr "Добави автоматично"
+#: src/Admin/CheckoutFieldsNotice.php:327
+msgid "ShipBG isn't enabled in a WooCommerce shipping zone yet"
+msgstr "ShipBG все още не е активиран в нито една зона за доставка на WooCommerce"
 
-#: src/Admin/CheckoutFieldsNotice.php:333
+#: src/Admin/CheckoutFieldsNotice.php:330
+msgid "Enable in all zones"
+msgstr "Активиране във всички зони"
+
+#: src/Admin/CheckoutFieldsNotice.php:337
 #: src/Admin/ShippingCalculationNotice.php:102
 msgid "Use shop base address"
 msgstr "Използвай адреса на магазина"
 
 #. translators: %s: configured default parcel summary, e.g. "1 kg, 20×15×10 cm"
-#: src/Admin/CheckoutFieldsNotice.php:339
+#: src/Admin/CheckoutFieldsNotice.php:343
 #, php-format
 msgid "Default parcel size set: %s"
 msgstr "Размер на пратката по подразбиране: %s"
 
-#: src/Admin/CheckoutFieldsNotice.php:347
+#: src/Admin/CheckoutFieldsNotice.php:351
 msgid "Blocks checkout detected and supported"
 msgstr "Checkout (Blocks) — открит и поддържан"
 
-#: src/Admin/CheckoutFieldsNotice.php:348
+#: src/Admin/CheckoutFieldsNotice.php:352
 msgid "Classic checkout detected and supported"
 msgstr "Checkout (Classic) — открит и поддържан"
 
-#: src/Admin/CheckoutFieldsNotice.php:378
+#: src/Admin/CheckoutFieldsNotice.php:382
 msgid "Default customer location uses your shop base address"
 msgstr ""
 "Местоположението на клиента по подразбиране използва адреса на магазина"
 
-#: src/Admin/CheckoutFieldsNotice.php:382
+#: src/Admin/CheckoutFieldsNotice.php:386
 msgid ""
 "Shop base address needs a country and city before ShipBG can use it for "
 "initial checkout rates"
@@ -1609,38 +1617,22 @@ msgstr ""
 "Адресът на магазина трябва да има държава и град, за да може ShipBG да го "
 "използва за начални цени при плащане"
 
-#: src/Admin/CheckoutFieldsNotice.php:385
+#: src/Admin/CheckoutFieldsNotice.php:389
 msgid ""
 "WooCommerce default customer location is not set to your shop base address"
 msgstr ""
 "Местоположението на клиента по подразбиране в WooCommerce не е настроено към "
 "адреса на магазина"
 
-#: src/Admin/CheckoutFieldsNotice.php:396
-msgid "WooCommerce has no shipping countries configured"
-msgstr "В WooCommerce няма конфигурирани държави за доставка"
-
-#. translators: %d: number of additional uncovered countries.
-#: src/Admin/CheckoutFieldsNotice.php:407
-#, php-format
-msgid " and %d more"
-msgstr " и още %d"
-
-#. translators: 1: comma-separated country names, 2: optional count suffix.
-#: src/Admin/CheckoutFieldsNotice.php:414
-#, php-format
-msgid "ShipBG is missing from the matched shipping zones for: %1$s%2$s"
-msgstr "ShipBG липсва в съответстващите зони за доставка за: %1$s%2$s"
-
-#: src/Admin/CheckoutFieldsNotice.php:441
+#: src/Admin/CheckoutFieldsNotice.php:413
 msgid "First name"
 msgstr "Име"
 
-#: src/Admin/CheckoutFieldsNotice.php:442
+#: src/Admin/CheckoutFieldsNotice.php:414
 msgid "Last name"
 msgstr "Фамилия"
 
-#: src/Admin/CheckoutFieldsNotice.php:450
+#: src/Admin/CheckoutFieldsNotice.php:422
 msgid ""
 "Neither billing nor shipping name field is active. Recipients will have no "
 "name on their shipment label."
@@ -1648,54 +1640,54 @@ msgstr ""
 "Нито полето за име за фактуриране, нито за доставка е активно. Получателите "
 "няма да имат име на етикета на пратката си."
 
-#: src/Admin/CheckoutFieldsNotice.php:458
-#: src/Admin/CheckoutFieldsNotice.php:533
+#: src/Admin/CheckoutFieldsNotice.php:430
+#: src/Admin/CheckoutFieldsNotice.php:505
 msgid "Billing phone"
 msgstr "Телефон за фактуриране"
 
-#: src/Admin/CheckoutFieldsNotice.php:459
+#: src/Admin/CheckoutFieldsNotice.php:431
 msgid "Hidden or not required. All carriers need a recipient phone number."
 msgstr ""
 "Скрито или незадължително. Всички куриери се нуждаят от телефонен номер на "
 "получателя."
 
-#: src/Admin/CheckoutFieldsNotice.php:467
+#: src/Admin/CheckoutFieldsNotice.php:439
 msgid "Billing email"
 msgstr "Имейл за фактуриране"
 
-#: src/Admin/CheckoutFieldsNotice.php:468
+#: src/Admin/CheckoutFieldsNotice.php:440
 msgid ""
 "Email is required for shipment notifications and carrier communications."
 msgstr ""
 "Имейлът е необходим за уведомления за пратки и комуникация с куриерите."
 
-#: src/Admin/CheckoutFieldsNotice.php:479
+#: src/Admin/CheckoutFieldsNotice.php:451
 msgid "Required for rate calculation and shipment routing."
 msgstr "Задължително за изчисление на цена и маршрутизиране на пратката."
 
-#: src/Admin/CheckoutFieldsNotice.php:490
+#: src/Admin/CheckoutFieldsNotice.php:462
 msgid "Required for international shipping and carrier selection."
 msgstr "Задължително за международна доставка и избор на куриер."
 
-#: src/Admin/CheckoutFieldsNotice.php:503 src/Admin/SetupWizard.php:392
+#: src/Admin/CheckoutFieldsNotice.php:475 src/Admin/SetupWizard.php:392
 msgid "Street address"
 msgstr "Адрес"
 
-#: src/Admin/CheckoutFieldsNotice.php:504
+#: src/Admin/CheckoutFieldsNotice.php:476
 msgid ""
 "Required for door-to-door deliveries. Office/locker shipments are not "
 "affected."
 msgstr ""
 "Задължително за доставка до врата. Пратките до офис/автомат не са засегнати."
 
-#: src/Admin/CheckoutFieldsNotice.php:529
+#: src/Admin/CheckoutFieldsNotice.php:501
 msgid ""
 "Set to optional — customers may skip it. All carriers need a phone number."
 msgstr ""
 "Зададено като незадължително — клиентите могат да го пропуснат. Всички "
 "куриери се нуждаят от телефонен номер."
 
-#: src/Admin/CheckoutFieldsNotice.php:530
+#: src/Admin/CheckoutFieldsNotice.php:502
 msgid ""
 "Hidden — customers cannot enter a phone number. Shipment creation will fail."
 msgstr ""
@@ -3080,62 +3072,58 @@ msgstr ""
 msgid "Open WooCommerce settings"
 msgstr "Отвори настройките на WooCommerce"
 
-#: src/Admin/ShippingZoneSetup.php:93
+#: src/Admin/ShippingZoneSetup.php:98
 msgid "Setting up..."
 msgstr "Настройване..."
 
-#: src/Admin/ShippingZoneSetup.php:101 src/Admin/ShippingZoneSetup.php:104
-#: src/Admin/ShippingZoneSetup.php:132
-msgid "Enable ShipBG Shipping"
-msgstr "Активиране на ShipBG Доставка"
+#: src/Admin/ShippingZoneSetup.php:106 src/Admin/ShippingZoneSetup.php:109
+#: src/Admin/ShippingZoneSetup.php:140
+msgid "Enable ShipBG in all zones"
+msgstr "Активиране на ShipBG във всички зони"
 
-#: src/Admin/ShippingZoneSetup.php:103
+#: src/Admin/ShippingZoneSetup.php:108
 msgid "Request failed. Please try again."
 msgstr "Заявката неуспешна. Моля, опитайте отново."
 
-#: src/Admin/ShippingZoneSetup.php:117
-msgid "ShipBG shipping-zone coverage is incomplete."
-msgstr "Покритието на ShipBG в зоните за доставка е непълно."
-
-#. translators: %s: comma-separated country names.
 #: src/Admin/ShippingZoneSetup.php:122
+msgid "ShipBG shipping-zone setup needs attention."
+msgstr "Настройката на зоните за доставка на ShipBG изисква внимание."
+
+#. translators: 1: missing zone count, 2: total zone count.
+#: src/Admin/ShippingZoneSetup.php:128
 #, php-format
-msgid "ShipBG is not active in the WooCommerce zones matched for: %s."
-msgstr "ShipBG не е активен в съответстващите WooCommerce зони за: %s."
+msgid ""
+"Automatic setup did not finish. ShipBG is missing from %1$d of %2$d "
+"WooCommerce shipping zones."
+msgstr ""
+"Автоматичната настройка не завърши. ShipBG липсва в %1$d от общо %2$d зони "
+"за доставка на WooCommerce."
 
-#: src/Admin/ShippingZoneSetup.php:127
-msgid "WooCommerce has no shipping countries configured."
-msgstr "В WooCommerce няма конфигурирани държави за доставка."
+#: src/Admin/ShippingZoneSetup.php:135 src/Admin/ShippingZoneSetup.php:162
+msgid "WooCommerce shipping zones are unavailable."
+msgstr "Зоните за доставка на WooCommerce не са достъпни."
 
-#: src/Admin/ShippingZoneSetup.php:135
+#: src/Admin/ShippingZoneSetup.php:143
 msgid "I'll set it up manually"
 msgstr "Ще го настроя ръчно"
 
-#: src/Admin/ShippingZoneSetup.php:154
-msgid ""
-"Configure at least one WooCommerce shipping country before enabling ShipBG."
-msgstr ""
-"Конфигурирайте поне една държава за доставка в WooCommerce, преди да "
-"активирате ShipBG."
+#: src/Admin/ShippingZoneSetup.php:180
+msgid "ShipBG could not be enabled in every WooCommerce shipping zone."
+msgstr "ShipBG не можа да бъде активиран във всички зони за доставка на WooCommerce."
 
-#: src/Admin/ShippingZoneSetup.php:172
-msgid ""
-"ShipBG could not be enabled in every configured WooCommerce shipping zone."
-msgstr ""
-"ShipBG не можа да бъде активиран във всяка конфигурирана WooCommerce зона за "
-"доставка."
+#: src/Admin/ShippingZoneSetup.php:189
+msgid "ShipBG shipping is already enabled in all WooCommerce shipping zones."
+msgstr "ShipBG вече е активиран във всички зони за доставка на WooCommerce."
 
-#: src/Admin/ShippingZoneSetup.php:181
-msgid "ShipBG shipping is already configured for every shipping country."
-msgstr "ShipBG доставката вече е конфигурирана за всяка държава за доставка."
-
-#. translators: %s: comma-separated list of zone names.
-#: src/Admin/ShippingZoneSetup.php:187
+#. translators: %d: number of WooCommerce shipping zones changed.
+#: src/Admin/ShippingZoneSetup.php:195
 #, php-format
-msgid "ShipBG enabled in: %s."
-msgstr "ShipBG е активиран в: %s."
+msgid "ShipBG enabled in %d WooCommerce shipping zone."
+msgid_plural "ShipBG enabled in %d WooCommerce shipping zones."
+msgstr[0] "ShipBG е активиран в %d зона за доставка на WooCommerce."
+msgstr[1] "ShipBG е активиран в %d зони за доставка на WooCommerce."
 
-#: src/Admin/ShippingZoneSetup.php:202
+#: src/Admin/ShippingZoneSetup.php:210
 msgid "Automatic shipping-zone setup skipped."
 msgstr "Автоматичната настройка на зоните за доставка беше пропусната."
 
@@ -4359,9 +4347,9 @@ msgid ""
 msgstr ""
 "Класическият режим използва оригиналния превключвател на ShipBG за доставка "
 "до адрес или точка, избор на точка и карта. Подобреният режим показва всеки "
-"куриер и вид доставка като нативен метод за доставка на WooCommerce, използва "
-"поле SelectWoo за избор на точка, следва активната тема и не използва "
-"геокодиране или географско позициониране."
+"куриер и вид доставка като нативен метод за доставка на WooCommerce, "
+"използва поле SelectWoo за избор на точка, следва активната тема и не "
+"използва геокодиране или географско позициониране."
 
 #: src/Settings/CheckoutModeSetting.php:117
 msgid "Classic — ShipBG picker"
@@ -4403,7 +4391,7 @@ msgid "Select a pickup point"
 msgstr "Изберете пункт за вземане"
 
 #: src/Shipping/ClassicCheckoutHandler.php:1058
-#: src/Shipping/OptimizedAssetsLoader.php:87
+#: src/Shipping/OptimizedAssetsLoader.php:88
 msgid "Search for a pickup point"
 msgstr "Търсене на пункт за вземане"
 
@@ -4496,45 +4484,45 @@ msgstr "Препоръчан"
 msgid "Your pick"
 msgstr "Вашият избор"
 
-#: src/Shipping/OptimizedAssetsLoader.php:85
+#: src/Shipping/OptimizedAssetsLoader.php:86
 #: assets/js/blocks/checkout-block.js:1114
 msgid "Searching…"
 msgstr "Търсене…"
 
-#: src/Shipping/OptimizedAssetsLoader.php:86
+#: src/Shipping/OptimizedAssetsLoader.php:87
 #: assets/js/blocks/checkout-block.js:1124
 msgid "No pickup points found."
 msgstr "Не са намерени пунктове за вземане."
 
-#: src/Shipping/OptimizedCheckoutPresentation.php:203
+#: src/Shipping/OptimizedCheckoutPresentation.php:204
 msgid "Free"
 msgstr "Безплатно"
 
-#: src/Shipping/OptimizedCheckoutPresentation.php:221
+#: src/Shipping/OptimizedCheckoutPresentation.php:222
 msgid "Your details"
 msgstr "Вашите данни"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:57
+#: src/Shipping/OptimizedSubFormRenderer.php:58
 msgid "Delivery method"
 msgstr "Начин на доставка"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:96
+#: src/Shipping/OptimizedSubFormRenderer.php:97
 #: templates/checkout/pickup-point-selector.php:120
 #: assets/js/blocks/checkout-block.js:1041
 msgid "Preferred pickup office"
 msgstr "Предпочитан офис за вземане"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:98
+#: src/Shipping/OptimizedSubFormRenderer.php:99
 #: templates/checkout/pickup-point-selector.php:129
 #: assets/js/blocks/checkout-block.js:1047
 msgid "e.g. Sofia, Econt office ul. Ivan Vazov 5"
 msgstr "напр. София, офис на Econt ул. Иван Вазов 5"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:101
+#: src/Shipping/OptimizedSubFormRenderer.php:102
 msgid "Choose a pickup point"
 msgstr "Изберете точка за вземане"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:104
+#: src/Shipping/OptimizedSubFormRenderer.php:105
 msgid "Search by city, office name or address..."
 msgstr "Търсете по град, име на офис или адрес..."
 
@@ -5543,6 +5531,57 @@ msgid "Search an office or type your address to see nearby pickup points."
 msgstr ""
 "Потърсете офис или въведете адреса си, за да видите близките пунктове за "
 "вземане."
+
+#~ msgid "ShipBG is active in your shipping zones"
+#~ msgstr "ShipBG е активен в зоните за доставка"
+
+#~ msgid "Add it automatically"
+#~ msgstr "Добави автоматично"
+
+#~ msgid "WooCommerce has no shipping countries configured"
+#~ msgstr "В WooCommerce няма конфигурирани държави за доставка"
+
+#, php-format
+#~ msgid " and %d more"
+#~ msgstr " и още %d"
+
+#, php-format
+#~ msgid "ShipBG is missing from the matched shipping zones for: %1$s%2$s"
+#~ msgstr "ShipBG липсва в съответстващите зони за доставка за: %1$s%2$s"
+
+#~ msgid "Enable ShipBG Shipping"
+#~ msgstr "Активиране на ShipBG Доставка"
+
+#~ msgid "ShipBG shipping-zone coverage is incomplete."
+#~ msgstr "Покритието на ShipBG в зоните за доставка е непълно."
+
+#, php-format
+#~ msgid "ShipBG is not active in the WooCommerce zones matched for: %s."
+#~ msgstr "ShipBG не е активен в съответстващите WooCommerce зони за: %s."
+
+#~ msgid "WooCommerce has no shipping countries configured."
+#~ msgstr "В WooCommerce няма конфигурирани държави за доставка."
+
+#~ msgid ""
+#~ "Configure at least one WooCommerce shipping country before enabling "
+#~ "ShipBG."
+#~ msgstr ""
+#~ "Конфигурирайте поне една държава за доставка в WooCommerce, преди да "
+#~ "активирате ShipBG."
+
+#~ msgid ""
+#~ "ShipBG could not be enabled in every configured WooCommerce shipping zone."
+#~ msgstr ""
+#~ "ShipBG не можа да бъде активиран във всяка конфигурирана WooCommerce зона "
+#~ "за доставка."
+
+#~ msgid "ShipBG shipping is already configured for every shipping country."
+#~ msgstr ""
+#~ "ShipBG доставката вече е конфигурирана за всяка държава за доставка."
+
+#, php-format
+#~ msgid "ShipBG enabled in: %s."
+#~ msgstr "ShipBG е активиран в: %s."
 
 #~ msgid "Address delivery label"
 #~ msgstr "Етикет за доставка до адрес"

@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,9 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.8.1 =
+* Automatically enables ShipBG in all WooCommerce shipping zones on first connection.
+
 = 1.8.0 =
 * Adds Direx for rates, labels, tracking, and shipment cancellation.
 * Adds international checkout and customs details for cross-border shipments.
@@ -152,14 +155,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 = 1.4.0 =
 * Headless / custom-theme checkout support: two filters (`shipbg_checkout_mode`, `shipbg_render_checkout_ui`) let a theme consume ShipBG as a pure data layer without rendering the plugin's own checkout UI.
 * Granular checkout rates now carry the resolving courier account, so order meta records the correct carrier account id even on themed checkouts.
-
-= 1.0.0 =
-* Initial release.
-* Multi-carrier shipping rate calculation.
-* Shipment creation and tracking.
-* Pickup point selection.
-* Bulk operations support.
-* Webhook status updates.
 
 == Upgrade Notice ==
 

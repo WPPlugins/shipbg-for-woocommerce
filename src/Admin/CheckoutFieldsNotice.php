@@ -291,7 +291,7 @@ class CheckoutFieldsNotice {
 	public function get_preflight_checks(): array {
 		$phone_ok                = $this->is_phone_required_by_native_option();
 		$zone_coverage           = ShippingZoneSetup::coverage();
-		$zones_ok                = $zone_coverage['target_country_count'] > 0 && $zone_coverage['configured'];
+		$zones_ok                = $zone_coverage['configured'];
 		$default_location_status = DefaultCustomerLocation::status();
 		$blocks_checkout         = $this->is_blocks_checkout();
 
@@ -319,11 +319,15 @@ class CheckoutFieldsNotice {
 			'zones'    => array(
 				'ok'        => $zones_ok,
 				'label'     => $zones_ok
-					? __( 'ShipBG is active in your shipping zones', 'shipbg-for-woocommerce' )
-					: $this->shipping_zone_preflight_label( $zone_coverage ),
-				'fixable'   => true,
-				'fixAction' => 'setup_zones',
-				'fixLabel'  => __( 'Add it automatically', 'shipbg-for-woocommerce' ),
+					? sprintf(
+						/* translators: %d: number of WooCommerce shipping zones with ShipBG enabled. */
+						_n( 'ShipBG is active in %d shipping zone', 'ShipBG is active in %d shipping zones', $zone_coverage['enabled_zone_count'], 'shipbg-for-woocommerce' ),
+						$zone_coverage['enabled_zone_count']
+					)
+					: __( "ShipBG isn't enabled in a WooCommerce shipping zone yet", 'shipbg-for-woocommerce' ),
+				'fixable'   => ! $zones_ok,
+				'fixAction' => $zones_ok ? '' : 'setup_zones',
+				'fixLabel'  => $zones_ok ? '' : __( 'Enable in all zones', 'shipbg-for-woocommerce' ),
 			),
 			'location' => array(
 				'ok'        => $default_location_status['ok'],
@@ -383,38 +387,6 @@ class CheckoutFieldsNotice {
 		}
 
 		return __( 'WooCommerce default customer location is not set to your shop base address', 'shipbg-for-woocommerce' );
-	}
-
-	/**
-	 * Human-readable setup label for incomplete shipping-zone coverage.
-	 *
-	 * @param array<string, mixed> $coverage Coverage result from ShippingZoneSetup.
-	 * @return string
-	 */
-	private function shipping_zone_preflight_label( array $coverage ): string {
-		if ( empty( $coverage['target_country_count'] ) ) {
-			return __( 'WooCommerce has no shipping countries configured', 'shipbg-for-woocommerce' );
-		}
-
-		$names         = isset( $coverage['uncovered_country_names'] ) && is_array( $coverage['uncovered_country_names'] )
-			? $coverage['uncovered_country_names']
-			: array();
-		$visible_names = array_slice( $names, 0, 5 );
-		$remaining     = count( $names ) - count( $visible_names );
-		$suffix        = $remaining > 0
-			? sprintf(
-				/* translators: %d: number of additional uncovered countries. */
-				__( ' and %d more', 'shipbg-for-woocommerce' ),
-				$remaining
-			)
-			: '';
-
-		return sprintf(
-			/* translators: 1: comma-separated country names, 2: optional count suffix. */
-			__( 'ShipBG is missing from the matched shipping zones for: %1$s%2$s', 'shipbg-for-woocommerce' ),
-			implode( ', ', $visible_names ),
-			$suffix
-		);
 	}
 
 	/**

@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: ShipBG for WooCommerce 1.7.5\n"
+"Project-Id-Version: ShipBG for WooCommerce 1.8.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-woocommerce\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-07-10T21:54:27+00:00\n"
+"POT-Creation-Date: 2026-07-15T09:54:06+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: shipbg-for-woocommerce\n"
@@ -1276,14 +1276,14 @@ msgid "Email"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1313
-#: src/Admin/CheckoutFieldsNotice.php:489
+#: src/Admin/CheckoutFieldsNotice.php:461
 #: src/Admin/SetupWizard.php:391
 #: templates/admin/order-metabox.php:461
 msgid "Country"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1314
-#: src/Admin/CheckoutFieldsNotice.php:478
+#: src/Admin/CheckoutFieldsNotice.php:450
 #: src/Admin/OrderMetaBox.php:1412
 #: src/Admin/OrderMetaBox.php:1416
 #: src/Admin/SetupWizard.php:394
@@ -1512,116 +1512,108 @@ msgid "Customers aren't asked for a phone number yet"
 msgstr ""
 
 #: src/Admin/CheckoutFieldsNotice.php:317
-#: src/Admin/CheckoutFieldsNotice.php:363
+#: src/Admin/CheckoutFieldsNotice.php:367
 msgid "Make it required"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:322
-msgid "ShipBG is active in your shipping zones"
+#. translators: %d: number of WooCommerce shipping zones with ShipBG enabled.
+#: src/Admin/CheckoutFieldsNotice.php:324
+#, php-format
+msgid "ShipBG is active in %d shipping zone"
+msgid_plural "ShipBG is active in %d shipping zones"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/Admin/CheckoutFieldsNotice.php:327
+msgid "ShipBG isn't enabled in a WooCommerce shipping zone yet"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:326
-msgid "Add it automatically"
+#: src/Admin/CheckoutFieldsNotice.php:330
+msgid "Enable in all zones"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:333
+#: src/Admin/CheckoutFieldsNotice.php:337
 #: src/Admin/ShippingCalculationNotice.php:102
 msgid "Use shop base address"
 msgstr ""
 
 #. translators: %s: configured default parcel summary, e.g. "1 kg, 20×15×10 cm"
-#: src/Admin/CheckoutFieldsNotice.php:339
+#: src/Admin/CheckoutFieldsNotice.php:343
 #, php-format
 msgid "Default parcel size set: %s"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:347
+#: src/Admin/CheckoutFieldsNotice.php:351
 msgid "Blocks checkout detected and supported"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:348
+#: src/Admin/CheckoutFieldsNotice.php:352
 msgid "Classic checkout detected and supported"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:378
+#: src/Admin/CheckoutFieldsNotice.php:382
 msgid "Default customer location uses your shop base address"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:382
+#: src/Admin/CheckoutFieldsNotice.php:386
 msgid "Shop base address needs a country and city before ShipBG can use it for initial checkout rates"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:385
+#: src/Admin/CheckoutFieldsNotice.php:389
 msgid "WooCommerce default customer location is not set to your shop base address"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:396
-msgid "WooCommerce has no shipping countries configured"
-msgstr ""
-
-#. translators: %d: number of additional uncovered countries.
-#: src/Admin/CheckoutFieldsNotice.php:407
-#, php-format
-msgid " and %d more"
-msgstr ""
-
-#. translators: 1: comma-separated country names, 2: optional count suffix.
-#: src/Admin/CheckoutFieldsNotice.php:414
-#, php-format
-msgid "ShipBG is missing from the matched shipping zones for: %1$s%2$s"
-msgstr ""
-
-#: src/Admin/CheckoutFieldsNotice.php:441
+#: src/Admin/CheckoutFieldsNotice.php:413
 msgid "First name"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:442
+#: src/Admin/CheckoutFieldsNotice.php:414
 msgid "Last name"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:450
+#: src/Admin/CheckoutFieldsNotice.php:422
 msgid "Neither billing nor shipping name field is active. Recipients will have no name on their shipment label."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:458
-#: src/Admin/CheckoutFieldsNotice.php:533
+#: src/Admin/CheckoutFieldsNotice.php:430
+#: src/Admin/CheckoutFieldsNotice.php:505
 msgid "Billing phone"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:459
+#: src/Admin/CheckoutFieldsNotice.php:431
 msgid "Hidden or not required. All carriers need a recipient phone number."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:467
+#: src/Admin/CheckoutFieldsNotice.php:439
 msgid "Billing email"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:468
+#: src/Admin/CheckoutFieldsNotice.php:440
 msgid "Email is required for shipment notifications and carrier communications."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:479
+#: src/Admin/CheckoutFieldsNotice.php:451
 msgid "Required for rate calculation and shipment routing."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:490
+#: src/Admin/CheckoutFieldsNotice.php:462
 msgid "Required for international shipping and carrier selection."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:503
+#: src/Admin/CheckoutFieldsNotice.php:475
 #: src/Admin/SetupWizard.php:392
 msgid "Street address"
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:504
+#: src/Admin/CheckoutFieldsNotice.php:476
 msgid "Required for door-to-door deliveries. Office/locker shipments are not affected."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:529
+#: src/Admin/CheckoutFieldsNotice.php:501
 msgid "Set to optional — customers may skip it. All carriers need a phone number."
 msgstr ""
 
-#: src/Admin/CheckoutFieldsNotice.php:530
+#: src/Admin/CheckoutFieldsNotice.php:502
 msgid "Hidden — customers cannot enter a phone number. Shipment creation will fail."
 msgstr ""
 
@@ -2835,57 +2827,56 @@ msgstr ""
 msgid "Open WooCommerce settings"
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:93
+#: src/Admin/ShippingZoneSetup.php:98
 msgid "Setting up..."
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:101
-#: src/Admin/ShippingZoneSetup.php:104
-#: src/Admin/ShippingZoneSetup.php:132
-msgid "Enable ShipBG Shipping"
+#: src/Admin/ShippingZoneSetup.php:106
+#: src/Admin/ShippingZoneSetup.php:109
+#: src/Admin/ShippingZoneSetup.php:140
+msgid "Enable ShipBG in all zones"
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:103
+#: src/Admin/ShippingZoneSetup.php:108
 msgid "Request failed. Please try again."
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:117
-msgid "ShipBG shipping-zone coverage is incomplete."
-msgstr ""
-
-#. translators: %s: comma-separated country names.
 #: src/Admin/ShippingZoneSetup.php:122
-#, php-format
-msgid "ShipBG is not active in the WooCommerce zones matched for: %s."
+msgid "ShipBG shipping-zone setup needs attention."
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:127
-msgid "WooCommerce has no shipping countries configured."
+#. translators: 1: missing zone count, 2: total zone count.
+#: src/Admin/ShippingZoneSetup.php:128
+#, php-format
+msgid "Automatic setup did not finish. ShipBG is missing from %1$d of %2$d WooCommerce shipping zones."
 msgstr ""
 
 #: src/Admin/ShippingZoneSetup.php:135
+#: src/Admin/ShippingZoneSetup.php:162
+msgid "WooCommerce shipping zones are unavailable."
+msgstr ""
+
+#: src/Admin/ShippingZoneSetup.php:143
 msgid "I'll set it up manually"
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:154
-msgid "Configure at least one WooCommerce shipping country before enabling ShipBG."
+#: src/Admin/ShippingZoneSetup.php:180
+msgid "ShipBG could not be enabled in every WooCommerce shipping zone."
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:172
-msgid "ShipBG could not be enabled in every configured WooCommerce shipping zone."
+#: src/Admin/ShippingZoneSetup.php:189
+msgid "ShipBG shipping is already enabled in all WooCommerce shipping zones."
 msgstr ""
 
-#: src/Admin/ShippingZoneSetup.php:181
-msgid "ShipBG shipping is already configured for every shipping country."
-msgstr ""
-
-#. translators: %s: comma-separated list of zone names.
-#: src/Admin/ShippingZoneSetup.php:187
+#. translators: %d: number of WooCommerce shipping zones changed.
+#: src/Admin/ShippingZoneSetup.php:195
 #, php-format
-msgid "ShipBG enabled in: %s."
-msgstr ""
+msgid "ShipBG enabled in %d WooCommerce shipping zone."
+msgid_plural "ShipBG enabled in %d WooCommerce shipping zones."
+msgstr[0] ""
+msgstr[1] ""
 
-#: src/Admin/ShippingZoneSetup.php:202
+#: src/Admin/ShippingZoneSetup.php:210
 msgid "Automatic shipping-zone setup skipped."
 msgstr ""
 
@@ -4096,7 +4087,7 @@ msgid "Select a pickup point"
 msgstr ""
 
 #: src/Shipping/ClassicCheckoutHandler.php:1058
-#: src/Shipping/OptimizedAssetsLoader.php:87
+#: src/Shipping/OptimizedAssetsLoader.php:88
 msgid "Search for a pickup point"
 msgstr ""
 
@@ -4189,45 +4180,45 @@ msgstr ""
 msgid "Your pick"
 msgstr ""
 
-#: src/Shipping/OptimizedAssetsLoader.php:85
+#: src/Shipping/OptimizedAssetsLoader.php:86
 #: assets/js/blocks/checkout-block.js:1114
 msgid "Searching…"
 msgstr ""
 
-#: src/Shipping/OptimizedAssetsLoader.php:86
+#: src/Shipping/OptimizedAssetsLoader.php:87
 #: assets/js/blocks/checkout-block.js:1124
 msgid "No pickup points found."
 msgstr ""
 
-#: src/Shipping/OptimizedCheckoutPresentation.php:203
+#: src/Shipping/OptimizedCheckoutPresentation.php:204
 msgid "Free"
 msgstr ""
 
-#: src/Shipping/OptimizedCheckoutPresentation.php:221
+#: src/Shipping/OptimizedCheckoutPresentation.php:222
 msgid "Your details"
 msgstr ""
 
-#: src/Shipping/OptimizedSubFormRenderer.php:57
+#: src/Shipping/OptimizedSubFormRenderer.php:58
 msgid "Delivery method"
 msgstr ""
 
-#: src/Shipping/OptimizedSubFormRenderer.php:96
+#: src/Shipping/OptimizedSubFormRenderer.php:97
 #: templates/checkout/pickup-point-selector.php:120
 #: assets/js/blocks/checkout-block.js:1041
 msgid "Preferred pickup office"
 msgstr ""
 
-#: src/Shipping/OptimizedSubFormRenderer.php:98
+#: src/Shipping/OptimizedSubFormRenderer.php:99
 #: templates/checkout/pickup-point-selector.php:129
 #: assets/js/blocks/checkout-block.js:1047
 msgid "e.g. Sofia, Econt office ul. Ivan Vazov 5"
 msgstr ""
 
-#: src/Shipping/OptimizedSubFormRenderer.php:101
+#: src/Shipping/OptimizedSubFormRenderer.php:102
 msgid "Choose a pickup point"
 msgstr ""
 
-#: src/Shipping/OptimizedSubFormRenderer.php:104
+#: src/Shipping/OptimizedSubFormRenderer.php:105
 msgid "Search by city, office name or address..."
 msgstr ""
 
