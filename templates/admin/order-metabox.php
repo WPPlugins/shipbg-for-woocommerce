@@ -472,14 +472,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 
 		<?php
 		/*
-		 * Manifest-driven carrier sections (speedy, econt, pigeon, postone).
+		 * Manifest-driven carrier sections (speedy, econt, pigeon, postone, direx).
 		 *
 		 * Every field is rendered from the backend /carriers manifest entry via
 		 * CarrierFieldRegistry::for_surface() + CarrierFieldRenderer — no
 		 * hand-written field blocks. Per-carrier config keys:
 		 *
 		 * - section_id  : legacy DOM id JS targets (postone keeps the historical
-		 *                 'shipbg-customs-section').
+		 *                 'shipbg-customs-section'; direx gets its own id).
 		 * - defaults    : the carrier's defaults bag, keyed by wire key (the same
 		 *                 key the settings page and shipment wire body use).
 		 * - skip        : wire keys deliberately NOT rendered by the loop (they
@@ -495,13 +495,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 		 *                 visibility is driven outside applies_when (the Speedy
 		 *                 sender office follows the service-type toggle in JS via
 		 *                 .shipbg-sender-office-wrap).
-		 * - no_recalc   : mark every loop field as not rate-affecting (PostOne
-		 *                 customs are pure wire-body shapers).
+		 * - no_recalc   : mark every loop field as not rate-affecting
+		 *                 (carrier customs are pure wire-body shapers).
 		 */
 		$speedy_defaults  = isset( $defaults['speedy_defaults'] ) && is_array( $defaults['speedy_defaults'] ) ? $defaults['speedy_defaults'] : array();
 		$econt_defaults   = isset( $defaults['econt_defaults'] ) && is_array( $defaults['econt_defaults'] ) ? $defaults['econt_defaults'] : array();
 		$pigeon_defaults  = isset( $defaults['pigeon_defaults'] ) && is_array( $defaults['pigeon_defaults'] ) ? $defaults['pigeon_defaults'] : array();
 		$postone_defaults = isset( $defaults['postone_defaults'] ) && is_array( $defaults['postone_defaults'] ) ? $defaults['postone_defaults'] : array();
+		$direx_defaults   = isset( $defaults['direx_defaults'] ) && is_array( $defaults['direx_defaults'] ) ? $defaults['direx_defaults'] : array();
 		$carrier_entries  = isset( $carrier_entries ) && is_array( $carrier_entries ) ? $carrier_entries : array();
 
 		// Speedy fixed-time-delivery is stored as an int HHMM (e.g. 1430); the time input needs "14:30".
@@ -551,7 +552,13 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				'defaults'   => $postone_defaults,
 				// 'content' and 'insurance' stay bespoke below: content is
 				// prefilled from order items, insurance options load via the
-				// carrier-account JS bound to #shipbg-postone-insurance.
+				// carrier-account JS bound to the carrier-specific insurance select.
+				'skip'       => array( 'content', 'insurance' ),
+				'no_recalc'  => true,
+			),
+			'direx'   => array(
+				'section_id' => 'shipbg-direx-customs-section',
+				'defaults'   => $direx_defaults,
 				'skip'       => array( 'content', 'insurance' ),
 				'no_recalc'  => true,
 			),
@@ -609,20 +616,19 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 			if ( 'postone' === $section_slug ) :
 				/*
 				 * BESPOKE (deliberately hand-rendered, do not fold into the loop):
-				 * per-order-item customs inputs. 'content' is prefilled from the
-				 * order's product names, 'insurance' options load per carrier
-				 * account via JS, and hs_code / origin_country / unit_value /
+				 * PostOne per-order-item customs inputs. 'content' is prefilled
+				 * from the order's product names, 'insurance' options load from
+				 * the PostOne account via JS, and hs_code / origin_country / unit_value /
 				 * quantity / external_shipping_cost are internal (per-item) fields
 				 * that are not part of the rendered manifest by design.
 				 */
-				$pt = $postone_defaults;
 				woocommerce_wp_text_input(
 					array(
 						'id'                => 'shipbg-postone-content',
 						'name'              => 'shipbg_postone_content',
 						'label'             => esc_html__( 'Shipment Content Description', 'shipbg-for-woocommerce' ),
 						'placeholder'       => 'e.g. Cosmetic Products',
-						'value'             => (string) ( $pt['content'] ?? $pt['default_content'] ?? '' ),
+						'value'             => (string) ( $postone_defaults['content'] ?? $postone_defaults['default_content'] ?? '' ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:postone',
@@ -638,7 +644,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				?>
 				<p class="form-field">
 					<label for="shipbg-postone-insurance"><?php esc_html_e( 'Insurance', 'shipbg-for-woocommerce' ); ?></label>
-					<select id="shipbg-postone-insurance" name="shipbg_postone_insurance" class="short shipbg-postone-insurance-select" data-shipbg-scope="carrier:postone" data-shipbg-key="insurance" data-shipbg-saved-value="<?php echo esc_attr( $pt['insurance'] ?? ( $pt['default_insurance'] ?? '' ) ); ?>" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
+					<select id="shipbg-postone-insurance" name="shipbg_postone_insurance" class="short shipbg-postone-insurance-select" data-shipbg-scope="carrier:postone" data-shipbg-key="insurance" data-shipbg-saved-value="<?php echo esc_attr( $postone_defaults['insurance'] ?? ( $postone_defaults['default_insurance'] ?? '' ) ); ?>" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
 						<option value=""><?php esc_html_e( '— No insurance —', 'shipbg-for-woocommerce' ); ?></option>
 					</select>
 				</p>
@@ -646,8 +652,8 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					<label for="shipbg-hs-code"><?php esc_html_e( 'HS Tariff Code', 'shipbg-for-woocommerce' ); ?></label>
 					<select
 						id="shipbg-hs-code"
-						name="shipbg_hs_code"
-						class="wc-enhanced-select"
+						name="shipbg_postone_hs_code"
+						class="wc-enhanced-select shipbg-postone-hs-code-select"
 						data-shipbg-scope="carrier:postone"
 						data-shipbg-key="hs_code"
 						data-shipbg-no-recalc="1"
@@ -656,14 +662,13 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					></select>
 				</p>
 				<?php
-				$postone_no_recalc = array( 'data-shipbg-no-recalc' => '1' );
 				woocommerce_wp_text_input(
 					array(
-						'id'                => 'shipbg-origin-country',
-						'name'              => 'shipbg_origin_country',
+						'id'                => 'shipbg-postone-origin-country',
+						'name'              => 'shipbg_postone_origin_country',
 						'label'             => esc_html__( 'Country of Origin', 'shipbg-for-woocommerce' ),
 						'placeholder'       => 'BG',
-						'value'             => (string) ( $pt['origin_country'] ?? '' ),
+						'value'             => (string) ( $postone_defaults['origin_country'] ?? '' ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:postone',
@@ -678,11 +683,11 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				);
 				woocommerce_wp_text_input(
 					array(
-						'id'                => 'shipbg-unit-value',
-						'name'              => 'shipbg_unit_value',
+						'id'                => 'shipbg-postone-unit-value',
+						'name'              => 'shipbg_postone_unit_value',
 						'type'              => 'number',
 						'label'             => esc_html__( 'Unit Value', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['unit_value'] ?? '' ),
+						'value'             => (string) ( $postone_defaults['unit_value'] ?? '' ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:postone',
@@ -697,11 +702,11 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				);
 				woocommerce_wp_text_input(
 					array(
-						'id'                => 'shipbg-customs-quantity',
-						'name'              => 'shipbg_customs_quantity',
+						'id'                => 'shipbg-postone-customs-quantity',
+						'name'              => 'shipbg_postone_customs_quantity',
 						'type'              => 'number',
 						'label'             => esc_html__( 'Quantity', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['quantity'] ?? '1' ),
+						'value'             => (string) ( $postone_defaults['quantity'] ?? '1' ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:postone',
@@ -716,14 +721,148 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				);
 				woocommerce_wp_text_input(
 					array(
-						'id'                => 'shipbg-external-shipping-cost',
-						'name'              => 'shipbg_external_shipping_cost',
+						'id'                => 'shipbg-postone-external-shipping-cost',
+						'name'              => 'shipbg_postone_external_shipping_cost',
 						'type'              => 'number',
 						'label'             => esc_html__( 'External Shipping Cost', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $pt['external_shipping_cost'] ?? '' ),
+						'value'             => (string) ( $postone_defaults['external_shipping_cost'] ?? '' ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:postone',
+							'external_shipping_cost',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'step'                  => '0.01',
+								'min'                   => '0',
+							)
+						),
+					)
+				);
+			endif;
+
+			if ( 'direx' === $section_slug ) :
+				/*
+				 * BESPOKE (deliberately hand-rendered, do not fold into the loop):
+				 * Direx per-order-item customs inputs. 'content' is prefilled
+				 * from the order's product names, 'insurance' options load from
+				 * the Direx account via JS, and hs_code / origin_country / unit_value /
+				 * quantity / external_shipping_cost are internal (per-item) fields
+				 * that are not part of the rendered manifest by design.
+				 */
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-direx-content',
+						'name'              => 'shipbg_direx_content',
+						'label'             => esc_html__( 'Shipment Content Description', 'shipbg-for-woocommerce' ),
+						'placeholder'       => 'e.g. Cosmetic Products',
+						'value'             => (string) ( $direx_defaults['content'] ?? $direx_defaults['default_content'] ?? '' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:direx',
+							'content',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'maxlength'             => '120',
+							)
+						),
+					)
+				);
+				?>
+				<p class="form-field">
+					<label for="shipbg-direx-insurance"><?php esc_html_e( 'Insurance', 'shipbg-for-woocommerce' ); ?></label>
+					<select id="shipbg-direx-insurance" name="shipbg_direx_insurance" class="short shipbg-direx-insurance-select" data-shipbg-scope="carrier:direx" data-shipbg-key="insurance" data-shipbg-saved-value="<?php echo esc_attr( $direx_defaults['insurance'] ?? ( $direx_defaults['default_insurance'] ?? '' ) ); ?>" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
+						<option value=""><?php esc_html_e( '— No insurance —', 'shipbg-for-woocommerce' ); ?></option>
+					</select>
+				</p>
+				<p class="form-field">
+					<label for="shipbg-direx-cod-method"><?php esc_html_e( 'COD method', 'shipbg-for-woocommerce' ); ?></label>
+					<select id="shipbg-direx-cod-method" name="shipbg_direx_cod_method" class="short shipbg-direx-cod-method-select" data-shipbg-scope="carrier:direx" data-shipbg-key="cod_method" data-shipbg-saved-value="<?php echo esc_attr( $direx_defaults['cod_method'] ?? '' ); ?>" <?php echo 'create' !== $state ? 'disabled' : ''; ?>>
+						<option value=""><?php esc_html_e( 'No COD method', 'shipbg-for-woocommerce' ); ?></option>
+					</select>
+				</p>
+				<p class="form-field">
+					<label for="shipbg-direx-hs-code"><?php esc_html_e( 'HS Tariff Code', 'shipbg-for-woocommerce' ); ?></label>
+					<select
+						id="shipbg-direx-hs-code"
+						name="shipbg_direx_hs_code"
+						class="wc-enhanced-select shipbg-direx-hs-code-select"
+						data-shipbg-scope="carrier:direx"
+						data-shipbg-key="hs_code"
+						data-shipbg-no-recalc="1"
+						style="min-width:300px;"
+						<?php echo 'create' !== $state ? 'disabled' : ''; ?>
+					></select>
+				</p>
+				<?php
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-direx-origin-country',
+						'name'              => 'shipbg_direx_origin_country',
+						'label'             => esc_html__( 'Country of Origin', 'shipbg-for-woocommerce' ),
+						'placeholder'       => 'BG',
+						'value'             => (string) ( $direx_defaults['origin_country'] ?? '' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:direx',
+							'origin_country',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'maxlength'             => '2',
+							)
+						),
+					)
+				);
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-direx-unit-value',
+						'name'              => 'shipbg_direx_unit_value',
+						'type'              => 'number',
+						'label'             => esc_html__( 'Unit Value', 'shipbg-for-woocommerce' ),
+						'value'             => (string) ( $direx_defaults['unit_value'] ?? '' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:direx',
+							'unit_value',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'step'                  => '0.01',
+							)
+						),
+					)
+				);
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-direx-customs-quantity',
+						'name'              => 'shipbg_direx_customs_quantity',
+						'type'              => 'number',
+						'label'             => esc_html__( 'Quantity', 'shipbg-for-woocommerce' ),
+						'value'             => (string) ( $direx_defaults['quantity'] ?? '1' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:direx',
+							'quantity',
+							$is_create,
+							array(
+								'data-shipbg-no-recalc' => '1',
+								'min'                   => '1',
+							)
+						),
+					)
+				);
+				woocommerce_wp_text_input(
+					array(
+						'id'                => 'shipbg-direx-external-shipping-cost',
+						'name'              => 'shipbg_direx_external_shipping_cost',
+						'type'              => 'number',
+						'label'             => esc_html__( 'External Shipping Cost', 'shipbg-for-woocommerce' ),
+						'value'             => (string) ( $direx_defaults['external_shipping_cost'] ?? '' ),
+						'class'             => 'short',
+						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+							'carrier:direx',
 							'external_shipping_cost',
 							$is_create,
 							array(

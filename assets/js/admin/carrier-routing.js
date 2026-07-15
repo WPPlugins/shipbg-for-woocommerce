@@ -19,6 +19,7 @@
 	var i18n          = config.i18n;
 	var deliveryTypes = config.deliveryTypes; // [ { key, label } ]
 	var carriers      = config.carriers;      // [ { slug, name, delivery_methods: [] } ]
+	var discoveryError = config.discoveryError || '';
 
 	var currentConfig = { address: [], office: [], locker: [] };
 
@@ -171,6 +172,11 @@
 
 	// Save button.
 	$( document ).on( 'click', '#shipbg-routing-save', function () {
+		if ( discoveryError ) {
+			showNotice( discoveryError, 'error' );
+			return;
+		}
+
 		var $btn    = $( this );
 		var $status = $( '#shipbg-routing-status' );
 
@@ -204,15 +210,24 @@
 	 * ---------------------------------------------------------------- */
 
 	$( function () {
+		var $saveButton = $( '#shipbg-routing-save' ).prop( 'disabled', true );
+
+		if ( discoveryError ) {
+			$( '#shipbg-carrier-routing-app' ).empty();
+			showNotice( discoveryError, 'error' );
+			return;
+		}
+
 		apiFetch( {
 			path:   'shipbg/v1/carrier-routing',
 			method: 'GET',
 		} ).then( function ( response ) {
 			var data = response.data || response;
 			renderApp( data );
-		} ).catch( function () {
-			renderApp( {} );
-			showNotice( i18n.errorLoading, 'error' );
+			$saveButton.prop( 'disabled', false );
+		} ).catch( function ( err ) {
+			$( '#shipbg-carrier-routing-app' ).empty();
+			showNotice( err.message || i18n.errorLoading, 'error' );
 		} );
 	} );
 

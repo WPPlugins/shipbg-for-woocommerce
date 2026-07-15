@@ -4,11 +4,11 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.7.5
+Stable tag: 1.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-WooCommerce shipping for Bulgaria: live rates, pickup map, labels and tracking for Speedy, Econt, Pigeon, BoxNow, Sameday and PostOne.
+WooCommerce shipping for Bulgaria: live rates, pickup map, labels and tracking for Speedy, Econt, Pigeon, BoxNow, Sameday, PostOne and Direx.
 
 == Description ==
 
@@ -24,6 +24,7 @@ Supported carriers:
 * BoxNow
 * Sameday
 * PostOne
+* Direx
 
 **Main features:**
 
@@ -120,6 +121,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 6. Pricing rules and ready-made templates.
 
 == Changelog ==
+
+= 1.8.0 =
+* Adds Direx for rates, labels, tracking, and shipment cancellation.
+* Adds international checkout and customs details for cross-border shipments.
+* Improves delivery choices using the customer's real destination and live carrier availability.
+* Fixes store connection when browser security blocks the WordPress authorization handoff.
 
 = 1.7.5 =
 * Adds a checkout exposure summary before finishing setup.

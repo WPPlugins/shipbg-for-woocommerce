@@ -44,6 +44,9 @@ final class CarrierSetupRequirements {
 
 				return array();
 			case 'postone':
+				return array();
+			case 'direx':
+				return array();
 			case 'sameday':
 				return array();
 			default:
@@ -66,6 +69,8 @@ final class CarrierSetupRequirements {
 			case 'sameday':
 				return array( 'pickup_point_id' );
 			case 'postone':
+				return array( 'sender_id' );
+			case 'direx':
 				return array( 'sender_id' );
 			case 'pigeon':
 				return 'office' === (string) ( $credentials['pickup_type'] ?? $sender_config['pickup_type'] ?? 'office' ) ? array( 'pickup_office_id' ) : array();

@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\Admin\ProductCustomsFields;
 use ShipBG\WooCommerce\Admin\SenderSettings;
 
 /**
@@ -92,26 +93,27 @@ class ShipmentService {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param array<string, mixed>      $carrier         Carrier identifier.
-	 * @param array<string, mixed>      $sender          Sender address data.
-	 * @param array<string, mixed>      $recipient       Recipient address data.
-	 * @param array<string, mixed>      $parcel          Parcel dimensions and weight.
-	 * @param array<string, mixed>      $options         Shipment options (COD, declared value, etc.).
-	 * @param string                    $service_type    Service type (e.g. door-to-door, door-to-office).
-	 * @param string                    $order_ref       WooCommerce order reference number.
-	 * @param array<string, mixed>      $carrier_options Carrier-specific options keyed by carrier slug.
-	 * @param string                    $service_code    Carrier-specific service code.
-	 * @param string                    $courier_account_id Carrier account UUID.
-	 * @param string                    $display_currency   Currency to display rates in.
-	 * @param float|null                $rate_amount        Pre-computed rate amount, or null to let the backend price the shipment.
-	 * @param string                    $rate_currency      Currency of the pre-computed rate amount.
-	 * @param array<string, mixed>|null $rate_snapshot      Rate snapshot payload.
+	 * @param array<string, mixed>             $carrier         Carrier identifier.
+	 * @param array<string, mixed>             $sender          Sender address data.
+	 * @param array<string, mixed>             $recipient       Recipient address data.
+	 * @param array<string, mixed>             $parcel          Parcel dimensions and weight.
+	 * @param array<string, mixed>             $options         Shipment options (COD, declared value, etc.).
+	 * @param string                           $service_type    Service type (e.g. door-to-door, door-to-office).
+	 * @param string                           $order_ref       WooCommerce order reference number.
+	 * @param array<string, mixed>             $carrier_options Carrier-specific options keyed by carrier slug.
+	 * @param string                           $service_code    Carrier-specific service code.
+	 * @param string                           $courier_account_id Carrier account UUID.
+	 * @param string                           $display_currency   Currency to display rates in.
+	 * @param float|null                       $rate_amount        Pre-computed rate amount, or null to let the backend price the shipment.
+	 * @param string                           $rate_currency      Currency of the pre-computed rate amount.
+	 * @param array<string, mixed>|null        $rate_snapshot      Rate snapshot payload.
+	 * @param array<int, array<string, mixed>> $goods       Canonical order-item customs data.
 	 *
 	 * @return array<string, mixed> Created shipment data from the API.
 	 *
 	 * @throws ApiException If the API request fails.
 	 */
-	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $courier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null ) {
+	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $courier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array() ) {
 		$carrier = (string) $carrier;
 		if ( CarrierService::is_carrier_unavailable( $carrier ) ) {
 			throw new ApiException(
@@ -161,6 +163,10 @@ class ShipmentService {
 
 		if ( null !== $rate_snapshot && is_array( $rate_snapshot ) ) {
 			$data['rate_snapshot'] = $rate_snapshot;
+		}
+
+		if ( ! empty( $goods ) ) {
+			$data['goods'] = $goods;
 		}
 
 		/**
@@ -340,6 +346,7 @@ class ShipmentService {
 		$sender    = array();
 		$recipient = $this->build_recipient( $order );
 		$parcel    = $this->build_parcel( $order );
+		$goods     = $this->build_goods( $order );
 
 		if ( isset( $overrides['weight'] ) && is_numeric( $overrides['weight'] ) ) {
 			$override_weight = (float) $overrides['weight'];
@@ -448,6 +455,7 @@ class ShipmentService {
 			'service_code'     => $service_code,
 			'order_ref'        => (string) $order_ref,
 			'carrier_options'  => $carrier_options,
+			'goods'            => $goods,
 			'display_currency' => '' !== $order_currency ? $order_currency : 'EUR',
 		);
 
@@ -525,7 +533,8 @@ class ShipmentService {
 			isset( $shipment_data['display_currency'] ) ? (string) $shipment_data['display_currency'] : '',
 			isset( $shipment_data['rate_amount'] ) ? $shipment_data['rate_amount'] : null,
 			isset( $shipment_data['rate_currency'] ) ? (string) $shipment_data['rate_currency'] : '',
-			isset( $shipment_data['rate_snapshot'] ) ? $shipment_data['rate_snapshot'] : null
+			isset( $shipment_data['rate_snapshot'] ) ? $shipment_data['rate_snapshot'] : null,
+			isset( $shipment_data['goods'] ) && is_array( $shipment_data['goods'] ) ? $shipment_data['goods'] : array()
 		);
 
 		// Store shipment ID and carrier in order meta.
@@ -701,7 +710,7 @@ class ShipmentService {
 			'postal_code'  => $order->get_shipping_postcode() ? $order->get_shipping_postcode() : $order->get_billing_postcode(),
 			'street'       => $order->get_shipping_address_1() ? $order->get_shipping_address_1() : $order->get_billing_address_1(),
 			'address_line' => '' !== $shipping_address_2 ? $shipping_address_2 : trim( (string) $order->get_billing_address_2() ),
-			'state'        => $order->get_shipping_state() ? $order->get_shipping_state() : $order->get_billing_state(),
+			'region'       => $order->get_shipping_state() ? $order->get_shipping_state() : $order->get_billing_state(),
 			'country_code' => $order->get_shipping_country() ? $order->get_shipping_country() : $order->get_billing_country(),
 		);
 
@@ -774,6 +783,53 @@ class ShipmentService {
 			'count'       => 1,
 			'description' => implode( ', ', $descriptions ),
 		);
+	}
+
+	/**
+	 * Project immutable order-line customs snapshots onto the canonical API DTO.
+	 *
+	 * Missing HS, origin, or unit-weight values remain missing. The carrier owns
+	 * validation when its product or destination requires those fields.
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 *
+	 * @return array<int, array<string, mixed>> Canonical goods items.
+	 */
+	private function build_goods( \WC_Order $order ): array {
+		$goods = array();
+
+		foreach ( $order->get_items() as $item ) {
+			$quantity = (int) $item->get_quantity();
+			if ( $quantity < 1 ) {
+				continue;
+			}
+
+			$goods_item = array(
+				'description' => (string) $item->get_name(),
+			);
+
+			$hs_code = trim( (string) $item->get_meta( ProductCustomsFields::META_HS_CODE, true ) );
+			if ( '' !== $hs_code ) {
+				$goods_item['hs_code'] = $hs_code;
+			}
+
+			$goods_item['quantity']   = $quantity;
+			$goods_item['unit_value'] = (int) round( ( (float) $item->get_subtotal() / $quantity ) * 100 );
+
+			$unit_weight = $item->get_meta( ProductCustomsFields::META_UNIT_WEIGHT_KG, true );
+			if ( is_numeric( $unit_weight ) && (float) $unit_weight > 0 ) {
+				$goods_item['unit_weight'] = (float) $unit_weight;
+			}
+
+			$origin_country = strtoupper( trim( (string) $item->get_meta( ProductCustomsFields::META_ORIGIN_COUNTRY, true ) ) );
+			if ( '' !== $origin_country ) {
+				$goods_item['origin_country_code'] = $origin_country;
+			}
+
+			$goods[] = $goods_item;
+		}
+
+		return $goods;
 	}
 
 	/**

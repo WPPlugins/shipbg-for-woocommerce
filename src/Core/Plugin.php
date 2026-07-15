@@ -24,6 +24,7 @@ use ShipBG\WooCommerce\Admin\CarrierSettings;
 use ShipBG\WooCommerce\Admin\CheckoutFieldsNotice;
 use ShipBG\WooCommerce\Admin\DismissibleNotices;
 use ShipBG\WooCommerce\Admin\OrderMetaBox;
+use ShipBG\WooCommerce\Admin\ProductCustomsFields;
 use ShipBG\WooCommerce\Admin\ShippingCalculationNotice;
 use ShipBG\WooCommerce\Admin\ShippingZoneSetup;
 use ShipBG\WooCommerce\Admin\SenderSettings;
@@ -73,6 +74,7 @@ use ShipBG\WooCommerce\Webhooks\WebhookProcessor;
 use ShipBG\WooCommerce\Shipping\ClassicCheckoutHandler;
 use ShipBG\WooCommerce\Shipping\CODHandler;
 use ShipBG\WooCommerce\Shipping\OptimizedAssetsLoader;
+use ShipBG\WooCommerce\Shipping\OptimizedCheckoutPresentation;
 use ShipBG\WooCommerce\Shipping\OptimizedFieldsMutator;
 use ShipBG\WooCommerce\Shipping\OptimizedSubFormRenderer;
 use ShipBG\WooCommerce\Shipping\OrderIntegration;
@@ -348,6 +350,10 @@ class Plugin {
 		$checkout_fields_notice = new CheckoutFieldsNotice();
 		$checkout_fields_notice->init_hooks();
 
+		// Merchant-owned customs metadata is stored on products and snapshotted
+		// onto order items so later shipment creation does not depend on mutable products.
+		( new ProductCustomsFields() )->init_hooks();
+
 		// Optimized-checkout mode: toggle UI + native-rate-restyle renderers.
 		// Each renderer self-gates on CheckoutModeSetting::is_optimized() so
 		// classic mode pays the cost of five extra objects + zero side-effects.
@@ -363,6 +369,7 @@ class Plugin {
 		 */
 		if ( \apply_filters( 'shipbg_render_checkout_ui', true ) ) {
 			( new OptimizedFieldsMutator() )->init_hooks();
+			( new OptimizedCheckoutPresentation() )->init_hooks();
 			( new OptimizedSubFormRenderer() )->init_hooks();
 			( new RateRowRenderer() )->init_hooks();
 			( new OptimizedAssetsLoader() )->init_hooks();

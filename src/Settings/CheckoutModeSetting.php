@@ -45,9 +45,8 @@ class CheckoutModeSetting {
 		$mode = (string) \get_option( self::OPTION_KEY, self::MODE_CLASSIC );
 
 		/**
-		 * Filters the active checkout mode. Lets a site/theme engage the
-		 * optimized engine without flipping the (intentionally disabled) UI
-		 * setting — e.g. a theme that supplies its own checkout markup.
+	 * Filters the active checkout mode. Lets a site/theme engage the
+	 * enhanced engine without changing the saved merchant setting.
 		 *
 		 * @param string $mode Either 'classic' or 'optimized'.
 		 */
@@ -87,11 +86,11 @@ class CheckoutModeSetting {
 		$field    = $this->build_field();
 
 		foreach ( $settings as $index => $entry ) {
-			if ( is_array( $entry ) && isset( $entry['type'] ) && 'sectionend' === $entry['type'] ) {
+			if ( is_array( $entry ) && isset( $entry['id'] ) && 'shipbg_general_title' === $entry['id'] ) {
 				return array_merge(
-					array_slice( $settings, 0, $index ),
+					array_slice( $settings, 0, $index + 1 ),
 					array( $field ),
-					array_slice( $settings, $index )
+					array_slice( $settings, $index + 1 )
 				);
 			}
 		}
@@ -108,17 +107,15 @@ class CheckoutModeSetting {
 	 */
 	private function build_field(): array {
 		return array(
-			'id'                => self::OPTION_KEY,
-			'title'             => \__( 'Checkout experience', 'shipbg-for-woocommerce' ),
-			'desc'              => \__( 'Optimized checkout is coming soon — stay tuned. Your store currently uses the Classic overlay picker.', 'shipbg-for-woocommerce' ),
-			'type'              => 'select',
-			'default'           => self::MODE_CLASSIC,
-			'desc_tip'          => false,
-			'custom_attributes' => array(
-				'disabled' => 'disabled',
-			),
-			'options'           => array(
-				self::MODE_CLASSIC => \__( 'Classic — overlay picker (active)', 'shipbg-for-woocommerce' ),
+			'id'       => self::OPTION_KEY,
+			'title'    => \__( 'Checkout experience', 'shipbg-for-woocommerce' ),
+			'desc'     => \__( 'Classic uses the original ShipBG address/pickup switch, pickup chooser, and map. Enhanced shows every carrier and delivery type as a native WooCommerce shipping rate, uses a SelectWoo pickup-point field, follows the active theme, and does not use geocoding or location positioning.', 'shipbg-for-woocommerce' ),
+			'type'     => 'select',
+			'default'  => self::MODE_CLASSIC,
+			'desc_tip' => false,
+			'options'  => array(
+				self::MODE_CLASSIC   => \__( 'Classic — ShipBG picker', 'shipbg-for-woocommerce' ),
+				self::MODE_OPTIMIZED => \__( 'Enhanced — native WooCommerce checkout', 'shipbg-for-woocommerce' ),
 			),
 		);
 	}

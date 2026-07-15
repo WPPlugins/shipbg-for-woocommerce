@@ -58,7 +58,7 @@
 			var key = $( this ).data( 'field' );
 			var value = $( this ).val();
 
-			if ( key && value ) {
+			if ( key && ( value || 'enabled_products' === key ) ) {
 				credentials[ key ] = value;
 			}
 		} );
@@ -104,9 +104,31 @@
 		}
 
 		var carrier = String( $form.data( 'carrier' ) || '' );
-		var stagedSenderCarriers = [ 'speedy', 'sameday', 'postone', 'pigeon' ];
+		var stagedSenderCarriers = [ 'speedy', 'sameday', 'postone', 'direx', 'pigeon' ];
 
 		return $.inArray( carrier, stagedSenderCarriers ) !== -1 ? 'auth' : '';
+	}
+
+	function validateProductSelection( $form, $result ) {
+		var carrier = String( $form.data( 'carrier' ) || '' );
+		if ( 'postone' !== carrier && 'direx' !== carrier ) {
+			return true;
+		}
+
+		var $selector = $form.find( '.shipbg-' + carrier + '-product-selector' );
+		var $boxes = $selector.find( 'input[type="checkbox"]' );
+		if ( ! $selector.length || ! $boxes.length ) {
+			return true;
+		}
+
+		if ( $boxes.filter( ':checked' ).length > 0 ) {
+			return true;
+		}
+
+		var message = i18n.selectCarrierProduct || 'Select at least one carrier service offered by your contract.';
+		$selector.find( '.shipbg-' + carrier + '-products-error' ).text( message ).show();
+		$result.addClass( 'error' ).text( message ).show();
+		return false;
 	}
 
 	function bindCarrierActions() {
@@ -134,6 +156,10 @@
 			}
 			var $form = $button.closest( '.shipbg-carrier-config-form' );
 			var $result = $form.find( '.shipbg-test-result' );
+
+			if ( ! validateProductSelection( $form, $result ) ) {
+				return;
+			}
 
 			$button.data( 'shipbg-saving', true ).prop( 'disabled', true ).text( i18n.saving || 'Saving...' );
 			$result.removeClass( 'success error' ).hide();
@@ -295,21 +321,20 @@
 			}
 
 			var syncHidden = function() {
-				var selected = [];
+				var $boxes = $list.find( '.shipbg-postone-product-checkbox' );
+				var $checked = $boxes.filter( ':checked' );
 
-				$list.find( '.shipbg-postone-product-checkbox:checked' ).each( function() {
+				var selected = [];
+				$checked.each( function() {
 					selected.push( String( $( this ).val() ) );
 				} );
 
-				if ( selected.length === 0 ) {
-					var $first = $list.find( '.shipbg-postone-product-checkbox' ).first();
-					if ( $first.length ) {
-						$first.prop( 'checked', true );
-						selected.push( String( $first.val() ) );
-					}
-				}
-
 				$hidden.val( selected.join( ',' ) );
+				$error.toggle( 0 === selected.length ).text(
+					0 === selected.length
+						? ( i18n.selectCarrierProduct || 'Select at least one carrier service offered by your contract.' )
+						: ''
+				);
 			};
 
 			window.ShipBGRestClient.get( 'carriers/' + encodeURIComponent( accountId ) + '/discovery' ).then( function( response ) {
@@ -360,6 +385,86 @@
 			} );
 		} );
 	}
+
+	function initDirexProducts() {
+		$( '.shipbg-direx-product-selector' ).each( function() {
+			var $panel = $( this );
+			var $list = $panel.find( '.shipbg-direx-products-list' );
+			var $hidden = $panel.find( 'input.shipbg-credential-field[data-field="enabled_products"]' );
+			var $error = $panel.find( '.shipbg-direx-products-error' );
+			var $form = $panel.closest( '.shipbg-carrier-config-form' );
+			var accountId = $form.data( 'account-id' ) || '';
+			var savedProducts = String( $hidden.val() || '' );
+
+			if ( ! $list.length || ! $hidden.length || ! accountId ) {
+				return;
+			}
+
+			var syncHidden = function() {
+				var $boxes = $list.find( '.shipbg-direx-product-checkbox' );
+				var $checked = $boxes.filter( ':checked' );
+
+				var selected = [];
+				$checked.each( function() {
+					selected.push( String( $( this ).val() ) );
+				} );
+
+				$hidden.val( selected.join( ',' ) );
+				$error.toggle( 0 === selected.length ).text(
+					0 === selected.length
+						? ( i18n.selectCarrierProduct || 'Select at least one carrier service offered by your contract.' )
+						: ''
+				);
+			};
+
+			window.ShipBGRestClient.get( 'carriers/' + encodeURIComponent( accountId ) + '/discovery' ).then( function( response ) {
+				var payload = response || {};
+				if ( payload.data && typeof payload.data === 'object' ) {
+					payload = payload.data;
+				}
+				if ( payload.data && typeof payload.data === 'object' ) {
+					payload = payload.data;
+				}
+				var rows = Array.isArray( payload.products ) ? payload.products : [];
+
+				$list.empty();
+
+				if ( ! rows.length ) {
+					$list.html( '<em>' + ( i18n.noServicesFound || 'No services found.' ) + '</em>' );
+					return;
+				}
+
+				var enabledIds = savedProducts ? savedProducts.split( ',' ).map( function( id ) {
+					return String( id ).trim().toUpperCase();
+				} ) : [];
+				var defaultAll = enabledIds.length === 0;
+
+				$.each( rows, function( index, product ) {
+					var code = String( product.code || '' );
+					if ( ! code ) {
+						return;
+					}
+					var label = product.name ? code + ' - ' + product.name : code;
+					var checked = defaultAll || $.inArray( code, enabledIds ) !== -1;
+					var $label = $( '<label>' ).css( { display: 'inline-block', margin: '0 16px 4px 0' } );
+					var $checkbox = $( '<input>' ).attr( {
+						type: 'checkbox',
+						class: 'shipbg-direx-product-checkbox',
+						value: code,
+					} ).prop( 'checked', checked );
+
+					$label.append( $checkbox ).append( ' ' + label );
+					$list.append( $label );
+				} );
+
+				$list.off( 'change.shipbgDirexProducts' ).on( 'change.shipbgDirexProducts', '.shipbg-direx-product-checkbox', syncHidden );
+				syncHidden();
+			} ).catch( function() {
+				$list.empty();
+				$error.text( i18n.failedLoadDirexProducts || 'Failed to load Direx services.' ).show();
+			} );
+		} );
+	}
 	function initPostOneHsSelect() {
 		$( '.shipbg-postone-hs-tariff-code' ).each( function() {
 			var $select = $( this );
@@ -367,6 +472,7 @@
 			if ( ! selectEnhance( $select, {
 				placeholder: i18n.searchHsCode || '— Search HS code —',
 				allowClear: true,
+				tags: true,
 				minimumInputLength: 2,
 				ajax: {
 					url: restBase + 'carriers/lookup/hs-codes',
@@ -385,8 +491,8 @@
 							return { results: [] };
 						}
 
-						const items = Array.isArray( response.data && response.data.items )
-							? response.data.items
+						const items = Array.isArray( response.data && response.data.results )
+							? response.data.results
 							: [];
 						return { results: items };
 					},
@@ -401,6 +507,57 @@
 	function initPostOneInsurance() {
 		$( '.shipbg-postone-insurance' ).each( function() {
 			loadDynamicSelect( $( this ), 'insurances', '— No insurance —' );
+		} );
+	}
+
+	function initDirexHsSelect() {
+		$( '.shipbg-direx-hs-tariff-code' ).each( function() {
+			var $select = $( this );
+
+			if ( ! selectEnhance( $select, {
+				placeholder: i18n.searchHsCode || '— Search HS code —',
+				allowClear: true,
+				tags: true,
+				minimumInputLength: 2,
+				ajax: {
+					url: restBase + 'carriers/lookup/hs-codes',
+					type: 'GET',
+					dataType: 'json',
+					delay: 300,
+					data: function( params ) {
+						return {
+							_wpnonce: restNonce,
+							query: params.term || '',
+							limit: 20,
+						};
+					},
+					processResults: function( response ) {
+						if ( ! response.success ) {
+							return { results: [] };
+						}
+
+						const items = Array.isArray( response.data && response.data.results )
+							? response.data.results
+							: [];
+						return { results: items };
+					},
+					cache: true,
+				},
+			} ) ) {
+				return;
+			}
+		} );
+	}
+
+	function initDirexInsurance() {
+		$( '.shipbg-direx-insurance' ).each( function() {
+			loadDynamicSelect( $( this ), 'insurances', '— No insurance —' );
+		} );
+	}
+
+	function initDirexCodMethods() {
+		$( '.shipbg-direx-cod-method' ).each( function() {
+			loadDynamicSelect( $( this ), 'cod_methods', '— No COD method —' );
 		} );
 	}
 
@@ -451,6 +608,9 @@
 					value = String( item.id );
 					label = ( item.name || item.identifier || item.id ) + ' (' + ( item.identifier || item.id ) + ')';
 				} else if ( source === 'insurances' ) {
+					value = String( item.value );
+					label = item.name || item.value;
+				} else if ( source === 'cod_methods' ) {
 					value = String( item.value );
 					label = item.name || item.value;
 				} else if ( source === 'products' ) {
@@ -945,8 +1105,12 @@
 		bindCarrierActions();
 		initDeliveryMethods();
 		initPostOneProducts();
+		initDirexProducts();
 		initPostOneHsSelect();
+		initDirexHsSelect();
 		initPostOneInsurance();
+		initDirexInsurance();
+		initDirexCodMethods();
 		initDynamicCredentialSelects();
 		initEnhancedSelects();
 		initSpeedyContracts();

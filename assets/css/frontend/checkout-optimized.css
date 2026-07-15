@@ -1,251 +1,530 @@
 /**
- * ShipBG optimized-checkout mode — scoped restyling of native WC shipping methods as cards.
+ * Enhanced classic checkout.
  *
- * All rules below are scoped to body.shipbg-checkout-optimized so classic-mode
- * checkouts (and merchants who toggle optimized mode off) see zero CSS impact.
- *
- * CSS variables that themes / merchants can override:
- *   --shipbg-card-border         (default #e0e0e0)
- *   --shipbg-card-border-radius  (default 8px)
- *   --shipbg-card-padding        (default 12px)
- *   --shipbg-card-gap            (default 12px)
- *   --shipbg-card-selected       (default #1a73e8)
- *   --shipbg-card-selected-bg    (default #f8fbff)
+ * WooCommerce still renders every field, shipping rate, total, payment method,
+ * privacy notice and submit button. These rules only arrange and skin that
+ * native markup while `shipbg_checkout_mode=optimized` is active. The active
+ * theme remains the sole owner of checkout colors and backgrounds.
  */
 
-body.shipbg-checkout-optimized .woocommerce-shipping-methods,
-body.shipbg-checkout-optimized .wc-block-components-shipping-rates-control__package-options {
-	list-style: none;
+/* WooCommerce owns the underscored native selectors styled below. */
+/* stylelint-disable selector-class-pattern, selector-id-pattern */
+
+/* Component-state rules intentionally follow their base component rules. */
+/* stylelint-disable no-descending-specificity */
+
+body.shipbg-checkout-enhanced form.woocommerce-checkout {
+	margin-inline: auto;
+	max-width: 1320px;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced form.woocommerce-checkout h3,
+body.shipbg-checkout-enhanced .shipbg-enhanced-section-title {
+	border-bottom: 1px solid;
+	font-size: clamp(1.25rem, 1.8vw, 1.55rem);
+	font-weight: 500;
+	letter-spacing: 0.01em;
+	line-height: 1.25;
+	margin: 0 0 22px;
+	padding: 0 0 12px;
+	text-transform: none;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-billing-fields > h3:first-child {
+	display: none;
+}
+
+body.shipbg-checkout-enhanced .shipbg-enhanced-section-title--identity {
+	display: block;
+}
+
+body.shipbg-checkout-enhanced #customer_details,
+body.shipbg-checkout-enhanced #customer_details .col-1,
+body.shipbg-checkout-enhanced #customer_details .col-2,
+body.shipbg-checkout-enhanced .woocommerce-billing-fields,
+body.shipbg-checkout-enhanced .woocommerce-shipping-fields {
+	box-sizing: border-box;
+	float: none;
+	margin: 0;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper {
 	display: grid;
-	grid-template-columns: repeat( auto-fill, minmax( 220px, 1fr ) );
-	gap: var( --shipbg-card-gap, 12px );
+	gap: 16px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper .form-row,
+body.shipbg-checkout-enhanced .shipbg-address-after-picker .form-row {
+	box-sizing: border-box;
+	float: none;
+	margin: 0;
+	padding: 0;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced #billing_email_field,
+body.shipbg-checkout-enhanced #billing_phone_field,
+body.shipbg-checkout-enhanced #billing_country_field {
+	grid-column: 1 / -1;
+}
+
+body.shipbg-checkout-enhanced #billing_first_name_field {
+	order: 1;
+}
+
+body.shipbg-checkout-enhanced #billing_last_name_field {
+	order: 2;
+}
+
+body.shipbg-checkout-enhanced #billing_email_field {
+	order: 3;
+}
+
+body.shipbg-checkout-enhanced #billing_phone_field {
+	order: 4;
+}
+
+body.shipbg-checkout-enhanced #billing_country_field {
+	order: 5;
+}
+
+body.shipbg-checkout-enhanced form.woocommerce-checkout label {
+	display: block;
+	font-size: 0.9rem;
+	font-weight: 500;
+	line-height: 1.35;
+	margin: 0 0 6px;
+}
+
+body.shipbg-checkout-enhanced form.woocommerce-checkout label .required {
+	text-decoration: none;
+}
+
+body.shipbg-checkout-enhanced form.woocommerce-checkout .input-text,
+body.shipbg-checkout-enhanced form.woocommerce-checkout input[type="email"],
+body.shipbg-checkout-enhanced form.woocommerce-checkout input[type="tel"],
+body.shipbg-checkout-enhanced form.woocommerce-checkout input[type="text"],
+body.shipbg-checkout-enhanced form.woocommerce-checkout select,
+body.shipbg-checkout-enhanced form.woocommerce-checkout textarea {
+	box-sizing: border-box;
+	font: inherit;
+	min-height: 46px;
+	padding: 10px 12px;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced form.woocommerce-checkout textarea {
+	min-height: 96px;
+}
+
+body.shipbg-checkout-enhanced .shipbg-enhanced-delivery {
+	margin-top: 28px;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot {
+	margin: 0;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot:empty {
+	display: none;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods {
+	display: grid;
+	gap: 12px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	list-style: none;
 	margin: 0;
 	padding: 0;
 }
 
-body.shipbg-checkout-optimized .woocommerce-shipping-methods li {
-	border: 1px solid var( --shipbg-card-border, #e0e0e0 );
-	border-radius: var( --shipbg-card-border-radius, 8px );
-	padding: var( --shipbg-card-padding, 12px );
-	cursor: pointer;
-	transition: border-color 120ms ease, background 120ms ease;
-	margin: 0;
-}
-
-body.shipbg-checkout-optimized .woocommerce-shipping-methods li:has( input:checked ) {
-	border-color: var( --shipbg-card-selected, #1a73e8 );
-	background: var( --shipbg-card-selected-bg, #f8fbff );
-}
-
-body.shipbg-checkout-optimized .woocommerce-shipping-methods input[type="radio"] {
-	margin-right: 8px;
-}
-
-body.shipbg-checkout-optimized .woocommerce-shipping-methods label {
-	font-weight: 500;
-	display: inline-flex;
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods li {
 	align-items: center;
-	gap: 6px;
-	cursor: pointer;
-}
-
-/* Rate row extras (icon + carrier + delivery type + ETA + COD badge). */
-body.shipbg-checkout-optimized .shipbg-rate-extras {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	margin-top: 8px;
-	font-size: 0.875em;
-	color: #555;
-	flex-wrap: wrap;
-}
-
-body.shipbg-checkout-optimized .shipbg-rate-extras__icon {
-	height: 24px;
-	width: auto;
-	object-fit: contain;
-}
-
-body.shipbg-checkout-optimized .shipbg-rate-extras__carrier {
-	font-weight: 600;
-	color: #222;
-}
-
-body.shipbg-checkout-optimized .shipbg-rate-extras__delivery-type {
-	color: #666;
-}
-
-body.shipbg-checkout-optimized .shipbg-rate-extras__eta {
-	color: #444;
-}
-
-body.shipbg-checkout-optimized .shipbg-rate-extras__badge {
-	background: #ecfdf5;
-	color: #047857;
-	border-radius: 4px;
-	padding: 2px 6px;
-	font-size: 0.75em;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-}
-
-/* Package-level pickup sub-form (rendered by OptimizedSubFormRenderer). */
-body.shipbg-checkout-optimized .shipbg-optimized-subform-row td {
-	padding: 12px 0;
-}
-
-body.shipbg-checkout-optimized .shipbg-optimized-subform {
-	border-top: 1px solid #e0e0e0;
-	padding-top: 12px;
-	margin-top: 8px;
-}
-
-body.shipbg-checkout-optimized .shipbg-optimized-subform__label {
-	display: block;
-	font-weight: 600;
-	margin-bottom: 6px;
-}
-
-body.shipbg-checkout-optimized .shipbg-optimized-subform__inputs {
-	display: flex;
-	gap: 8px;
-	flex-wrap: wrap;
-}
-
-body.shipbg-checkout-optimized .shipbg-optimized-subform__search {
-	flex: 1 1 200px;
-	min-width: 0;
-	padding: 6px 10px;
-	border: 1px solid #ccc;
+	border: 1px solid;
 	border-radius: 6px;
-	font: inherit;
+	box-sizing: border-box;
+	cursor: pointer;
+	display: grid;
+	gap: 0 11px;
+	grid-template-columns: 18px 36px minmax(0, 1fr);
+	margin: 0;
+	min-height: 68px;
+	overflow: hidden;
+	padding: 11px 13px;
+	position: relative;
+	transition: outline-width 120ms ease, transform 120ms ease;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__map-button {
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods li:has(input:checked) {
+	outline: 2px solid currentcolor;
+	outline-offset: -2px;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods input[type="radio"] {
+	align-self: center;
+	grid-column: 1;
+	grid-row: 1;
+	height: 18px;
+	margin: 0;
 	position: static;
-	right: auto;
-	top: auto;
-	transform: none;
+	width: 18px;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods input[type="radio"]:focus-visible + label {
+	outline: 2px solid currentcolor;
+	outline-offset: 3px;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label {
+	align-self: center;
+	cursor: pointer;
+	display: grid;
+	font-size: 0.96rem;
+	font-weight: 500;
+	gap: 6px 12px;
+	grid-column: 3;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-row: 1;
+	line-height: 1.25;
+	margin: 0;
+	min-width: 0;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label .amount,
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label .woocommerce-Price-amount,
+body.shipbg-checkout-enhanced .shipbg-enhanced-rate-price {
+	display: inline-block;
+	font-size: 0.88rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	justify-self: end;
+	margin: 0;
 	white-space: nowrap;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__selected {
-	margin-top: 8px;
-	padding: 6px 10px;
-	background: #f5f5f5;
+body.shipbg-checkout-enhanced .woocommerce-shipping-methods li:not(:has(.shipbg-rate-extras)) > label {
+	grid-column: 2 / -1;
+}
+
+body.shipbg-checkout-enhanced .shipbg-rate-extras {
+	display: contents;
+}
+
+body.shipbg-checkout-enhanced .shipbg-rate-extras__icon {
+	align-self: center;
+	grid-column: 2;
+	grid-row: 1;
+	height: auto;
+	justify-self: center;
+	max-height: 32px;
+	max-width: 32px;
+	object-fit: contain;
+	width: 32px;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-subform {
+	border: 1px solid;
 	border-radius: 6px;
-	font-size: 0.875em;
+	margin-top: 14px;
+	padding: 16px;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__selected-label {
-	font-weight: 600;
+body.shipbg-checkout-enhanced .shipbg-optimized-subform__label {
+	display: block;
+	font-size: 0.9rem;
+	font-weight: 500;
+	margin-bottom: 8px;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__results {
-	margin-top: 8px;
+body.shipbg-checkout-enhanced .shipbg-optimized-subform__search {
+	box-sizing: border-box;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-subform .select2-container {
+	box-sizing: border-box;
+	max-width: 100%;
+	min-width: 0;
+	width: 100% !important;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-subform .select2-selection--single {
+	box-sizing: border-box;
+	min-height: 46px;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-subform .select2-selection--single .select2-selection__rendered {
+	line-height: 44px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-subform .select2-selection--single .select2-selection__arrow {
+	height: 44px;
+}
+
+body.shipbg-checkout-enhanced .shipbg-address-after-picker {
+	display: grid;
+	gap: 16px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	margin-top: 16px;
+}
+
+body.shipbg-checkout-enhanced #billing_address_1_field,
+body.shipbg-checkout-enhanced #billing_address_2_field {
+	grid-column: 1 / -1;
+}
+
+body.shipbg-checkout-enhanced.shipbg-pickup-active .shipbg-address-after-picker,
+body.shipbg-checkout-enhanced:not(.shipbg-pickup-active) .shipbg-optimized-subform {
+	display: none;
+}
+
+body.shipbg-checkout-enhanced #order_review {
+	border: 1px solid;
+	border-radius: 8px;
+	box-sizing: border-box;
+	padding: 22px 24px;
+}
+
+body.shipbg-checkout-enhanced #order_review_heading,
+body.shipbg-checkout-enhanced #order_review {
+	clear: none;
+	float: none;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced #order_review table.shop_table {
+	border: 0;
+	border-collapse: collapse;
+	border-radius: 0;
+	margin: 0;
+	table-layout: fixed;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced #order_review table.shop_table thead {
+	display: none;
+}
+
+body.shipbg-checkout-enhanced #order_review table.shop_table th,
+body.shipbg-checkout-enhanced #order_review table.shop_table td {
+	border: 0;
+	border-bottom: 1px solid;
+	box-sizing: border-box;
+	padding: 13px 0;
+}
+
+body.shipbg-checkout-enhanced #order_review table.shop_table th {
+	font-size: 0.9rem;
+	font-weight: 400;
+	text-align: left;
+}
+
+body.shipbg-checkout-enhanced #order_review table.shop_table td {
+	font-size: 0.9rem;
+	text-align: right;
+}
+
+body.shipbg-checkout-enhanced #order_review tr.cart_item .product-name {
+	padding-right: 14px;
+	text-align: left;
+}
+
+body.shipbg-checkout-enhanced .shipbg-enhanced-product {
+	align-items: center;
+	display: flex;
+	gap: 12px;
+	min-width: 0;
+}
+
+body.shipbg-checkout-enhanced .shipbg-enhanced-product__image {
+	flex: 0 0 48px;
+	height: 48px;
+	object-fit: cover;
+	width: 48px;
+}
+
+body.shipbg-checkout-enhanced .shipbg-enhanced-product__name {
+	line-height: 1.35;
+	min-width: 0;
+}
+
+body.shipbg-checkout-enhanced #order_review tr.shipping ul#shipping_method {
+	display: none;
+}
+
+body.shipbg-checkout-enhanced .shipbg-enhanced-shipping-summary {
+	display: inline-block;
+}
+
+body.shipbg-checkout-enhanced #order_review tr.order-total th,
+body.shipbg-checkout-enhanced #order_review tr.order-total td {
+	font-size: 1.12rem;
+	font-weight: 700;
+}
+
+body.shipbg-checkout-enhanced #order_review tr.order-total th,
+body.shipbg-checkout-enhanced #order_review tr.order-total td,
+body.shipbg-checkout-enhanced #order_review table.shop_table tr:last-child th,
+body.shipbg-checkout-enhanced #order_review table.shop_table tr:last-child td {
+	border-bottom: 0;
+}
+
+body.shipbg-checkout-enhanced #payment {
+	border-radius: 0;
+	margin-top: 20px;
+}
+
+body.shipbg-checkout-enhanced #payment ul.payment_methods {
+	border: 0;
+	display: grid;
+	gap: 10px;
 	list-style: none;
+	margin: 0;
 	padding: 0;
-	max-height: 240px;
-	overflow-y: auto;
-	border: 1px solid #e0e0e0;
+}
+
+body.shipbg-checkout-enhanced #payment li.wc_payment_method {
+	border: 1px solid;
 	border-radius: 6px;
+	box-sizing: border-box;
+	margin: 0;
+	overflow: hidden;
+	padding: 0;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__results li {
-	padding: 8px 10px;
-	border-bottom: 1px solid #f0f0f0;
+body.shipbg-checkout-enhanced #payment li.wc_payment_method:has(input:checked) {
+	outline: 2px solid currentcolor;
+	outline-offset: -2px;
+}
+
+body.shipbg-checkout-enhanced #payment li.wc_payment_method > input.input-radio {
+	margin-left: 14px;
+}
+
+body.shipbg-checkout-enhanced #payment li.wc_payment_method > label {
 	cursor: pointer;
-	transition: background 100ms ease;
+	display: inline-block;
+	font-weight: 500;
+	margin: 0;
+	padding: 13px 12px;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__results li:hover {
-	background: #fafafa;
+body.shipbg-checkout-enhanced #payment .payment_box {
+	font-size: 0.875rem;
+	margin: 0;
+	padding: 0 16px 14px;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__results li:last-child {
-	border-bottom: none;
+body.shipbg-checkout-enhanced #payment .payment_box::before {
+	display: none;
 }
 
-body.shipbg-checkout-optimized .shipbg-optimized-subform__results-empty,
-body.shipbg-checkout-optimized .shipbg-optimized-subform__results-error {
-	padding: 8px 10px;
-	color: #888;
-	font-size: 0.875em;
+body.shipbg-checkout-enhanced #payment .form-row.place-order {
+	margin: 20px 0 0;
+	padding: 0;
 }
 
-/* =================================================================
- * Phase 4: two-column layout + conditional address visibility.
- * ----------------------------------------------------------------
- * Native WC layout stacks #customer_details, #order_review_heading,
- * #order_review vertically. Odonata-style checkout splits into two
- * columns: identity + shipping picker + address on the LEFT,
- * order summary + payment + submit on the RIGHT.
- *
- * To honor that without overriding form-checkout.php (per plan §5):
- *   1. CSS grid on form.woocommerce-checkout for the column split.
- *   2. JS (optimized-classic.js) MOVES `tr.shipping` contents from
- *      #order_review into #shipbg-optimized-picker-slot (rendered
- *      inside #customer_details by OptimizedSubFormRenderer).
- *   3. JS relocates billing address fields (street/city/postcode/
- *      state/address_2) into #shipbg-address-after-picker so they
- *      appear BELOW the picker.
- *   4. When chosen rate is a pickup kind, body.shipbg-pickup-active
- *      is toggled by JS; CSS hides the relocated address container.
- * ================================================================= */
+body.shipbg-checkout-enhanced #payment .woocommerce-privacy-policy-text,
+body.shipbg-checkout-enhanced #payment .woocommerce-terms-and-conditions-wrapper {
+	font-size: 0.84rem;
+	line-height: 1.5;
+}
 
-@media ( min-width: 768px ) {
-	body.shipbg-checkout-optimized form.woocommerce-checkout {
+body.shipbg-checkout-enhanced #place_order {
+	box-sizing: border-box;
+	float: none;
+	font-size: 1rem;
+	font-weight: 600;
+	min-height: 52px;
+	padding: 13px 20px;
+	text-align: center;
+	width: 100%;
+}
+
+@media ( min-width: 900px ) {
+
+	body.shipbg-checkout-enhanced form.woocommerce-checkout {
 		display: grid;
-		grid-template-columns: minmax( 0, 1fr ) minmax( 0, 1fr );
-		gap: 32px;
-		align-items: start;
+		gap: 0 40px;
+		grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr);
+		grid-template-rows: auto 1fr;
 	}
 
-	body.shipbg-checkout-optimized form.woocommerce-checkout > #customer_details {
+	body.shipbg-checkout-enhanced form.woocommerce-checkout > #customer_details {
+		grid-column: 1;
+		grid-row: 1 / span 2;
+	}
+
+	body.shipbg-checkout-enhanced form.woocommerce-checkout > #order_review_heading {
+		grid-column: 2;
+		grid-row: 1;
+	}
+
+	body.shipbg-checkout-enhanced form.woocommerce-checkout > #order_review {
+		align-self: start;
+		grid-column: 2;
+		grid-row: 2;
+		position: sticky;
+		top: 24px;
+	}
+}
+
+@media ( max-width: 899px ) {
+
+	body.shipbg-checkout-enhanced form.woocommerce-checkout > #order_review_heading {
+		margin-top: 32px;
+	}
+
+	body.shipbg-checkout-enhanced #order_review {
+		position: static;
+	}
+}
+
+@media ( max-width: 600px ) {
+
+	body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper,
+	body.shipbg-checkout-enhanced .shipbg-address-after-picker {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	body.shipbg-checkout-enhanced #billing_first_name_field,
+	body.shipbg-checkout-enhanced #billing_last_name_field,
+	body.shipbg-checkout-enhanced #billing_city_field,
+	body.shipbg-checkout-enhanced #billing_postcode_field {
 		grid-column: 1;
 	}
 
-	body.shipbg-checkout-optimized form.woocommerce-checkout > #shipbg-order-column {
-		grid-column: 2;
+	body.shipbg-checkout-enhanced .woocommerce-shipping-methods {
+		gap: 9px;
+		grid-template-columns: minmax(0, 1fr);
 	}
-}
 
-body.shipbg-checkout-optimized #shipbg-order-column > #order_review_heading {
-	margin-bottom: 16px;
-}
+	body.shipbg-checkout-enhanced .woocommerce-shipping-methods li {
+		align-items: center;
+		grid-template-columns: 18px 34px minmax(0, 1fr);
+		padding: 11px 12px;
+		text-align: left;
+	}
 
-/* Hide the original tr.shipping inside #order_review — its contents are
- * relocated into #shipbg-optimized-picker-slot by JS. The TR stays in
- * the DOM as a marker so WC's update_checkout AJAX can refresh it,
- * after which JS re-runs the move on the `updated_checkout` event. */
-body.shipbg-checkout-optimized #order_review tr.shipping {
-	display: none;
-}
+	body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label,
+	body.shipbg-checkout-enhanced .woocommerce-shipping-methods li:not(:has(.shipbg-rate-extras)) > label {
+		grid-column: 3;
+		grid-row: 1;
+	}
 
-body.shipbg-checkout-optimized .shipbg-optimized-picker-slot {
-	margin-top: 16px;
-	margin-bottom: 16px;
-}
+	body.shipbg-checkout-enhanced .shipbg-rate-extras__icon {
+		grid-column: 2;
+		grid-row: 1;
+		justify-self: center;
+	}
 
-body.shipbg-checkout-optimized .shipbg-optimized-picker-slot:empty {
-	display: none;
-}
-
-body.shipbg-checkout-optimized .shipbg-address-after-picker {
-	margin-top: 8px;
-}
-
-/* Pickup chosen → address fields are irrelevant. Hide entirely. */
-body.shipbg-checkout-optimized.shipbg-pickup-active .shipbg-address-after-picker {
-	display: none;
-}
-
-/* Address-kind chosen → pickup search/map sub-form is irrelevant. Hide
- * the relocated sub-form div in the picker slot. Phase 4 moves the
- * sub-form OUT of its original <tr> shell, so toggling the row's
- * `hidden` attribute no longer hides the rendered UI; the body-class
- * rule below is what actually keeps the sub-form out of view when the
- * chosen rate is address-kind. */
-body.shipbg-checkout-optimized:not( .shipbg-pickup-active ) .shipbg-optimized-subform {
-	display: none;
+	body.shipbg-checkout-enhanced #order_review {
+		padding: 18px;
+	}
 }

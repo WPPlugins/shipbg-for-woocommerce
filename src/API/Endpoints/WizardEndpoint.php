@@ -530,7 +530,7 @@ class WizardEndpoint extends RestController {
 	 * Resolve a default `carrier_options` map for the verify-rates probe.
 	 *
 	 * The backend `QuoteRatesAction` now requires a service selection per
-	 * carrier (Speedy/Sameday: integer service_id; PostOne: string product;
+	 * carrier (Speedy/Sameday: integer service_id; product-based carriers: string product;
 	 * BgPost: string service_code). Without it the rate request is rejected
 	 * with `carrier_rejected` before ever reaching the carrier API.
 	 *
@@ -599,6 +599,12 @@ class WizardEndpoint extends RestController {
 
 				case 'postone':
 					// Intentionally omit carrier_options.postone — backend fans
+					// out across the account's enabled products when no `product`
+					// is given.
+					break;
+
+				case 'direx':
+					// Intentionally omit carrier_options.direx — backend fans
 					// out across the account's enabled products when no `product`
 					// is given.
 					break;

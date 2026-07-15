@@ -5,13 +5,10 @@
  * OptimizedSubFormRenderer) to the native WC shipping-method radio list:
  *
  *  - Toggles sub-form visibility when the chosen rate is a pickup kind.
- *  - Lets the customer search pickup points via the existing
- *    /wp-json/shipbg/v1/pickup-points REST endpoint.
+ *  - Turns the pickup field into WooCommerce's SelectWoo AJAX control backed
+ *    by the existing /wp-json/shipbg/v1/pickup-points REST endpoint.
  *  - Persists the selected pickup point into the hidden form inputs that
  *    SelectionSyncService syncs into WC session on update_order_review.
- *
- * Bridges the classic map modal into the same hidden pickup-point fields so
- * map selection and search selection share the same server-side session sync.
  *
  * @param {Object} $ jQuery.
  */
@@ -22,11 +19,15 @@
 		return;
 	}
 
-	var $document = $( document );
-	var PICKUP_KINDS = [ 'office', 'locker', 'postbox' ];
-	var SEARCH_DEBOUNCE_MS = 300;
-	var SEARCH_MIN_CHARS = 2;
-	var searchTimer = null;
+	const $document = $( document );
+	const PICKUP_KINDS = [ 'office', 'locker', 'postbox' ];
+	let countryChangePending = false;
+	let countryUpdateObserved = false;
+	const REQUIRED_ADDRESS_FIELDS = [
+		'#billing_address_1',
+		'#billing_city',
+		'#billing_postcode',
+	];
 
 	function params() {
 		return window.shipbg_checkout_params || {};
@@ -41,56 +42,37 @@
 	}
 
 	function isPickupKindRateId( rateId ) {
-		var base = stripInstance( rateId );
+		const base = stripInstance( rateId );
 		if ( ! isShipbgRateId( base ) ) {
 			return false;
 		}
-		var parts = base.split( '_' );
-		var deliveryType = parts[ parts.length - 1 ];
-		return PICKUP_KINDS.indexOf( deliveryType ) !== - 1;
+		const parts = base.split( '_' );
+		const deliveryType = parts[ parts.length - 1 ];
+		return PICKUP_KINDS.indexOf( deliveryType ) !== -1;
 	}
 
 	function carrierFromRateId( rateId ) {
-		var base = stripInstance( rateId );
-		var parts = base.split( '_' );
+		const base = stripInstance( rateId );
+		const parts = base.split( '_' );
 		// Format: shipbg_<carrier>_<delivery_type>
 		// When carrier is single-word: parts[1]. When delivery_type is multi-word
 		// (e.g. "home_delivery") that breaks. For now we assume single-token delivery types.
 		return parts[ 1 ] || '';
 	}
 
-	function nativePickupRateIdFromMapFields() {
-		var pickupId = String( $( '#shipbg_pickup_point_id' ).val() || '' );
-		var parts = pickupId.split( ':' );
-		if ( parts.length < 4 || ! parts[ 0 ] || ! parts[ 2 ] ) {
-			return '';
-		}
-		return 'shipbg_' + parts[ 0 ] + '_' + parts[ 2 ];
-	}
-
-	function checkNativePickupRateFromMapFields() {
-		var rateId = nativePickupRateIdFromMapFields();
-		if ( ! rateId ) {
-			return;
-		}
-
-		var $radio = $( 'input[name^="shipping_method["]' )
-			.filter( function () {
-				return stripInstance( String( this.value || '' ) ) === rateId;
-			} )
-			.first();
-
-		if ( $radio.length && ! $radio.prop( 'checked' ) ) {
-			$radio.prop( 'checked', true );
-		}
+	function deliveryTypeFromRateId( rateId ) {
+		const parts = stripInstance( rateId ).split( '_' );
+		return parts[ parts.length - 1 ] || '';
 	}
 
 	function chosenRateId() {
-		var $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
+		const $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
 		if ( ! $form.length ) {
 			return '';
 		}
-		var $selected = $form.find( 'input[name^="shipping_method["]:checked' );
+		const $selected = $form.find(
+			'input[name^="shipping_method["]:checked'
+		);
 		return $selected.length ? String( $selected.val() || '' ) : '';
 	}
 
@@ -99,42 +81,99 @@
 	}
 
 	function showSubform() {
-		var $row = $subformRoot();
+		const $row = $subformRoot();
 		if ( ! $row.length ) {
 			return;
 		}
 		$row.removeAttr( 'hidden' ).show();
-		$row.find( '.shipbg-optimized-subform' ).attr( 'data-pickup-active', '1' );
+		$row.find( '.shipbg-optimized-subform' ).attr(
+			'data-pickup-active',
+			'1'
+		);
+		$row.find( '#shipbg-pickup-select' )
+			.prop( 'required', true )
+			.attr( 'aria-required', 'true' );
 	}
 
 	function hideSubform() {
-		var $row = $subformRoot();
+		const $row = $subformRoot();
 		if ( ! $row.length ) {
 			return;
 		}
 		$row.attr( 'hidden', 'hidden' ).hide();
-		$row.find( '.shipbg-optimized-subform' ).attr( 'data-pickup-active', '0' );
+		$row.find( '.shipbg-optimized-subform' ).attr(
+			'data-pickup-active',
+			'0'
+		);
+		$row.find( '#shipbg-pickup-select' )
+			.prop( 'required', false )
+			.removeAttr( 'aria-required' );
 	}
 
 	function updateHiddenInputs( rateId ) {
-		var $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
+		const $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
 		if ( ! $form.length ) {
 			return;
 		}
-		var isPickup = isPickupKindRateId( rateId );
-		$form.find( 'input[name="shipbg_delivery_type"]' ).val( isPickup ? 'pickup' : 'address' );
+		const isPickup = isPickupKindRateId( rateId );
+		$form
+			.find( 'input[name="shipbg_delivery_type"]' )
+			.val( isPickup ? 'pickup' : 'address' );
 	}
 
 	function syncSubformToChosenRate() {
-		var rateId = chosenRateId();
+		const rateId = chosenRateId();
+		const isPickup = isPickupKindRateId( rateId );
 		updateHiddenInputs( rateId );
-		if ( isPickupKindRateId( rateId ) ) {
+		syncAddressRequirements( isPickup );
+		if ( isPickup ) {
 			showSubform();
+			configurePickupSelect( rateId );
 			$( 'body' ).addClass( 'shipbg-pickup-active' );
 		} else {
+			clearPickupSelection();
 			hideSubform();
 			$( 'body' ).removeClass( 'shipbg-pickup-active' );
 		}
+	}
+
+	/**
+	 * Keep browser and Woo validation aligned with the active delivery kind.
+	 * PHP owns server-side required state; this only prevents hidden address
+	 * inputs from blocking native browser submission while pickup is active.
+	 *
+	 * @param {boolean} isPickup Whether a pickup rate is selected.
+	 */
+	function syncAddressRequirements( isPickup ) {
+		REQUIRED_ADDRESS_FIELDS.forEach( function ( selector ) {
+			const $field = $( selector ).first();
+			if ( ! $field.length ) {
+				return;
+			}
+
+			const $row = $field.closest( '.form-row' );
+			const wasRequired =
+				$field.is( '[required]' ) ||
+				$field.attr( 'data-shipbg-address-required' ) === '1' ||
+				$row.hasClass( 'validate-required' );
+
+			if ( isPickup ) {
+				if ( wasRequired ) {
+					$field.attr( 'data-shipbg-address-required', '1' );
+				}
+				$field.removeAttr( 'required aria-required' );
+				$row.removeClass( 'validate-required' );
+				return;
+			}
+
+			if ( $field.attr( 'data-shipbg-address-required' ) === '1' ) {
+				$field.attr( {
+					required: 'required',
+					'aria-required': 'true',
+				} );
+				$row.addClass( 'validate-required' );
+			}
+		} );
 	}
 
 	/**
@@ -151,30 +190,41 @@
 	 * intact (the inputs still live inside <form class="checkout">).
 	 */
 	function relocatePicker() {
-		var $slot = $( '#shipbg-optimized-picker-slot' );
+		const $slot = $( '#shipbg-optimized-picker-slot' );
 		if ( ! $slot.length ) {
 			return;
 		}
 
-		var $row = $( '#order_review tr.shipping' );
+		const $row = $( '#order_review tr.shipping' );
 		if ( ! $row.length ) {
 			return;
 		}
 
-		var $rateContents = $row.find( '> td' ).children().detach();
+		const $cell = $row.find( '> td' );
+		let $rateContents = $cell.children();
+		if (
+			! $rateContents.find( 'input[name^="shipping_method["]' ).length
+		) {
+			return;
+		}
+		$rateContents = $rateContents.detach();
 
 		// The sub-form is rendered by OptimizedSubFormRenderer on
 		// woocommerce_review_order_after_shipping, which emits it as a
 		// SEPARATE <tr> sibling of tr.shipping (not inside it). Pull that
 		// row's <td> contents into the slot too, then hide the orphan <tr>.
-		var $subformRow = $( '#order_review tr.shipbg-optimized-subform-row' );
-		var $subformContents = $subformRow.length
+		const $subformRow = $(
+			'#order_review tr.shipbg-optimized-subform-row'
+		);
+		const $subformContents = $subformRow.length
 			? $subformRow.find( '> td' ).children().detach()
 			: $();
 
 		if ( ! $rateContents.length && ! $subformContents.length ) {
 			return;
 		}
+
+		const $summary = selectedShippingSummary( $rateContents );
 
 		$slot.empty();
 		if ( $rateContents.length ) {
@@ -187,6 +237,47 @@
 		if ( $subformRow.length ) {
 			$subformRow.hide();
 		}
+
+		$cell.empty().append( $summary );
+	}
+
+	/**
+	 * Build a compact order-summary value from the checked native rate label.
+	 *
+	 * @param {Object} $rateContents Native shipping-list contents.
+	 * @return {Object} Summary element.
+	 */
+	function selectedShippingSummary( $rateContents ) {
+		const $checked = $rateContents
+			.find( 'input[name^="shipping_method["]:checked' )
+			.first();
+		const $summary = $(
+			'<span class="shipbg-enhanced-shipping-summary"></span>'
+		);
+
+		if ( ! $checked.length ) {
+			return $summary;
+		}
+
+		const inputId = String( $checked.attr( 'id' ) || '' );
+		const $label = inputId
+			? $rateContents
+					.find( 'label[for="' + inputId + '"]' )
+					.first()
+					.clone()
+			: $();
+		$label.find( '.shipbg-rate-extras' ).remove();
+
+		const $amount = $label
+			.find( '.amount, .woocommerce-Price-amount' )
+			.last();
+		if ( $amount.length ) {
+			$summary.append( $amount.clone() );
+		} else {
+			$summary.text( String( $label.text() || '' ).trim() );
+		}
+
+		return $summary;
 	}
 
 	/**
@@ -201,173 +292,205 @@
 	 * eligible and must stay visible at the top regardless of chosen kind.
 	 */
 	function relocateAddressFieldsBelowPicker() {
-		var $slot = $( '#shipbg-optimized-picker-slot' );
+		const $slot = $( '#shipbg-optimized-picker-slot' );
 		if ( ! $slot.length ) {
 			return;
 		}
 
-		var addressSelectors = [
+		const addressSelectors = [
 			'#billing_address_1_field',
 			'#billing_address_2_field',
 			'#billing_city_field',
 			'#billing_state_field',
-			'#billing_postcode_field'
+			'#billing_postcode_field',
 		];
 
-		var $container = $( '#shipbg-address-after-picker' );
+		let $container = $( '#shipbg-address-after-picker' );
 		if ( ! $container.length ) {
-			$container = $( '<div id="shipbg-address-after-picker" class="shipbg-address-after-picker" data-testid="shipbg-address-after-picker"></div>' );
+			$container = $(
+				'<div id="shipbg-address-after-picker" class="shipbg-address-after-picker" data-testid="shipbg-address-after-picker"></div>'
+			);
 			$slot.after( $container );
 		}
 
 		addressSelectors.forEach( function ( sel ) {
-			var $field = $( sel ).first();
-			if ( $field.length && $field.parent().attr( 'id' ) !== 'shipbg-address-after-picker' ) {
+			const $field = $( sel ).first();
+			if (
+				$field.length &&
+				$field.parent().attr( 'id' ) !== 'shipbg-address-after-picker'
+			) {
 				$container.append( $field );
 			}
 		} );
 	}
 
+	function pickupPointLabel( point ) {
+		const name = String( point.name || point.location_name || '' );
+		const address = String( point.address || '' );
+		const city = String( point.city || '' );
+		const location = [ address, city ].filter( Boolean ).join( ', ' );
+
+		return name + ( location ? ' — ' + location : '' );
+	}
+
+	function clearPickupSelection() {
+		const $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
+		if ( ! $form.length ) {
+			return;
+		}
+
+		$form
+			.find(
+				'input[name="shipbg_pickup_point_id"], input[name="shipbg_pickup_point_name"], input[name="shipbg_carrier_point_id"]'
+			)
+			.val( '' );
+	}
+
 	function applyPickupPointSelection( point ) {
-		var $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
+		const $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
 		if ( ! $form.length || ! point ) {
 			return;
 		}
 
-		var pointId = String( point.id || point.code || '' );
-		var carrierPointId = String(
+		const pointId = String( point.id || point.code || '' );
+		const carrierPointId = String(
 			point.carrier_point_id || point.id || point.code || ''
 		);
-		var pointName = String( point.name || point.location_name || '' );
+		const pointName = String(
+			point.name || point.location_name || point.text || ''
+		);
 
 		$form.find( 'input[name="shipbg_pickup_point_id"]' ).val( pointId );
 		$form.find( 'input[name="shipbg_pickup_point_name"]' ).val( pointName );
-		$form.find( 'input[name="shipbg_carrier_point_id"]' ).val( carrierPointId );
-
-		var $summary = $( '.shipbg-optimized-subform__selected' );
-		$summary.find( '.shipbg-optimized-subform__selected-name' ).text( pointName );
-		$summary.removeAttr( 'hidden' );
+		$form
+			.find( 'input[name="shipbg_carrier_point_id"]' )
+			.val( carrierPointId );
 
 		$( 'body' ).trigger( 'update_checkout' );
 	}
 
-	function renderResults( $list, items ) {
-		$list.empty();
-		if ( ! items || ! items.length ) {
-			$list.append(
-				'<li class="shipbg-optimized-subform__results-empty">' +
-				( ( params().labels && params().labels.no_results ) || 'No results' ) +
-				'</li>'
-			);
-			return;
-		}
-		items.forEach( function ( point ) {
-			var name = String( point.name || point.location_name || '' );
-			var address = String( point.address || '' );
-			var li = $( '<li></li>' );
-			li.text( name + ( address ? ' — ' + address : '' ) );
-			li.attr( 'data-point-id', String( point.id || point.code || '' ) );
-			li.attr( 'data-point-name', name );
-			li.on( 'click', function () {
-				applyPickupPointSelection( point );
-			} );
-			$list.append( li );
-		} );
-	}
-
-	function fetchPickupPoints( query, carrier, $list ) {
-		var p = params();
-		if ( ! p.pickup_points_url || ! carrier ) {
-			return;
+	function pickupPointResults( response ) {
+		let items = [];
+		if (
+			response &&
+			response.data &&
+			Array.isArray( response.data.items )
+		) {
+			items = response.data.items;
+		} else if ( response && Array.isArray( response.data ) ) {
+			items = response.data;
 		}
 
-		var queryParams = {
-			carrier: carrier,
-			// Plugin endpoint param is `query`, not `q`. Submitting `q`
-			// silently drops the text filter and returns unfiltered carrier
-			// results (e.g. DPD-Romania for a Speedy locker search).
-			query: query,
-			per_page: 10
+		return {
+			results: items.map( function ( point ) {
+				return Object.assign( {}, point, {
+					id: String( point.id || point.carrier_point_id || '' ),
+					text: pickupPointLabel( point ),
+				} );
+			} ),
 		};
-
-		// Pickup search is intentionally billing-independent (Google-autocomplete
-		// UX): customer in Sofia may pick a Varna locker. The backend's `city`
-		// filter is exact-match against the carrier's own city nomenclature
-		// (Cyrillic for BG carriers), and binding it to #billing_city silently
-		// returns `reason=no_results_in_city` even when matching points exist.
-		// The carrier filter alone is enough to scope correctly; freeform text
-		// in `query` handles the rest.
-
-		var url = p.pickup_points_url +
-			( p.pickup_points_url.indexOf( '?' ) === -1 ? '?' : '&' ) +
-			$.param( queryParams );
-
-		$list.html( '<li class="shipbg-optimized-subform__results-empty">' +
-			( ( p.labels && p.labels.searching ) || 'Searching...' ) +
-			'</li>' );
-
-		$.ajax( {
-			url: url,
-			method: 'GET',
-			headers: p.rest_nonce ? { 'X-WP-Nonce': p.rest_nonce } : {},
-			dataType: 'json'
-		} ).done( function ( response ) {
-			// Backend response shape: {data: {items: [...]}, meta, reason}
-			var items = [];
-			if ( response && response.data && Array.isArray( response.data.items ) ) {
-				items = response.data.items;
-			} else if ( response && Array.isArray( response.data ) ) {
-				items = response.data;
-			}
-			renderResults( $list, items );
-		} ).fail( function () {
-			$list.html( '<li class="shipbg-optimized-subform__results-error">' +
-				( ( p.labels && p.labels.error ) || 'Error fetching pickup points' ) +
-				'</li>' );
-		} );
 	}
 
-	function bindSearch() {
-		var $input = $( '#shipbg-pickup-search' );
-		if ( ! $input.length ) {
+	function configurePickupSelect( rateId ) {
+		const $select = $( '#shipbg-pickup-select' );
+		if ( ! $select.length ) {
 			return;
 		}
 
-		var $list = $( '.shipbg-optimized-subform__results' );
-		if ( ! $list.length ) {
-			$list = $( '<ul class="shipbg-optimized-subform__results"></ul>' );
-			$input.closest( '.shipbg-optimized-subform__pickup' ).append( $list );
+		const carrier = carrierFromRateId( rateId );
+		const deliveryType = deliveryTypeFromRateId( rateId );
+		const previousCarrier = String( $select.attr( 'data-carrier' ) || '' );
+		const previousType = String( $select.attr( 'data-type' ) || '' );
+
+		if (
+			previousCarrier &&
+			( previousCarrier !== carrier || previousType !== deliveryType )
+		) {
+			clearPickupSelection();
+			$select.val( null ).trigger( 'change' );
 		}
 
-		$input.off( 'input.shipbg-optimized' ).on( 'input.shipbg-optimized', function () {
-			var query = String( this.value || '' ).trim();
-			if ( searchTimer ) {
-				clearTimeout( searchTimer );
-				searchTimer = null;
-			}
-			if ( query.length < SEARCH_MIN_CHARS ) {
-				$list.empty();
-				return;
-			}
-			var rateId = chosenRateId();
-			var carrier = carrierFromRateId( rateId );
-			searchTimer = setTimeout( function () {
-				fetchPickupPoints( query, carrier, $list );
-			}, SEARCH_DEBOUNCE_MS );
+		$select.attr( 'data-carrier', carrier );
+		$select.attr( 'data-type', deliveryType );
+	}
+
+	function bindPickupSelect() {
+		const $select = $( '#shipbg-pickup-select' );
+		const p = params();
+		if (
+			! $select.length ||
+			$select.data( 'shipbgSelectWoo' ) ||
+			! p.pickup_points_url ||
+			! $.fn.selectWoo
+		) {
+			return;
+		}
+
+		$select.data( 'shipbgSelectWoo', true );
+		$select.selectWoo( {
+			width: '100%',
+			placeholder: String( $select.attr( 'data-placeholder' ) || '' ),
+			minimumInputLength: 2,
+			language: {
+				searching() {
+					return ( p.labels && p.labels.searching ) || 'Searching...';
+				},
+				noResults() {
+					return ( p.labels && p.labels.no_results ) || 'No results';
+				},
+			},
+			ajax: {
+				url: p.pickup_points_url,
+				dataType: 'json',
+				delay: 250,
+				headers: p.rest_nonce ? { 'X-WP-Nonce': p.rest_nonce } : {},
+				data( query ) {
+					return {
+						carrier: String( $select.attr( 'data-carrier' ) || '' ),
+						type: String( $select.attr( 'data-type' ) || '' ),
+						query: query.term || '',
+						per_page: 10,
+					};
+				},
+				processResults: pickupPointResults,
+			},
 		} );
+		$select
+			.next( '.select2-container' )
+			.find( '.select2-selection' )
+			.attr(
+				'aria-label',
+				String( $select.prev( 'label' ).text() || '' ).trim()
+			);
+
+		$select
+			.off( '.shipbg-optimized' )
+			.on( 'select2:open.shipbg-optimized', function () {
+				$( '.select2-container--open .select2-search__field' ).attr(
+					'aria-label',
+					( p.labels && p.labels.search_point ) ||
+						'Search for a pickup point'
+				);
+			} )
+			.on( 'select2:select.shipbg-optimized', function ( event ) {
+				applyPickupPointSelection( event.params.data );
+			} )
+			.on( 'select2:clear.shipbg-optimized', function () {
+				clearPickupSelection();
+				$( 'body' ).trigger( 'update_checkout' );
+			} );
 	}
 
 	function bindRateChange() {
-		$document.off( 'change.shipbg-optimized', 'input[name^="shipping_method["]' )
-			.on( 'change.shipbg-optimized', 'input[name^="shipping_method["]', function () {
-				syncSubformToChosenRate();
-				// Belt-and-suspenders: WC's frontend/checkout.js binds the
-				// update_checkout trigger on the form's `change` delegation
-				// (line 174 of WC core). After our DOM relocation that delegation
-				// is sometimes silent in practice; firing the event ourselves
-				// guarantees a fragment refresh.
-				$( 'body' ).trigger( 'update_checkout' );
-			} );
+		$document
+			.off( 'change.shipbg-optimized', 'input[name^="shipping_method["]' )
+			.on(
+				'change.shipbg-optimized',
+				'input[name^="shipping_method["]',
+				function () {
+					syncSubformToChosenRate();
+				}
+			);
 
 		// Make the entire card (LI) clickable. WC's native rate list relies on
 		// the user clicking the radio or label; our `cursor: pointer` on the
@@ -379,14 +502,14 @@
 			'click.shipbg-optimized-card',
 			'body.shipbg-checkout-optimized .woocommerce-shipping-methods li',
 			function ( e ) {
-				var $target = $( e.target );
+				const $target = $( e.target );
 				if (
 					$target.is( 'input, label, a, button' ) ||
 					$target.closest( 'label, a, button' ).length
 				) {
 					return;
 				}
-				var $radio = $( this ).find(
+				const $radio = $( this ).find(
 					'input[name^="shipping_method"]'
 				);
 				if ( $radio.length && ! $radio.prop( 'checked' ) ) {
@@ -397,101 +520,102 @@
 	}
 
 	/**
-	 * After the classic MapModal's selectPickupAtPoint writes to our hidden
-	 * inputs (#shipbg_pickup_point_id, #shipbg_carrier_point_id, etc.) it never
-	 * triggers update_checkout in optimized mode because the binary radio it
-	 * tries to check doesn't exist. Bridge that gap: when the bare pickup id
-	 * changes (writes from the map modal), re-fetch rates so the backend
-	 * receives the updated pickup_point preference + the selected summary
-	 * UI shows the new name.
+	 * Woo normally refreshes checkout when an address-country select changes.
+	 * Its `maybe_update_checkout` guard deliberately suppresses that refresh
+	 * while another required address input is empty. Enhanced checkout still
+	 * needs the country immediately because it determines carrier eligibility.
+	 *
+	 * Capture phase marks the country event before Woo's delegated handlers run.
+	 * If Woo emits `update_checkout` during the normal bubble phase we observe it
+	 * and do nothing; otherwise the zero-delay fallback emits exactly one update.
 	 */
-	function bindPickupOverrideFromMap() {
-		var lastPickupId = '';
-		$document.off( 'input.shipbg-optimized change.shipbg-optimized-pickup', '#shipbg_carrier_point_id' );
-		$document.off( 'click.shipbg-optimized-map-select' );
+	function bindCountryChangeRefresh() {
+		$( 'body' )
+			.off( 'update_checkout.shipbg-country' )
+			.on( 'update_checkout.shipbg-country', function () {
+				if ( countryChangePending ) {
+					countryUpdateObserved = true;
+				}
+			} );
 
-		function syncPickupOverrideFromMap() {
-			var value = String( $( '#shipbg_carrier_point_id' ).val() || '' );
-			if ( value === '' || value === lastPickupId ) {
-				return;
-			}
-			lastPickupId = value;
-			checkNativePickupRateFromMapFields();
+		document.addEventListener(
+			'change',
+			function ( event ) {
+				const target = event.target;
+				if (
+					! target ||
+					( target.id !== 'billing_country' &&
+						target.id !== 'shipping_country' )
+				) {
+					return;
+				}
 
-			var $summary = $( '.shipbg-optimized-subform__selected' );
-			var pointName = String( $( '#shipbg_pickup_point_name' ).val() || '' );
-			if ( pointName !== '' ) {
-				$summary.find( '.shipbg-optimized-subform__selected-name' ).text( pointName );
-				$summary.removeAttr( 'hidden' );
-			}
+				countryChangePending = true;
+				countryUpdateObserved = false;
 
-			$( 'body' ).trigger( 'update_checkout' );
-		}
-
-		$document.on(
-			'input.shipbg-optimized change.shipbg-optimized-pickup',
-			'#shipbg_carrier_point_id',
-			syncPickupOverrideFromMap
-		);
-
-		// MapModal writes hidden fields with jQuery.val(), which does not emit
-		// input/change. Read the values after its delegated click handler runs.
-		$document.on(
-			'click.shipbg-optimized-map-select',
-			'.shipbg-point-select-btn, .shipbg-map-select-btn, .shipbg-map-search-btn, .shipbg-smart-search-results .shipbg-search-result-item[data-pickup-type]',
-			function () {
-				window.setTimeout( syncPickupOverrideFromMap, 0 );
-			}
+				window.setTimeout( function () {
+					if ( countryChangePending && ! countryUpdateObserved ) {
+						$( 'body' ).trigger( 'update_checkout' );
+					}
+					countryChangePending = false;
+				}, 0 );
+			},
+			true
 		);
 	}
 
 	/**
-	 * Wrap #order_review_heading + #order_review into a single grid item so
-	 * the form's grid layout treats them as one column entry. Without this
-	 * each is a separate grid child and the auto-row sizing leaves a
-	 * vertical gap below the heading when the left-column #customer_details
-	 * is taller than the right-column content combined.
-	 *
-	 * Idempotent — wraps once on first ready, leaves the wrapper in place
-	 * across `updated_checkout` cycles.
+	 * Mirror WooCommerce's native order-review loading treatment on the
+	 * relocated shipping methods. No custom spinner or palette is introduced;
+	 * the same jQuery BlockUI integration used by wc-checkout owns the overlay.
 	 */
-	function wrapOrderReviewColumn() {
-		var $form = $( 'form.woocommerce-checkout' ).first();
-		if ( ! $form.length ) {
+	function startShippingMethodsLoading() {
+		const $slot = $( '#shipbg-optimized-picker-slot' );
+		if ( ! $slot.length || ! $slot.children().length ) {
 			return;
 		}
-		if ( $form.find( '> #shipbg-order-column' ).length ) {
+
+		$slot.attr( 'aria-busy', 'true' ).addClass( 'processing' );
+		if ( typeof $slot.block === 'function' ) {
+			$slot.block( {
+				message: null,
+				overlayCSS: {
+					background: '#fff',
+					opacity: 0.6,
+				},
+			} );
+		}
+	}
+
+	function stopShippingMethodsLoading() {
+		const $slot = $( '#shipbg-optimized-picker-slot' );
+		if ( ! $slot.length ) {
 			return;
 		}
-		var $heading = $form.find( '> #order_review_heading' );
-		var $review = $form.find( '> #order_review' );
-		if ( ! $heading.length || ! $review.length ) {
-			return;
+
+		$slot.removeAttr( 'aria-busy' ).removeClass( 'processing' );
+		if ( typeof $slot.unblock === 'function' ) {
+			$slot.unblock();
 		}
-		var $wrap = $(
-			'<div id="shipbg-order-column" class="shipbg-order-column"></div>'
-		);
-		$heading.before( $wrap );
-		$wrap.append( $heading ).append( $review );
 	}
 
 	$document.ready( function () {
-		wrapOrderReviewColumn();
 		relocatePicker();
 		relocateAddressFieldsBelowPicker();
 		bindRateChange();
-		bindSearch();
-		bindPickupOverrideFromMap();
+		bindCountryChangeRefresh();
 		syncSubformToChosenRate();
+		bindPickupSelect();
 	} );
+
+	$document.on( 'update_checkout', startShippingMethodsLoading );
+	$document.on( 'checkout_error', stopShippingMethodsLoading );
 
 	$document.on( 'updated_checkout', function () {
-		wrapOrderReviewColumn();
+		stopShippingMethodsLoading();
 		relocatePicker();
 		relocateAddressFieldsBelowPicker();
-		bindSearch();
-		bindPickupOverrideFromMap();
 		syncSubformToChosenRate();
+		bindPickupSelect();
 	} );
-
 } )( window.jQuery );

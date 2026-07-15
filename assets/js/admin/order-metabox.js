@@ -60,6 +60,8 @@
 			}
 
 			this.loadPostOneInsurances();
+			this.loadDirexInsurances();
+			this.loadDirexCodMethods();
 			this.loadTrackingOnOpen();
 		},
 
@@ -111,44 +113,124 @@
 		},
 
 		loadPostOneInsurances() {
-			const $select = $( '#shipbg-postone-insurance' );
-			if ( ! $select.length ) {
-				return;
-			}
-			const accountId = shipbgMetabox.postoneAccountId || '';
-			if ( ! accountId ) {
-				return;
-			}
-			const savedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
-
-			$.ajax( {
-				url: shipbgMetabox.restUrl + 'carriers/' + encodeURIComponent( accountId ) + '/discovery',
-				method: 'GET',
-				dataType: 'json',
-				headers: { 'X-WP-Nonce': shipbgMetabox.nonce },
-			} ).done( function ( response ) {
-				let payload = response || {};
-				if ( payload.data && typeof payload.data === 'object' ) {
-					payload = payload.data;
+			$( '.shipbg-postone-insurance-select' ).each( function () {
+				const $select = $( this );
+				const accountId = shipbgMetabox.postoneAccountId || '';
+				if ( ! accountId ) {
+					return;
 				}
-				if ( payload.data && typeof payload.data === 'object' ) {
-					payload = payload.data;
-				}
-				const insurances = Array.isArray( payload.insurances ) ? payload.insurances : [];
+				const savedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
 
-				$select.find( 'option:not([value=""])' ).remove();
+				$.ajax( {
+					url: shipbgMetabox.restUrl + 'carriers/' + encodeURIComponent( accountId ) + '/discovery',
+					method: 'GET',
+					dataType: 'json',
+					headers: { 'X-WP-Nonce': shipbgMetabox.nonce },
+				} ).done( function ( response ) {
+					let payload = response || {};
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					const insurances = Array.isArray( payload.insurances ) ? payload.insurances : [];
 
-				$.each( insurances, function ( index, item ) {
-					$select.append(
-						$( '<option>' )
-							.val( String( item.value ) )
-							.text( item.name || item.value )
-					);
+					$select.find( 'option:not([value=""])' ).remove();
+
+					$.each( insurances, function ( index, item ) {
+						$select.append(
+							$( '<option>' )
+								.val( String( item.value ) )
+								.text( item.name || item.value )
+						);
+					} );
+
+					if ( savedValue ) {
+						$select.val( savedValue );
+					}
 				} );
+			} );
+		},
 
-				if ( savedValue ) {
-					$select.val( savedValue );
+		loadDirexInsurances() {
+			$( '.shipbg-direx-insurance-select' ).each( function () {
+				const $select = $( this );
+				const accountId = shipbgMetabox.direxAccountId || '';
+				if ( ! accountId ) {
+					return;
 				}
+				const savedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
+
+				$.ajax( {
+					url: shipbgMetabox.restUrl + 'carriers/' + encodeURIComponent( accountId ) + '/discovery',
+					method: 'GET',
+					dataType: 'json',
+					headers: { 'X-WP-Nonce': shipbgMetabox.nonce },
+				} ).done( function ( response ) {
+					let payload = response || {};
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					const insurances = Array.isArray( payload.insurances ) ? payload.insurances : [];
+
+					$select.find( 'option:not([value=""])' ).remove();
+
+					$.each( insurances, function ( index, item ) {
+						$select.append(
+							$( '<option>' )
+								.val( String( item.value ) )
+								.text( item.name || item.value )
+						);
+					} );
+
+					if ( savedValue ) {
+						$select.val( savedValue );
+					}
+				} );
+			} );
+		},
+		loadDirexCodMethods() {
+			$( '.shipbg-direx-cod-method-select' ).each( function () {
+				const $select = $( this );
+				const accountId = shipbgMetabox.direxAccountId || '';
+				if ( ! accountId ) {
+					return;
+				}
+				const savedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
+
+				$.ajax( {
+					url: shipbgMetabox.restUrl + 'carriers/' + encodeURIComponent( accountId ) + '/discovery',
+					method: 'GET',
+					dataType: 'json',
+					headers: { 'X-WP-Nonce': shipbgMetabox.nonce },
+				} ).done( function ( response ) {
+					let payload = response || {};
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					const codMethods = Array.isArray( payload.cod_methods ) ? payload.cod_methods : [];
+
+					$select.find( 'option:not([value=""])' ).remove();
+
+					$.each( codMethods, function ( index, item ) {
+						$select.append(
+							$( '<option>' )
+								.val( String( item.value ) )
+								.text( item.name || item.value )
+						);
+					} );
+
+					if ( savedValue ) {
+						$select.val( savedValue );
+					}
+				} );
 			} );
 		},
 		/**
@@ -244,7 +326,7 @@
 
 			// When any form field changes, disable Create Shipment until recalculation.
 			// Deferred: Select2 init fires 'change' events during page load.
-			// Skip fields tagged [data-shipbg-no-recalc] — pure wire-body shapers (e.g. PostOne customs) that don't affect rate.
+			// Skip fields tagged [data-shipbg-no-recalc] — pure wire-body shapers that don't affect rate.
 			setTimeout( function () {
 				$( '#shipbg-metabox-wrapper' ).on( 'change input', '[data-shipbg-scope]', function () {
 					if ( $( this ).is( '[data-shipbg-no-recalc]' ) ) {
@@ -303,11 +385,22 @@
 						ShipBGMetaBox.initEcontSelect2();
 					}
 					if ( 'postone' === carrier ) {
-						const $hsCode = $( '#shipbg-hs-code' );
-						if ( $hsCode.data( 'select2' ) ) {
-							$hsCode.select2( 'destroy' );
-						}
-						ShipBGMetaBox.initHsCodeSelect2();
+						const $postOneHsCode = $( '.shipbg-postone-hs-code-select' );
+						$postOneHsCode.each( function () {
+							if ( $( this ).data( 'select2' ) ) {
+								$( this ).select2( 'destroy' );
+							}
+						} );
+						ShipBGMetaBox.initPostOneHsCodeSelect2();
+					}
+					if ( 'direx' === carrier ) {
+						const $direxHsCode = $( '.shipbg-direx-hs-code-select' );
+						$direxHsCode.each( function () {
+							if ( $( this ).data( 'select2' ) ) {
+								$( this ).select2( 'destroy' );
+							}
+						} );
+						ShipBGMetaBox.initDirexHsCodeSelect2();
 					}
 				}, 50 );
 			} );
@@ -510,45 +603,112 @@
 		},
 
 		/**
-		 * Initialize Select2 AJAX search on HS tariff code field.
+		 * Initialize Select2 AJAX search on PostOne HS tariff code field.
 		 *
 		 * @return {void}
 		 */
-		initHsCodeSelect2() {
-			const $hsCode = $( '#shipbg-hs-code' );
+		initPostOneHsCodeSelect2() {
+			const $hsCode = $( '.shipbg-postone-hs-code-select' );
 
-			if ( ! $.fn.select2 || ! $hsCode.length || $hsCode.data( 'select2' ) ) {
+			if ( ! $.fn.select2 || ! $hsCode.length ) {
 				return;
 			}
 
-			$hsCode.select2( {
-				placeholder: shipbgMetabox.i18n.hsCodePlaceholder || '— Search HS tariff code… —',
-				allowClear: true,
-				minimumInputLength: 2,
-				ajax: {
-					url: shipbgMetabox.restUrl + 'carriers/lookup/hs-codes?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
-					type: 'GET',
-					dataType: 'json',
-					delay: 300,
-					data( params ) {
-						return {
-							query: params.term || '',
-							limit: 20,
-						};
-					},
-					processResults( response ) {
-						if ( ! response.success ) {
-							return { results: [] };
-						}
-						const items = Array.isArray( response.data?.results )
-							? response.data.results
-							: Array.isArray( response.data?.items )
+			$hsCode.each( function () {
+				const $field = $( this );
+				if ( $field.data( 'select2' ) ) {
+					return;
+				}
+
+				$field.select2( {
+					placeholder: shipbgMetabox.i18n.hsCodePlaceholder || '— Search HS tariff code… —',
+					allowClear: true,
+					tags: true,
+					minimumInputLength: 2,
+					ajax: {
+						url: shipbgMetabox.restUrl + 'carriers/lookup/hs-codes?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
+						type: 'GET',
+						dataType: 'json',
+						delay: 300,
+						data( params ) {
+							const query = {
+								query: params.term || '',
+								limit: 20,
+							};
+							if ( shipbgMetabox.hsJurisdiction ) {
+								query.jurisdiction = shipbgMetabox.hsJurisdiction;
+							}
+							return query;
+						},
+						processResults( response ) {
+							if ( ! response.success ) {
+								return { results: [] };
+							}
+							const items = Array.isArray( response.data?.results )
+								? response.data.results
+								: Array.isArray( response.data?.items )
 								? response.data.items
 								: [];
-						return { results: items };
+							return { results: items };
+						},
+						cache: true,
 					},
-					cache: true,
-				},
+				} );
+			} );
+		},
+
+		/**
+		 * Initialize Select2 AJAX search on Direx HS tariff code field.
+		 *
+		 * @return {void}
+		 */
+		initDirexHsCodeSelect2() {
+			const $hsCode = $( '.shipbg-direx-hs-code-select' );
+
+			if ( ! $.fn.select2 || ! $hsCode.length ) {
+				return;
+			}
+
+			$hsCode.each( function () {
+				const $field = $( this );
+				if ( $field.data( 'select2' ) ) {
+					return;
+				}
+
+				$field.select2( {
+					placeholder: shipbgMetabox.i18n.hsCodePlaceholder || '— Search HS tariff code… —',
+					allowClear: true,
+					tags: true,
+					minimumInputLength: 2,
+					ajax: {
+						url: shipbgMetabox.restUrl + 'carriers/lookup/hs-codes?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
+						type: 'GET',
+						dataType: 'json',
+						delay: 300,
+						data( params ) {
+							const query = {
+								query: params.term || '',
+								limit: 20,
+							};
+							if ( shipbgMetabox.hsJurisdiction ) {
+								query.jurisdiction = shipbgMetabox.hsJurisdiction;
+							}
+							return query;
+						},
+						processResults( response ) {
+							if ( ! response.success ) {
+								return { results: [] };
+							}
+							const items = Array.isArray( response.data?.results )
+								? response.data.results
+								: Array.isArray( response.data?.items )
+								? response.data.items
+								: [];
+							return { results: items };
+						},
+						cache: true,
+					},
+				} );
 			} );
 		},
 
@@ -1591,16 +1751,17 @@
 			} );
 		},
 
-		collectFormData() {
-			const root = {};
-			const options = {};
-			const parcel = {};
-			const carrierOptions = {};
-			const raw = {};
+			collectFormData() {
+				const root = {};
+				const options = {};
+				const parcel = {};
+				const carrierOptions = {};
+				const raw = {};
+				const activeCarrier = String( $( '#shipbg-carrier, [name="shipbg_carrier"]' ).first().val() || '' );
 
-			$( '#shipbg-shipping [data-shipbg-scope]' ).each( function () {
-				const $el = $( this );
-				if ( $el.is( ':disabled' ) ) {
+				$( '#shipbg-shipping [data-shipbg-scope]' ).each( function () {
+					const $el = $( this );
+					if ( $el.is( ':disabled' ) ) {
 					return;
 				}
 
@@ -1623,19 +1784,24 @@
 					val = isNaN( intVal ) || intVal <= 0 ? null : intVal;
 				}
 
-				raw[ key ] = val;
+					if ( 'root' === scope ) {
+						root[ key ] = val;
+						raw[ key ] = val;
+					} else if ( 'options' === scope ) {
+						options[ key ] = val;
+						raw[ key ] = val;
+					} else if ( 'parcel' === scope ) {
+						parcel[ key ] = val;
+						raw[ key ] = val;
+					} else if ( scope && scope.indexOf( 'carrier:' ) === 0 ) {
+						const slug = scope.split( ':' )[ 1 ];
+						if ( activeCarrier && slug !== activeCarrier ) {
+							return;
+						}
 
-				if ( 'root' === scope ) {
-					root[ key ] = val;
-				} else if ( 'options' === scope ) {
-					options[ key ] = val;
-				} else if ( 'parcel' === scope ) {
-					parcel[ key ] = val;
-				} else if ( scope && scope.indexOf( 'carrier:' ) === 0 ) {
-					const slug = scope.split( ':' )[ 1 ];
-					if ( ! carrierOptions[ slug ] ) {
-						carrierOptions[ slug ] = {};
-					}
+						if ( ! carrierOptions[ slug ] ) {
+							carrierOptions[ slug ] = {};
+						}
 					if ( key.indexOf( '.' ) > -1 ) {
 						const segments = key.split( '.' );
 						let cursor = carrierOptions[ slug ];
@@ -1655,11 +1821,12 @@
 						} else {
 							cursor[ last ] = val;
 						}
-					} else {
-						carrierOptions[ slug ][ key ] = val;
+						} else {
+							carrierOptions[ slug ][ key ] = val;
+						}
+						raw[ key ] = val;
 					}
-				}
-			} );
+				} );
 
 			return {
 				root: root,
@@ -2200,7 +2367,12 @@
 	} );
 	ShipBGCarrierHooks.register( 'postone', {
 		onReveal() {
-			ShipBGMetaBox.initHsCodeSelect2();
+			ShipBGMetaBox.initPostOneHsCodeSelect2();
+		},
+	} );
+	ShipBGCarrierHooks.register( 'direx', {
+		onReveal() {
+			ShipBGMetaBox.initDirexHsCodeSelect2();
 		},
 	} );
 	// sameday, pigeon: no bespoke init — no registration needed.

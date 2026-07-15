@@ -8,6 +8,7 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Blocks\BlockCheckoutContext;
 use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -24,8 +25,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *     received page), and
  *   - The shipbg_checkout_mode option is `optimized`.
  *
- * Classic mode pays zero asset cost. ClassicCheckoutHandler continues to
- * load its own assets independently.
+ * Classic mode pays zero optimized-asset cost. ClassicCheckoutHandler owns
+ * the separate map/geocoding bundle and skips it whenever this mode is active.
  *
  * @since 1.0.0
  */
@@ -63,16 +64,30 @@ class OptimizedAssetsLoader {
 		\wp_enqueue_style(
 			'shipbg-checkout-optimized',
 			$plugin_url . 'assets/css/frontend/checkout-optimized.css',
-			array(),
+			array( 'select2' ),
 			$css_ver
 		);
 
 		\wp_enqueue_script(
 			'shipbg-checkout-optimized',
 			$plugin_url . 'assets/js/checkout/optimized-classic.js',
-			array( 'jquery', 'wc-checkout' ),
+			array( 'jquery', 'wc-checkout', 'selectWoo' ),
 			$js_ver,
 			true
+		);
+
+		\wp_localize_script(
+			'shipbg-checkout-optimized',
+			'shipbg_checkout_params',
+			array(
+				'pickup_points_url' => \get_rest_url( null, 'shipbg/v1/pickup-points' ),
+				'rest_nonce'        => \wp_create_nonce( 'wp_rest' ),
+				'labels'            => array(
+					'searching'    => \__( 'Searching…', 'shipbg-for-woocommerce' ),
+					'no_results'   => \__( 'No pickup points found.', 'shipbg-for-woocommerce' ),
+					'search_point' => \__( 'Search for a pickup point', 'shipbg-for-woocommerce' ),
+				),
+			)
 		);
 	}
 
@@ -87,6 +102,7 @@ class OptimizedAssetsLoader {
 
 		if ( $this->is_active() ) {
 			$classes[] = 'shipbg-checkout-optimized';
+			$classes[] = 'shipbg-checkout-enhanced';
 		}
 
 		return $classes;
@@ -104,6 +120,7 @@ class OptimizedAssetsLoader {
 		if ( ! \is_checkout() || \is_order_received_page() ) {
 			return false;
 		}
-		return CheckoutModeSetting::is_optimized();
+
+		return CheckoutModeSetting::is_optimized() && ! BlockCheckoutContext::is_block_request();
 	}
 }

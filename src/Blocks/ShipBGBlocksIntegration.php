@@ -98,7 +98,7 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 		$icons      = array();
 
 		$carriers = \ShipBG\WooCommerce\Services\CarrierService::filter_available_carriers(
-			array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone', 'pigeon' )
+			array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone', 'direx', 'pigeon' )
 		);
 		foreach ( $carriers as $slug ) {
 			$path = 'assets/images/carriers/' . $slug . '.png';

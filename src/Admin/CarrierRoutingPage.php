@@ -46,6 +46,13 @@ class CarrierRoutingPage {
 	private $client;
 
 	/**
+	 * Carrier-account discovery error exposed to the admin UI.
+	 *
+	 * @var string
+	 */
+	private $carrier_discovery_error = '';
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.0.0
@@ -128,14 +135,16 @@ class CarrierRoutingPage {
 			true
 		);
 
+		$carriers = $this->get_carriers_for_delivery_type_js();
+
 		wp_localize_script(
 			'shipbg-carrier-routing',
 			'ShipBGCarrierRouting',
 			array(
-				'ajaxRestUrl'   => esc_url_raw( rest_url( 'shipbg/v1/carrier-routing' ) ),
-				'nonce'         => wp_create_nonce( 'wp_rest' ),
-				'i18n'          => $this->get_i18n_strings(),
-				'deliveryTypes' => array(
+				'ajaxRestUrl'    => esc_url_raw( rest_url( 'shipbg/v1/carrier-routing' ) ),
+				'nonce'          => wp_create_nonce( 'wp_rest' ),
+				'i18n'           => $this->get_i18n_strings(),
+				'deliveryTypes'  => array(
 					array(
 						'key'   => 'address',
 						'label' => __( 'До адрес', 'shipbg-for-woocommerce' ),
@@ -149,7 +158,8 @@ class CarrierRoutingPage {
 						'label' => __( 'До автомат', 'shipbg-for-woocommerce' ),
 					),
 				),
-				'carriers'      => $this->get_carriers_for_delivery_type_js(),
+				'carriers'       => $carriers,
+				'discoveryError' => $this->carrier_discovery_error,
 			)
 		);
 	}
@@ -300,22 +310,28 @@ class CarrierRoutingPage {
 	 * Get the list of configured carriers with delivery methods for the JS UI.
 	 *
 	 * Fetches carrier accounts from the ShipBG API and returns an array of
-	 * slug/name/delivery_methods tuples. Falls back to an empty array if the client is not
-	 * connected or the request fails.
+	 * slug/name/delivery_methods tuples. A discovery failure is kept separately
+	 * so JavaScript can block editing instead of treating it as an empty catalog.
 	 *
 	 * @since 1.0.0
 	 *
 	 * @return array<int, array{slug: string, name: string, delivery_methods: array<string>}>
 	 */
 	private function get_carriers_for_delivery_type_js(): array {
+		$this->carrier_discovery_error = '';
+
 		if ( ! $this->client instanceof Client ) {
+			$this->carrier_discovery_error = __( 'ShipBG API is not connected. Carrier routing cannot be edited.', 'shipbg-for-woocommerce' );
+
 			return array();
 		}
 
 		try {
 			$response = $this->client->get( '/carrier-accounts' );
 			$accounts = is_array( $response ) ? $response : array();
-		} catch ( \Exception $e ) {
+		} catch ( ApiException $e ) {
+			$this->carrier_discovery_error = $e->getMessage();
+
 			return array();
 		}
 

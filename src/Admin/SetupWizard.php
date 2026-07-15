@@ -722,6 +722,7 @@ class SetupWizard {
 			'pigeon'  => __( 'Request API access at pigeonexpress.com/contact or call 0700 111 33 — Pigeon will issue your API Key and Secret.', 'shipbg-for-woocommerce' ),
 			'sameday' => __( 'Onboard at newcustomers.sameday.bg — sign the contract online and you\'ll receive your eAWB username and password.', 'shipbg-for-woocommerce' ),
 			'postone' => __( 'Register at postone.eu/registration, then sign in to the API Portal at api.postone.eu to generate your client ID and secret.', 'shipbg-for-woocommerce' ),
+			'direx'   => __( 'Sign in to the Direx API Portal at api.direx.bg to find your client ID and secret.', 'shipbg-for-woocommerce' ),
 			'bgpost'  => __( 'Contact Bulgarian Posts to arrange API access for your business account.', 'shipbg-for-woocommerce' ),
 			'a1post'  => __( 'Contact A1 Post for API access credentials.', 'shipbg-for-woocommerce' ),
 		);
@@ -796,6 +797,14 @@ class SetupWizard {
 					__( 'Register at <a href="%1$s" target="_blank" rel="noopener noreferrer">postone.eu/registration</a>, then sign in to the API Portal at <a href="%2$s" target="_blank" rel="noopener noreferrer">api.postone.eu</a> to generate your client ID and secret.', 'shipbg-for-woocommerce' ),
 					esc_url( 'https://postone.eu/registration' ),
 					esc_url( 'https://api.postone.eu' )
+				);
+				break;
+
+			case 'direx':
+				$html = sprintf(
+					/* translators: %s: Direx API Portal URL. */
+					__( 'Sign in to the Direx API Portal at <a href="%s" target="_blank" rel="noopener noreferrer">api.direx.bg</a> to find your client ID and secret.', 'shipbg-for-woocommerce' ),
+					esc_url( 'https://api.direx.bg' )
 				);
 				break;
 

@@ -195,17 +195,29 @@ class CarriersEndpoint extends RestController {
 					'callback'            => array( $this, 'get_hs_codes' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 					'args'                => array(
-						'query' => array(
+						'query'        => array(
 							'required'          => false,
 							'type'              => 'string',
 							'default'           => '',
 							'sanitize_callback' => array( $this, 'sanitize_string' ),
 						),
-						'limit' => array(
+						'limit'        => array(
 							'required'          => false,
 							'type'              => 'integer',
 							'default'           => 20,
 							'sanitize_callback' => array( $this, 'sanitize_integer' ),
+						),
+						'jurisdiction' => array(
+							'required'          => false,
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
+						),
+						'source'       => array(
+							'required'          => false,
+							'type'              => 'string',
+							'default'           => '',
+							'sanitize_callback' => array( $this, 'sanitize_string' ),
 						),
 					),
 				),
@@ -292,7 +304,7 @@ class CarriersEndpoint extends RestController {
 	/**
 	 * Pass-through to the backend GET /api/v1/carrier-accounts/{id}/discovery
 	 * endpoint. Returns whatever live data the merchant's carrier exposes
-	 * (products, senders, insurances for PostOne). Plugin UIs use this to
+	 * (for example products, senders, insurances). Plugin UIs use this to
 	 * populate dropdowns instead of asking the merchant to hand-type IDs.
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
@@ -343,13 +355,28 @@ class CarriersEndpoint extends RestController {
 	 * @throws ApiException Re-thrown when updating an account fails with a non-404 status.
 	 */
 	public function save_carrier( \WP_REST_Request $request ) {
-		$carrier          = $request->get_param( 'carrier' );
-		$credentials      = $request->get_param( 'credentials' ) ? $request->get_param( 'credentials' ) : array();
-		$is_test          = $request->get_param( 'is_test' );
-		$account_id       = $request->get_param( 'account_id' );
-		$carrier_settings = $request->get_param( 'carrier_settings' ) ? $request->get_param( 'carrier_settings' ) : array();
-		$verify           = (bool) $request->get_param( 'verify' );
-		$wizard_stage     = $this->sanitize_wizard_stage( (string) $request->get_param( 'wizard_stage' ) );
+		$carrier                     = $request->get_param( 'carrier' );
+		$credentials                 = $request->get_param( 'credentials' ) ? $request->get_param( 'credentials' ) : array();
+		$is_test                     = $request->get_param( 'is_test' );
+		$account_id                  = $request->get_param( 'account_id' );
+		$carrier_settings            = $request->get_param( 'carrier_settings' ) ? $request->get_param( 'carrier_settings' ) : array();
+		$verify                      = (bool) $request->get_param( 'verify' );
+		$wizard_stage                = $this->sanitize_wizard_stage( (string) $request->get_param( 'wizard_stage' ) );
+		$product_selection_submitted = array_key_exists( 'enabled_products', $credentials );
+		$submitted_products          = $product_selection_submitted ? $credentials['enabled_products'] : null;
+
+		if (
+			$product_selection_submitted
+			&& ! empty( $account_id )
+			&& in_array( (string) $carrier, array( 'postone', 'direx' ), true )
+			&& ( ( is_string( $submitted_products ) && '' === trim( $submitted_products ) ) || ( is_array( $submitted_products ) && empty( $submitted_products ) ) )
+		) {
+			return $this->error_response(
+				'missing_enabled_products',
+				__( 'Select at least one carrier service offered by your contract.', 'shipbg-for-woocommerce' ),
+				400
+			);
+		}
 
 		// Drop empty/null credential values so a blank password input (e.g. the
 		// "leave blank to keep current" hint during partial updates) never overwrites
@@ -361,8 +388,8 @@ class CarriersEndpoint extends RestController {
 			static fn( $value ): bool => null !== $value && '' !== $value
 		);
 
-		// PostOne's enabled_products is a list<string> in the backend Credentials
-		// DTO. The settings page encodes it as a comma-separated hidden input so
+		// enabled_products is a list<string> in the backend Credentials DTO for
+		// carriers that expose product toggles. The settings page encodes it as a comma-separated hidden input so
 		// the existing collectCredentials JS picks it up; convert it back to an
 		// array here, mirroring how this endpoint already splits
 		// allowed_delivery_methods and excluded_countries below.
@@ -371,6 +398,20 @@ class CarriersEndpoint extends RestController {
 				array_filter(
 					array_map( 'trim', explode( ',', $credentials['enabled_products'] ) ),
 					static fn( $value ): bool => '' !== $value
+				)
+			);
+		}
+
+		if ( isset( $credentials['enabled_products'] ) && is_array( $credentials['enabled_products'] ) ) {
+			$credentials['enabled_products'] = array_values(
+				array_unique(
+					array_filter(
+						array_map(
+							static fn( $value ): string => strtoupper( trim( (string) $value ) ),
+							$credentials['enabled_products']
+						),
+						static fn( $value ): bool => '' !== $value
+					)
 				)
 			);
 		}
@@ -824,8 +865,10 @@ class CarriersEndpoint extends RestController {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function get_hs_codes( \WP_REST_Request $request ) {
-		$query = $request->get_param( 'query' );
-		$limit = $request->get_param( 'limit' );
+		$query        = $request->get_param( 'query' );
+		$limit        = $request->get_param( 'limit' );
+		$jurisdiction = strtoupper( trim( (string) $request->get_param( 'jurisdiction' ) ) );
+		$source       = trim( (string) $request->get_param( 'source' ) );
 
 		$auth  = new AuthService();
 		$token = $auth->get_token();
@@ -841,22 +884,35 @@ class CarriersEndpoint extends RestController {
 		}
 
 		try {
-			$client   = new Client( $api_url, $token );
-			$response = $client->get(
-				'/hs-codes',
-				array(
-					'q'     => $query,
-					'limit' => min( $limit, 20 ),
-				)
+			$client    = new Client( $api_url, $token );
+			$api_query = array(
+				'q'         => $query,
+				'limit'     => min( (int) $limit, 20 ),
+				'leaf_only' => true,
 			);
+			if ( '' !== $jurisdiction ) {
+				$api_query['jurisdiction'] = $jurisdiction;
+			}
+			if ( '' !== $source ) {
+				$api_query['source'] = $source;
+			}
+
+			$response = $client->get( '/hs-codes', $api_query );
 
 			$results = array();
 			if ( is_array( $response ) ) {
 				foreach ( $response as $item ) {
 					if ( isset( $item['hscode'], $item['description'] ) ) {
-						$results[] = array(
-							'id'   => $item['hscode'],
-							'text' => $item['hscode'] . ' — ' . $item['description'],
+						$item_source       = isset( $item['source'] ) ? (string) $item['source'] : '';
+						$item_jurisdiction = isset( $item['jurisdiction'] ) ? (string) $item['jurisdiction'] : '';
+						$item_version      = isset( $item['hts_version'] ) ? (string) $item['hts_version'] : '';
+						$catalog_label     = self::hs_catalog_label( $item_source, $item_jurisdiction, $item_version );
+						$results[]         = array(
+							'id'           => $item['hscode'],
+							'text'         => '[' . $catalog_label . '] ' . $item['hscode'] . ' — ' . $item['description'],
+							'source'       => $item_source,
+							'jurisdiction' => $item_jurisdiction,
+							'version'      => $item_version,
 						);
 					}
 				}
@@ -866,6 +922,25 @@ class CarriersEndpoint extends RestController {
 		} catch ( ApiException $e ) {
 			return $this->handle_api_exception( $e );
 		}
+	}
+
+	/**
+	 * Build an explicit source label for an HS catalog result.
+	 *
+	 * @param string $source       Catalog source identifier.
+	 * @param string $jurisdiction Catalog jurisdiction.
+	 * @param string $version      Catalog version.
+	 *
+	 * @return string
+	 */
+	private static function hs_catalog_label( string $source, string $jurisdiction, string $version ): string {
+		$known_labels = array(
+			'eu_cn_taric' => 'EU CN/TARIC',
+			'usitc_hts'   => 'US HTS',
+		);
+		$label        = $known_labels[ $source ] ?? trim( strtoupper( $jurisdiction . ' ' . str_replace( '_', ' ', $source ) ) );
+
+		return trim( $label . ' ' . $version );
 	}
 
 	/**

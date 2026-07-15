@@ -35,6 +35,7 @@ final class CarrierSetupSections {
 	 */
 	private const SENDER_SETUP_CREDENTIAL_FIELDS = array(
 		'postone' => array( 'sender_id' ),
+		'direx'   => array( 'sender_id' ),
 		'pigeon'  => array( 'pickup_type', 'pickup_office_id' ),
 	);
 
@@ -46,6 +47,7 @@ final class CarrierSetupSections {
 	private const SENDER_SETUP_SETTING_FIELDS = array(
 		'econt'   => array( 'send_from', 'sender_office_code' ),
 		'postone' => array( 'sending_method' ),
+		'direx'   => array( 'sending_method' ),
 		'speedy'  => array( 'send_from', 'sender_office_id' ),
 	);
 

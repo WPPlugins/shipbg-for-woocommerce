@@ -305,6 +305,11 @@ class OrderMetaBox {
 				'bg'    => '#ff6600',
 				'color' => '#fff',
 			),
+			'direx'   => array(
+				'label' => 'DRX',
+				'bg'    => '#0ea5e9',
+				'color' => '#fff',
+			),
 			'bgpost'  => array(
 				'label' => 'BGP',
 				'bg'    => '#006633',
@@ -362,6 +367,7 @@ class OrderMetaBox {
 			'speedy'  => __( 'Speedy', 'shipbg-for-woocommerce' ),
 			'econt'   => __( 'Econt', 'shipbg-for-woocommerce' ),
 			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
+			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
 			'bgpost'  => __( 'BG Post', 'shipbg-for-woocommerce' ),
 			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
 			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
@@ -568,7 +574,7 @@ class OrderMetaBox {
 
 		$manifest        = $this->carrier_service->get_carrier_manifest();
 		$carrier_entries = array();
-		foreach ( array( 'speedy', 'econt', 'pigeon', 'postone' ) as $manifest_slug ) {
+		foreach ( array( 'speedy', 'econt', 'pigeon', 'postone', 'direx' ) as $manifest_slug ) {
 			$carrier_entries[ $manifest_slug ] = isset( $manifest[ $manifest_slug ] ) && is_array( $manifest[ $manifest_slug ] )
 				? $manifest[ $manifest_slug ]
 				: array();
@@ -735,6 +741,7 @@ class OrderMetaBox {
 		$econt_account_id   = $account_ids['econt'] ?? '';
 		$speedy_account_id  = $account_ids['speedy'] ?? '';
 		$postone_account_id = $account_ids['postone'] ?? '';
+		$direx_account_id   = $account_ids['direx'] ?? '';
 		$all_defaults       = $this->get_all_carrier_defaults();
 
 		// Derive the WC_Order for the current edit screen (HPOS or legacy CPT).
@@ -759,9 +766,12 @@ class OrderMetaBox {
 				'econtDefaults'    => $all_defaults['econt'] ?? array(),
 				'speedyDefaults'   => $all_defaults['speedy'] ?? array(),
 				'postoneDefaults'  => $all_defaults['postone'] ?? array(),
+				'direxDefaults'    => $all_defaults['direx'] ?? array(),
 				'econtAccountId'   => $econt_account_id,
 				'speedyAccountId'  => $speedy_account_id,
 				'postoneAccountId' => $postone_account_id,
+				'direxAccountId'   => $direx_account_id,
+				'hsJurisdiction'   => $this->get_hs_jurisdiction_for_order( $order ),
 				'addressFix'       => $order instanceof \WC_Order ? array(
 					'recipient' => array(
 						'name'     => $order->get_formatted_shipping_full_name() ? $order->get_formatted_shipping_full_name() : $order->get_formatted_billing_full_name(),
@@ -773,6 +783,36 @@ class OrderMetaBox {
 				) : array(),
 			)
 		);
+	}
+
+	/**
+	 * Select the relevant optional tariff catalog for an order destination.
+	 *
+	 * Empty means the UI searches every labeled catalog and still allows manual
+	 * exact-code entry. It never blocks a route or classifies a product.
+	 *
+	 * @param \WC_Order|null $order Order being edited.
+	 *
+	 * @return string Catalog jurisdiction, or empty when no local catalog applies.
+	 */
+	private function get_hs_jurisdiction_for_order( $order ): string {
+		if ( ! $order instanceof \WC_Order ) {
+			return '';
+		}
+
+		$country = strtoupper( (string) ( $order->get_shipping_country() ? $order->get_shipping_country() : $order->get_billing_country() ) );
+		if ( 'US' === $country ) {
+			return 'US';
+		}
+
+		if ( class_exists( 'WC_Countries' ) ) {
+			$countries = new \WC_Countries();
+			if ( in_array( $country, $countries->get_european_union_countries(), true ) ) {
+				return 'EU';
+			}
+		}
+
+		return '';
 	}
 
 	/**
@@ -1015,6 +1055,7 @@ class OrderMetaBox {
 		$speedy_defaults  = isset( $all_defaults['speedy'] ) && is_array( $all_defaults['speedy'] ) ? $all_defaults['speedy'] : array();
 		$econt_defaults   = isset( $all_defaults['econt'] ) && is_array( $all_defaults['econt'] ) ? $all_defaults['econt'] : array();
 		$postone_defaults = isset( $all_defaults['postone'] ) && is_array( $all_defaults['postone'] ) ? $all_defaults['postone'] : array();
+		$direx_defaults   = isset( $all_defaults['direx'] ) && is_array( $all_defaults['direx'] ) ? $all_defaults['direx'] : array();
 
 		// PostOne requires a customs goods description ('content'). When the
 		// merchant has not configured a default, derive it from the order's
@@ -1022,6 +1063,9 @@ class OrderMetaBox {
 		// description instead of a 400 "requires content".
 		if ( empty( $postone_defaults['default_content'] ) && ! empty( $product_names ) ) {
 			$postone_defaults['default_content'] = $this->build_content_default( $product_names );
+		}
+		if ( empty( $direx_defaults['default_content'] ) && ! empty( $product_names ) ) {
+			$direx_defaults['default_content'] = $this->build_content_default( $product_names );
 		}
 
 		/*
@@ -1040,6 +1084,7 @@ class OrderMetaBox {
 			'speedy'  => &$speedy_defaults,
 			'econt'   => &$econt_defaults,
 			'postone' => &$postone_defaults,
+			'direx'   => &$direx_defaults,
 			'pigeon'  => &$pigeon_defaults,
 			'sameday' => &$sameday_defaults,
 		);
@@ -1074,6 +1119,7 @@ class OrderMetaBox {
 		$defaults['speedy_defaults']  = $speedy_defaults;
 		$defaults['econt_defaults']   = $econt_defaults;
 		$defaults['postone_defaults'] = $postone_defaults;
+		$defaults['direx_defaults']   = $direx_defaults;
 		$defaults['pigeon_defaults']  = $pigeon_defaults;
 		$defaults['sameday_defaults'] = $sameday_defaults;
 		$defaults['metabox_saved']    = array(

@@ -952,7 +952,13 @@
 		if ( slug === 'pigeon' && senderConfig.pickup_type === 'address' ) {
 			return [ 'name', 'phone', 'country_code', 'city', 'postal_code', 'street', 'street_number' ];
 		}
-		if ( slug === 'postone' || slug === 'sameday' || slug === 'pigeon' ) {
+		if ( slug === 'postone' ) {
+			return [];
+		}
+		if ( slug === 'direx' ) {
+			return [];
+		}
+		if ( slug === 'sameday' || slug === 'pigeon' ) {
 			return [];
 		}
 		return [ 'name', 'phone', 'country_code' ];

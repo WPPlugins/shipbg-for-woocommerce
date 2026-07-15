@@ -134,6 +134,7 @@ class CarrierSettings {
 					'none'                          => __( 'None', 'shipbg-for-woocommerce' ),
 					'failedLoadEcontAgreements'     => __( 'Failed to load Econt agreements.', 'shipbg-for-woocommerce' ),
 					'failedLoadSamedayPickupPoints' => __( 'Failed to load Sameday pickup points.', 'shipbg-for-woocommerce' ),
+					'selectCarrierProduct'          => __( 'Select at least one carrier service offered by your contract.', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);
@@ -920,6 +921,10 @@ class CarrierSettings {
 				<?php $this->render_postone_product_selector( $env_prefix, $api_account ); ?>
 			<?php } ?>
 
+			<?php if ( 'direx' === $slug && $is_connected ) { ?>
+				<?php $this->render_direx_product_selector( $env_prefix, $api_account ); ?>
+			<?php } ?>
+
 			<?php if ( 'speedy' === $slug && $is_connected ) { ?>
 				<?php $this->render_speedy_service_selector( $env_prefix, $api_account ); ?>
 			<?php } ?>
@@ -958,12 +963,53 @@ class CarrierSettings {
 		<div class="shipbg-postone-product-selector" style="margin: 12px 0;">
 			<h5 style="margin: 0 0 8px;"><?php esc_html_e( 'PostOne services', 'shipbg-for-woocommerce' ); ?></h5>
 			<p class="description" style="margin: 0 0 8px;">
-				<?php esc_html_e( 'Each enabled service appears as a separate shipping option at checkout.', 'shipbg-for-woocommerce' ); ?>
+				<?php esc_html_e( 'Select only the services included in your contract. Each selected service is quoted at checkout.', 'shipbg-for-woocommerce' ); ?>
 			</p>
 			<div id="<?php echo esc_attr( $products_list_id ); ?>" class="shipbg-postone-products-list">
 				<em><?php esc_html_e( 'Loading…', 'shipbg-for-woocommerce' ); ?></em>
 			</div>
 			<p class="shipbg-postone-products-error" style="display:none;color:#b32d2e;margin:6px 0 0;"></p>
+			<input
+					type="hidden"
+					class="shipbg-credential-field"
+					data-field="enabled_products"
+					id="<?php echo esc_attr( $products_hidden_id ); ?>"
+					value="<?php echo esc_attr( $stored_enabled_products ); ?>"
+					autocomplete="off"
+				/>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Render Direx checkout service toggles.
+	 *
+	 * @param string                    $env_prefix  Environment-prefixed ID namespace.
+	 * @param array<string, mixed>|null $api_account API account data.
+	 */
+	private function render_direx_product_selector( string $env_prefix, ?array $api_account ): void {
+		$raw_enabled = $api_account['sender_config']['enabled_products'] ?? null;
+		if ( is_array( $raw_enabled ) && ! empty( $raw_enabled ) ) {
+			$enabled_products = array_map( 'strtoupper', $raw_enabled );
+		} elseif ( is_string( $raw_enabled ) && '' !== $raw_enabled ) {
+			$enabled_products = array_map( 'strtoupper', array_map( 'trim', explode( ',', $raw_enabled ) ) );
+		} else {
+			$enabled_products = array();
+		}
+
+		$stored_enabled_products = implode( ',', $enabled_products );
+		$products_list_id        = 'shipbg-' . $env_prefix . 'direx-products-list';
+		$products_hidden_id      = 'shipbg-' . $env_prefix . 'direx-enabled-products';
+		?>
+		<div class="shipbg-direx-product-selector" style="margin: 12px 0;">
+			<h5 style="margin: 0 0 8px;"><?php esc_html_e( 'Direx services', 'shipbg-for-woocommerce' ); ?></h5>
+			<p class="description" style="margin: 0 0 8px;">
+				<?php esc_html_e( 'Select only the services included in your contract. Each selected service is quoted at checkout.', 'shipbg-for-woocommerce' ); ?>
+			</p>
+			<div id="<?php echo esc_attr( $products_list_id ); ?>" class="shipbg-direx-products-list">
+				<em><?php esc_html_e( 'Loading…', 'shipbg-for-woocommerce' ); ?></em>
+			</div>
+			<p class="shipbg-direx-products-error" style="display:none;color:#b32d2e;margin:6px 0 0;"></p>
 			<input
 					type="hidden"
 					class="shipbg-credential-field"
@@ -1396,12 +1442,30 @@ class CarrierSettings {
 				'input_class' => 'shipbg-setting-field shipbg-postone-hs-tariff-code',
 				'input_style' => 'min-width:300px;',
 			),
+			// JS: initDirexHsSelect() owns Direx's HS-code lookup separately.
+			'direx.hs_code'            => array(
+				'style'       => 'search_select',
+				'input_class' => 'shipbg-setting-field shipbg-direx-hs-tariff-code',
+				'input_style' => 'min-width:300px;',
+			),
 			// JS: initPostOneInsurance() → loadDynamicSelect() rebuilds the
 			// options from carrier discovery and re-selects the seeded value.
 			'postone.insurance'        => array(
 				'style'       => 'search_select',
 				'input_class' => 'shipbg-setting-field shipbg-postone-insurance',
 				'empty_label' => __( '— No insurance —', 'shipbg-for-woocommerce' ),
+			),
+			// JS: initDirexInsurance() owns Direx discovery separately.
+			'direx.insurance'          => array(
+				'style'       => 'search_select',
+				'input_class' => 'shipbg-setting-field shipbg-direx-insurance',
+				'empty_label' => __( '— No insurance —', 'shipbg-for-woocommerce' ),
+			),
+			// JS: initDirexCodMethods() owns Direx COD-method discovery separately.
+			'direx.cod_method'         => array(
+				'style'       => 'search_select',
+				'input_class' => 'shipbg-setting-field shipbg-direx-cod-method',
+				'empty_label' => __( '— No COD method —', 'shipbg-for-woocommerce' ),
 			),
 			// JS: the send-from selects drive the sender-office row toggles.
 			'speedy.send_from'         => array(
@@ -1571,7 +1635,7 @@ class CarrierSettings {
 	/**
 	 * Render a value-seeded search select (options load via JS at runtime).
 	 *
-	 * Used for PostOne's HS-code lookup and insurance discovery: the <select>
+	 * Used for carrier HS-code lookup and insurance discovery: the <select>
 	 * starts with only the saved value (plus an optional placeholder option)
 	 * and the admin JS (select2 ajax / loadDynamicSelect) populates it.
 	 *
@@ -1867,6 +1931,13 @@ class CarrierSettings {
 					'wrapper_class' => 'shipbg-postone-defaults',
 					'title'         => __( 'PostOne Shipment Defaults', 'shipbg-for-woocommerce' ),
 					'description'   => __( 'Default options applied to all PostOne shipments. These can be overridden per order.', 'shipbg-for-woocommerce' ),
+					'table_style'   => 'margin: 0;',
+				);
+			case 'direx':
+				return array(
+					'wrapper_class' => 'shipbg-direx-defaults',
+					'title'         => __( 'Direx Shipment Defaults', 'shipbg-for-woocommerce' ),
+					'description'   => __( 'Default options applied to all Direx shipments. These can be overridden per order.', 'shipbg-for-woocommerce' ),
 					'table_style'   => 'margin: 0;',
 				);
 			case 'speedy':

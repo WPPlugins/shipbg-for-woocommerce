@@ -8,6 +8,7 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Blocks\BlockCheckoutContext;
 use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -20,10 +21,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Active only when mode === optimized. Renders ONE package-level pickup
  * sub-form below the native WC shipping methods list, bound to the
  * currently-chosen rate. When the chosen rate is a pickup kind, the
- * sub-form exposes the pickup-point search input + "Show on map" button
- * (re-using the existing MapModal JS). When the chosen rate is an address
- * kind, the sub-form is hidden via CSS and WC's native address fields are
- * the input surface.
+ * sub-form exposes one WooCommerce SelectWoo pickup field. When the chosen
+ * rate is an address kind, the sub-form is hidden via CSS and WC's native
+ * address fields are the input surface.
  *
  * Hooks `woocommerce_review_order_after_shipping` — the same hook
  * ClassicCheckoutHandler uses for the overlay picker. In optimized mode
@@ -50,11 +50,14 @@ class OptimizedSubFormRenderer {
 	 * @return void
 	 */
 	public function render_picker_slot(): void {
-		if ( ! CheckoutModeSetting::is_optimized() ) {
+		if ( ! CheckoutModeSetting::is_optimized() || BlockCheckoutContext::is_block_request() ) {
 			return;
 		}
 
+		echo '<section class="shipbg-enhanced-delivery" data-testid="shipbg-enhanced-delivery">';
+		echo '<h3 class="shipbg-enhanced-section-title">' . \esc_html__( 'Delivery method', 'shipbg-for-woocommerce' ) . '</h3>';
 		echo '<div id="shipbg-optimized-picker-slot" class="shipbg-optimized-picker-slot" data-testid="shipbg-optimized-picker-slot" aria-live="polite"></div>';
+		echo '</section>';
 	}
 
 	/**
@@ -63,7 +66,7 @@ class OptimizedSubFormRenderer {
 	 * @return void
 	 */
 	public function render(): void {
-		if ( ! CheckoutModeSetting::is_optimized() ) {
+		if ( ! CheckoutModeSetting::is_optimized() || BlockCheckoutContext::is_block_request() ) {
 			return;
 		}
 
@@ -91,25 +94,20 @@ class OptimizedSubFormRenderer {
 
 		if ( $is_fallback ) {
 			echo '<label class="shipbg-optimized-subform__label" for="shipbg-fallback-office">';
-			\esc_html_e( 'Preferred pickup office', 'shipbg-for-woocommerce' );
+			echo \esc_html__( 'Preferred pickup office', 'shipbg-for-woocommerce' );
 			echo ' <abbr class="required" title="required">*</abbr></label>';
-			echo '<input type="text" id="shipbg-fallback-office" class="shipbg-optimized-subform__search" name="shipbg_pickup_point_name" autocomplete="off" value="' . \esc_attr( $pickup_point_name ) . '" placeholder="' . \esc_attr__( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) . '" />';
+			echo '<input type="text" id="shipbg-fallback-office" class="shipbg-optimized-subform__search" name="shipbg_pickup_point_name" autocomplete="off" value="' . \esc_attr( $pickup_point_name ) . '" placeholder="' . \esc_attr( \__( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) ) . '" />';
 		} else {
-			echo '<label class="shipbg-optimized-subform__label" for="shipbg-pickup-search">';
-			\esc_html_e( 'Choose a pickup point', 'shipbg-for-woocommerce' );
+			echo '<label class="shipbg-optimized-subform__label" for="shipbg-pickup-select">';
+			echo \esc_html__( 'Choose a pickup point', 'shipbg-for-woocommerce' );
 			echo '</label>';
-
-			echo '<div class="shipbg-optimized-subform__inputs">';
-			echo '<input type="text" id="shipbg-pickup-search" class="shipbg-optimized-subform__search" autocomplete="off" placeholder="' . \esc_attr__( 'Search by office name or address...', 'shipbg-for-woocommerce' ) . '" />';
-			echo '<button type="button" class="button shipbg-browse-map-btn shipbg-optimized-subform__map-button" data-action="open-map">';
-			\esc_html_e( 'Show on map', 'shipbg-for-woocommerce' );
-			echo '</button>';
-			echo '</div>';
-
-			echo '<div class="shipbg-optimized-subform__selected"' . ( '' === $pickup_point_name ? ' hidden' : '' ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- hidden attr is a fixed literal.
-			echo '<span class="shipbg-optimized-subform__selected-label">' . \esc_html__( 'Selected:', 'shipbg-for-woocommerce' ) . '</span> ';
-			echo '<span class="shipbg-optimized-subform__selected-name">' . \esc_html( $pickup_point_name ) . '</span>';
-			echo '</div>';
+			$required_attr = $is_pickup_kind ? ' aria-required="true" required' : '';
+			echo '<select id="shipbg-pickup-select" class="shipbg-optimized-subform__select" data-placeholder="' . \esc_attr( \__( 'Search by city, office name or address...', 'shipbg-for-woocommerce' ) ) . '"' . $required_attr . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $required_attr is a fixed literal.
+			echo '<option value=""></option>';
+			if ( '' !== $pickup_point_id && '' !== $pickup_point_name ) {
+				echo '<option value="' . \esc_attr( $pickup_point_id ) . '" data-carrier-point-id="' . \esc_attr( $carrier_point_id ) . '" selected>' . \esc_html( $pickup_point_name ) . '</option>';
+			}
+			echo '</select>';
 		}
 
 		echo '</div>';

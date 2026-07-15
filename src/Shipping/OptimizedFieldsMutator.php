@@ -8,6 +8,7 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Blocks\BlockCheckoutContext;
 use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -71,7 +72,7 @@ class OptimizedFieldsMutator {
 			return array();
 		}
 
-		if ( ! CheckoutModeSetting::is_optimized() ) {
+		if ( ! CheckoutModeSetting::is_optimized() || BlockCheckoutContext::is_block_request() ) {
 			return $fields;
 		}
 
@@ -114,6 +115,11 @@ class OptimizedFieldsMutator {
 		foreach ( self::RELAXED_ADDRESS_FIELDS as $field_key ) {
 			$section = 0 === strpos( $field_key, 'shipping_' ) ? 'shipping' : 'billing';
 			if ( isset( $fields[ $section ][ $field_key ] ) && is_array( $fields[ $section ][ $field_key ] ) ) {
+				if ( ! empty( $fields[ $section ][ $field_key ]['required'] ) ) {
+					$custom_attributes                                     = $fields[ $section ][ $field_key ]['custom_attributes'] ?? array();
+					$custom_attributes['data-shipbg-address-required']     = '1';
+					$fields[ $section ][ $field_key ]['custom_attributes'] = $custom_attributes;
+				}
 				$fields[ $section ][ $field_key ]['required'] = false;
 			}
 		}

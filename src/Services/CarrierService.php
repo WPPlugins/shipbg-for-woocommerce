@@ -59,6 +59,7 @@ class CarrierService {
 		'pigeon'  => 'Pigeon',
 		'sameday' => 'Sameday',
 		'postone' => 'PostOne',
+		'direx'   => 'Direx',
 		// Coming soon — kept last so they sort to the bottom everywhere
 		// (wizard + settings iterate this map's order via get_supported_carriers()).
 		'bgpost'  => 'Bulgarian Posts',
@@ -825,6 +826,48 @@ class CarrierService {
 					'default' => array( 'TRC', 'BSC', 'PRM', 'EXP', 'RTN', 'LTR', 'PAC', 'SLC' ),
 				),
 			),
+			'direx'   => array(
+				'client_id'        => array(
+					'label'  => __( 'Client ID', 'shipbg-for-woocommerce' ),
+					'type'   => 'text',
+					'secret' => false,
+				),
+				'client_secret'    => array(
+					'label' => __( 'Client Secret', 'shipbg-for-woocommerce' ),
+					'type'  => 'password',
+				),
+				'sender_id'        => array(
+					'label'       => __( 'Sender Profile', 'shipbg-for-woocommerce' ),
+					'type'        => 'text',
+					'secret'      => false,
+					'description' => __( 'The Direx sender profile ID you use to send parcels.', 'shipbg-for-woocommerce' ),
+				),
+				'enabled_products' => array(
+					'label'   => __( 'Direx Services', 'shipbg-for-woocommerce' ),
+					'type'    => 'multicheck',
+					'wizard'  => false,
+					'options' => array(
+						'TRC' => __( 'TRC - Tracked', 'shipbg-for-woocommerce' ),
+						'BSC' => __( 'BSC - Basic', 'shipbg-for-woocommerce' ),
+						'PRM' => __( 'PRM - Premium', 'shipbg-for-woocommerce' ),
+						'EXP' => __( 'EXP - Express', 'shipbg-for-woocommerce' ),
+						'RTN' => __( 'RTN - Return', 'shipbg-for-woocommerce' ),
+						'LTR' => __( 'LTR - Letter', 'shipbg-for-woocommerce' ),
+						'PAC' => __( 'PAC - Pack', 'shipbg-for-woocommerce' ),
+						'SGN' => __( 'SGN - Signature', 'shipbg-for-woocommerce' ),
+						'DPT' => __( 'DPT - Depot', 'shipbg-for-woocommerce' ),
+						'DXU' => __( 'DXU - Direx EU', 'shipbg-for-woocommerce' ),
+						'DEU' => __( 'DEU - Direx Europe', 'shipbg-for-woocommerce' ),
+						'XPR' => __( 'XPR - Express', 'shipbg-for-woocommerce' ),
+						'PR2' => __( 'PR2 - Premium 2', 'shipbg-for-woocommerce' ),
+						'PR3' => __( 'PR3 - Premium 3', 'shipbg-for-woocommerce' ),
+						'ADR' => __( 'ADR - Address', 'shipbg-for-woocommerce' ),
+						'LOC' => __( 'LOC - Local', 'shipbg-for-woocommerce' ),
+						'LOK' => __( 'LOK - Locker', 'shipbg-for-woocommerce' ),
+					),
+					'default' => array( 'TRC', 'BSC', 'PRM', 'EXP', 'RTN', 'LTR', 'PAC', 'SGN', 'DPT', 'DXU', 'DEU', 'XPR', 'PR2', 'PR3', 'ADR', 'LOC', 'LOK' ),
+				),
+			),
 			'pigeon'  => array(
 				'api_key'          => array(
 					'label'  => __( 'API Key', 'shipbg-for-woocommerce' ),
@@ -1008,6 +1051,7 @@ class CarrierService {
 			'bgpost'  => array( 'address', 'office' ),
 			'a1post'  => array(),
 			'postone' => array( 'address' ),
+			'direx'   => array( 'address' ),
 			'pigeon'  => array( 'address', 'office' ),
 		);
 

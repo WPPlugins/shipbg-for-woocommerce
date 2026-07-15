@@ -248,7 +248,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @return array<string, mixed>|null
 	 */
 	private function build_fallback_delivery_options( $existing ): ?array {
-		$carriers = CarrierService::filter_available_carriers( array( 'speedy', 'econt', 'sameday', 'boxnow', 'bgpost', 'a1post', 'postone' ) );
+		$carriers = CarrierService::filter_available_carriers( array( 'speedy', 'econt', 'sameday', 'boxnow', 'bgpost', 'a1post', 'postone', 'direx' ) );
 
 		$home_options = array();
 		foreach ( $carriers as $slug ) {
@@ -796,6 +796,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$rate_currency      = isset( $price['currency'] ) ? (string) $price['currency'] : $currency;
 		$pickup_point_id    = isset( $option['pickup_point_id'] ) ? (string) $option['pickup_point_id'] : '';
 		$location_name      = isset( $option['location_name'] ) ? (string) $option['location_name'] : '';
+		$checkout_label     = isset( $option['checkout_label'] ) ? trim( (string) $option['checkout_label'] ) : '';
 
 		// Block pickup rates are labeled with the real office name (location_name)
 		// so the native WC radio reads "easybox OMB Варна Св. Ирина" instead of
@@ -803,10 +804,14 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		// only when the backend returns no office name (a real absence), never a
 		// fabricated office. Address rates and the classic/optimized modes keep the
 		// carrier — type label.
-		$label = ( 'block' === $mode && ServiceType::is_pickup( $delivery_type ) && '' !== $location_name )
-			? $location_name
-			: $this->build_granular_label( $carrier, $delivery_type );
-		$cost  = (string) ( $rate_amount_cents / 100 );
+		if ( '' !== $checkout_label ) {
+			$label = $checkout_label;
+		} elseif ( 'block' === $mode && ServiceType::is_pickup( $delivery_type ) && '' !== $location_name ) {
+			$label = $location_name;
+		} else {
+			$label = $this->build_granular_label( $carrier, $delivery_type );
+		}
+		$cost = (string) ( $rate_amount_cents / 100 );
 
 		$meta = array(
 			'carrier'                    => $carrier,
@@ -928,15 +933,17 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * Read pre-resolved recipient coordinates from the WC session.
 	 *
 	 * Written by the classic checkout JS after it geocodes the customer's
-	 * address via `/wp-json/shipbg/v1/geocode`. Passing them through lets the
-	 * backend skip its synchronous Photon round-trip in
-	 * `BuildCheckoutOptionsAction::backfillRecipientCoordinates()`. If absent,
-	 * the backend still falls back to its own geocode — zero-fallback policy
-	 * preserved.
+	 * address via `/wp-json/shipbg/v1/geocode`. Enhanced checkout explicitly
+	 * ignores this state and sends `geocode_recipient=false`, so neither the
+	 * browser nor the backend performs geo positioning for that experience.
 	 *
 	 * @return array{latitude: float, longitude: float}|null
 	 */
 	private function resolve_recipient_coordinates(): ?array {
+		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() && ! $this->is_block_checkout_request() ) {
+			return null;
+		}
+
 		$wc = self::wc();
 		if ( null === $wc || ! isset( $wc->session ) ) {
 			return null;
@@ -1195,7 +1202,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	private function is_supported_destination_country( array $destination ): bool {
 		$country_code = isset( $destination['country'] ) ? \strtoupper( trim( (string) $destination['country'] ) ) : '';
 
-		return 'BG' === $country_code;
+		return '' !== $country_code;
 	}
 
 	/**
@@ -1299,10 +1306,12 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		$context = array(
+		$enhanced_classic_checkout = \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() && ! $this->is_block_checkout_request();
+		$context                   = array(
 			'order_total'        => $order_total_cents,
 			'product_categories' => array_values( array_unique( $categories ) ),
 			'display_currency'   => self::wp_get_woocommerce_currency(),
+			'geocode_recipient'  => ! $enhanced_classic_checkout,
 		);
 
 		$carrier_options = $this->build_checkout_carrier_options();
@@ -1659,8 +1668,43 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 					$postone['receiver_vat_number'] = $defaults['receiver_vat_number'];
 				}
 
+				// Insurance is a rate-affecting PostOne getPrice field. Forward the
+				// merchant default so checkout quotes match the price the
+				// metabox-created shipment is billed at; otherwise an insured order
+				// is under-quoted at checkout and the merchant absorbs the delta.
+				// Empty string is the "none" sentinel for the insurance select.
+				if ( isset( $defaults['insurance'] ) && '' !== $defaults['insurance'] ) {
+					$postone['insurance'] = $defaults['insurance'];
+				}
+
 				if ( ! empty( $postone ) ) {
 					$cached['postone'] = $postone;
+				}
+			} elseif ( 'direx' === $carrier ) {
+				$defaults = isset( $settings['direx_defaults'] ) && is_array( $settings['direx_defaults'] )
+					? $settings['direx_defaults']
+					: array();
+
+				$direx = array();
+				if ( ! empty( $defaults['receiver_vat_number'] ) ) {
+					$direx['receiver_vat_number'] = $defaults['receiver_vat_number'];
+				}
+
+				// Insurance + COD method are rate-affecting Direx getPrice fields.
+				// Forward the merchant defaults so checkout quotes match the price
+				// the metabox-created shipment is billed at (otherwise an insured
+				// or COD order is under-quoted at checkout and the merchant absorbs
+				// the delta). Empty string is the "none" sentinel for both selects.
+				if ( isset( $defaults['insurance'] ) && '' !== $defaults['insurance'] ) {
+					$direx['insurance'] = $defaults['insurance'];
+				}
+
+				if ( isset( $defaults['cod_method'] ) && '' !== $defaults['cod_method'] ) {
+					$direx['cod_method'] = $defaults['cod_method'];
+				}
+
+				if ( ! empty( $direx ) ) {
+					$cached['direx'] = $direx;
 				}
 			}
 		}

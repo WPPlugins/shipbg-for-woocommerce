@@ -80,15 +80,30 @@ final class DefaultCustomerLocation {
 			return $destination;
 		}
 
+		$destination = array_filter(
+			$destination,
+			static fn( $value ): bool => null !== $value && '' !== (string) $value
+		);
+		$base        = array_filter(
+			$base,
+			static fn( $value ): bool => null !== $value && '' !== (string) $value
+		);
+
+		$destination_country = strtoupper( trim( (string) ( $destination['country'] ?? '' ) ) );
+		$base_country        = strtoupper( trim( (string) ( $base['country'] ?? '' ) ) );
+
+		// A shopper-selected foreign country is already meaningful destination
+		// state. Never replace it with, or attach, the shop's domestic city and
+		// postcode; doing so changes carrier eligibility and creates an invalid
+		// mixed-country address. The customer's own address fields will arrive in
+		// subsequent native WooCommerce checkout updates.
+		if ( '' !== $destination_country && '' !== $base_country && $destination_country !== $base_country ) {
+			return $destination;
+		}
+
 		return array_merge(
-			array_filter(
-				$destination,
-				static fn( $value ): bool => null !== $value && '' !== (string) $value
-			),
-			array_filter(
-				$base,
-				static fn( $value ): bool => null !== $value && '' !== (string) $value
-			)
+			$base,
+			$destination
 		);
 	}
 

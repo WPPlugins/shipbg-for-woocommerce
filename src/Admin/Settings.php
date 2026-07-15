@@ -219,6 +219,7 @@ class Settings extends \WC_Settings_Page {
 			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
 			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
 			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
+			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
 		);
 
 		$currency_options = array(
@@ -337,16 +338,16 @@ class Settings extends \WC_Settings_Page {
 					'id'    => 'shipbg_general_title',
 				),
 				array(
-					'title'    => __( 'Address delivery label', 'shipbg-for-woocommerce' ),
-					'desc'     => __( 'Shipping method name shown at checkout for door-to-door delivery.', 'shipbg-for-woocommerce' ),
+					'title'    => __( 'Classic checkout: address option label', 'shipbg-for-woocommerce' ),
+					'desc'     => __( 'Only used by Classic checkout. This is the address-delivery option shown in the ShipBG switch.', 'shipbg-for-woocommerce' ),
 					'id'       => 'shipbg_address_delivery_label',
 					'type'     => 'text',
 					'default'  => __( 'To address', 'shipbg-for-woocommerce' ),
 					'desc_tip' => true,
 				),
 				array(
-					'title'    => __( 'Pickup point label', 'shipbg-for-woocommerce' ),
-					'desc'     => __( 'Shipping method name shown at checkout for pickup point delivery.', 'shipbg-for-woocommerce' ),
+					'title'    => __( 'Classic checkout: pickup option label', 'shipbg-for-woocommerce' ),
+					'desc'     => __( 'Only used by Classic checkout. This is the pickup option shown in the ShipBG switch.', 'shipbg-for-woocommerce' ),
 					'id'       => 'shipbg_pickup_point_label',
 					'type'     => 'text',
 					'default'  => __( 'To pickup point', 'shipbg-for-woocommerce' ),
@@ -607,17 +608,15 @@ class Settings extends \WC_Settings_Page {
 		}
 
 		if ( 'general' === $section ) {
-			wp_add_inline_script(
-				'jquery',
-				"jQuery(function($) {
-					var \$provider = $('#shipbg_map_provider');
-					var \$apiKeyRow = $('#shipbg_google_maps_api_key').closest('tr');
-					function shipbgToggleMapApiKey() {
-						\$apiKeyRow.toggle(\$provider.val() === 'google');
-					}
-					\$provider.on('change', shipbgToggleMapApiKey);
-					shipbgToggleMapApiKey();
-				});"
+			$checkout_settings_path = plugin_dir_path( SHIPBG_PLUGIN_FILE ) . 'assets/js/admin/checkout-settings.js';
+			$checkout_settings_ver  = file_exists( $checkout_settings_path ) ? (string) filemtime( $checkout_settings_path ) : $version;
+
+			wp_enqueue_script(
+				'shipbg-checkout-settings',
+				$plugin_url . 'assets/js/admin/checkout-settings.js',
+				array( 'jquery' ),
+				$checkout_settings_ver,
+				true
 			);
 		}
 
@@ -841,6 +840,7 @@ class Settings extends \WC_Settings_Page {
 			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
 			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
 			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
+			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
 		);
 
 		$currency_options = array( 'EUR', 'BGN', 'GBP', 'USD', 'RON' );

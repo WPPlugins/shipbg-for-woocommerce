@@ -93,14 +93,17 @@ class ClassicCheckoutHandler {
 	/**
 	 * Enqueue assets on the classic checkout page only.
 	 *
-	 * Leaflet is intentionally loaded on every checkout (not gated by "pickup rate
-	 * is available") because the customer can switch into a pickup method after the
-	 * page is interactive — loading Leaflet lazily would require a second roundtrip.
+	 * In Classic mode, Leaflet is intentionally loaded before a pickup rate is
+	 * selected because the customer can switch into a pickup method after the page
+	 * is interactive. Enhanced mode has no map or geocoding and skips this bundle.
 	 *
 	 * @return void
 	 */
 	public function enqueue_assets() {
 		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+			return;
+		}
+		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
 			return;
 		}
 
@@ -273,6 +276,9 @@ class ClassicCheckoutHandler {
 	 */
 	public function render_map_modal() {
 		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+			return;
+		}
+		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
 			return;
 		}
 
@@ -1021,7 +1027,7 @@ class ClassicCheckoutHandler {
 		$plugin_dir = plugin_dir_path( SHIPBG_PLUGIN_FILE );
 		$icons      = array();
 
-		$carriers = \ShipBG\WooCommerce\Services\CarrierService::filter_available_carriers( array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone', 'pigeon' ) );
+		$carriers = \ShipBG\WooCommerce\Services\CarrierService::filter_available_carriers( array( 'econt', 'speedy', 'boxnow', 'sameday', 'bgpost', 'a1post', 'postone', 'direx', 'pigeon' ) );
 		foreach ( $carriers as $slug ) {
 			$path = 'assets/images/carriers/' . $slug . '.png';
 			if ( file_exists( $plugin_dir . $path ) ) {

@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
 	</div>
 
 	<p class="submit" id="shipbg-routing-save-bar">
-		<button type="button" id="shipbg-routing-save" class="button button-primary">
+		<button type="button" id="shipbg-routing-save" class="button button-primary" disabled>
 			<?php esc_html_e( 'Save', 'shipbg-for-woocommerce' ); ?>
 		</button>
 		<span id="shipbg-routing-status" style="margin-left:10px;font-style:italic;color:#646970;"></span>
