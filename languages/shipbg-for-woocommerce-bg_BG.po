@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: ShipBG for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-"
 "woocommerce\n"
-"POT-Creation-Date: 2026-07-15T09:53:26+00:00\n"
+"POT-Creation-Date: 2026-07-15T21:32:24+00:00\n"
 "PO-Revision-Date: 2026-07-07 10:55:00+0000\n"
 "Last-Translator: ShipBG Team <info@shipbg.com>\n"
 "Language-Team: Bulgarian <info@shipbg.com>\n"
@@ -1579,7 +1579,8 @@ msgstr[1] "ShipBG е активен в %d зони за доставка"
 
 #: src/Admin/CheckoutFieldsNotice.php:327
 msgid "ShipBG isn't enabled in a WooCommerce shipping zone yet"
-msgstr "ShipBG все още не е активиран в нито една зона за доставка на WooCommerce"
+msgstr ""
+"ShipBG все още не е активиран в нито една зона за доставка на WooCommerce"
 
 #: src/Admin/CheckoutFieldsNotice.php:330
 msgid "Enable in all zones"
@@ -2494,7 +2495,7 @@ msgid "Disconnecting…"
 msgstr "Прекратяване на връзката…"
 
 #: src/Admin/Settings.php:692 src/Admin/SetupWizard.php:187
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:282
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:276
 #: src/Services/ConnectionPanelData.php:39
 msgid "Connected"
 msgstr "Свързан"
@@ -3109,7 +3110,8 @@ msgstr "Ще го настроя ръчно"
 
 #: src/Admin/ShippingZoneSetup.php:180
 msgid "ShipBG could not be enabled in every WooCommerce shipping zone."
-msgstr "ShipBG не можа да бъде активиран във всички зони за доставка на WooCommerce."
+msgstr ""
+"ShipBG не можа да бъде активиран във всички зони за доставка на WooCommerce."
 
 #: src/Admin/ShippingZoneSetup.php:189
 msgid "ShipBG shipping is already enabled in all WooCommerce shipping zones."
@@ -3228,57 +3230,56 @@ msgstr "Кешът е изчистен."
 msgid "Connect your store to ShipBG first, then try again."
 msgstr "Първо свържете магазина си със ShipBG, след което опитайте отново."
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:101
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:110
 msgid "Missing connection state token."
 msgstr "Липсва токен за състояние на връзката."
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:112
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:156
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:120
 msgid "Invalid or expired state token. Please try again."
 msgstr "Невалиден или изтекъл state token. Моля, опитайте отново."
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:130
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:138
 msgid "You do not have permission to complete this connection."
 msgstr "Нямате права да завършите тази връзка."
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:195
-#: src/API/Endpoints/ConnectStartEndpoint.php:85
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:189
+#: src/API/Endpoints/ConnectStartEndpoint.php:72
 msgid "ShipBG API URL is not configured."
 msgstr "ShipBG API URL не е конфигуриран."
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:211
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:205
 msgid "Failed to encode token exchange request."
 msgstr "Неуспешно кодиране на заявката за обмен на token."
 
 #. translators: %s: error message
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:233
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:227
 #, php-format
 msgid "Token exchange failed: %s"
 msgstr "Обменът на token неуспешен: %s"
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:243
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:237
 msgid "Token exchange failed."
 msgstr "Обменът на token неуспешен."
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:255
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:249
 #: src/Services/AuthService.php:191 src/Services/AuthService.php:198
 msgid "Invalid response from ShipBG API."
 msgstr "Невалиден отговор от ShipBG API."
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:282
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:300
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:276
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:294
 msgid "Connection Failed"
 msgstr "Връзката неуспешна"
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:298
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:292
 msgid "Connected!"
 msgstr "Свързан!"
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:307
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:301
 msgid "This window will close automatically…"
 msgstr "Този прозорец ще се затвори автоматично…"
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:313
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:307
 #: src/Shipping/ClassicCheckoutHandler.php:1068
 #: templates/admin/address-fix-modal.php:17
 #: templates/admin/order-metabox.php:1312
@@ -3306,6 +3307,10 @@ msgstr "Паролата не може да е празна."
 #: src/API/Endpoints/ConnectEndpoint.php:144
 msgid "Successfully connected to ShipBG."
 msgstr "Успешно свързване с ShipBG."
+
+#: src/API/Endpoints/ConnectStartEndpoint.php:89
+msgid "Unable to prepare a secure connection. Please contact ShipBG support."
+msgstr "Неуспешно подготвяне на защитена връзка. Свържете се с поддръжката на ShipBG."
 
 #: src/API/Endpoints/DisconnectEndpoint.php:93
 msgid "Successfully disconnected from ShipBG."

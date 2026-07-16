@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: ShipBG for WooCommerce 1.8.0\n"
+"Project-Id-Version: ShipBG for WooCommerce 1.8.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-woocommerce\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-07-15T09:54:06+00:00\n"
+"POT-Creation-Date: 2026-07-15T21:32:37+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: shipbg-for-woocommerce\n"
@@ -2386,7 +2386,7 @@ msgstr ""
 
 #: src/Admin/Settings.php:692
 #: src/Admin/SetupWizard.php:187
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:282
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:276
 #: src/Services/ConnectionPanelData.php:39
 msgid "Connected"
 msgstr ""
@@ -2981,58 +2981,57 @@ msgstr ""
 msgid "Connect your store to ShipBG first, then try again."
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:101
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:110
 msgid "Missing connection state token."
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:112
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:156
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:120
 msgid "Invalid or expired state token. Please try again."
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:130
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:138
 msgid "You do not have permission to complete this connection."
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:195
-#: src/API/Endpoints/ConnectStartEndpoint.php:85
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:189
+#: src/API/Endpoints/ConnectStartEndpoint.php:72
 msgid "ShipBG API URL is not configured."
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:211
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:205
 msgid "Failed to encode token exchange request."
 msgstr ""
 
 #. translators: %s: error message
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:233
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:227
 #, php-format
 msgid "Token exchange failed: %s"
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:243
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:237
 msgid "Token exchange failed."
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:255
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:249
 #: src/Services/AuthService.php:191
 #: src/Services/AuthService.php:198
 msgid "Invalid response from ShipBG API."
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:282
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:300
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:276
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:294
 msgid "Connection Failed"
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:298
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:292
 msgid "Connected!"
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:307
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:301
 msgid "This window will close automatically…"
 msgstr ""
 
-#: src/API/Endpoints/ConnectCallbackEndpoint.php:313
+#: src/API/Endpoints/ConnectCallbackEndpoint.php:307
 #: src/Shipping/ClassicCheckoutHandler.php:1068
 #: templates/admin/address-fix-modal.php:17
 #: templates/admin/order-metabox.php:1312
@@ -3059,6 +3058,10 @@ msgstr ""
 
 #: src/API/Endpoints/ConnectEndpoint.php:144
 msgid "Successfully connected to ShipBG."
+msgstr ""
+
+#: src/API/Endpoints/ConnectStartEndpoint.php:89
+msgid "Unable to prepare a secure connection. Please contact ShipBG support."
 msgstr ""
 
 #: src/API/Endpoints/DisconnectEndpoint.php:93

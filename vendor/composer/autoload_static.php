@@ -93,6 +93,7 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
         'ShipBG\\WooCommerce\\Services\\AuthService' => __DIR__ . '/../..' . '/src/Services/AuthService.php',
         'ShipBG\\WooCommerce\\Services\\CarrierService' => __DIR__ . '/../..' . '/src/Services/CarrierService.php',
         'ShipBG\\WooCommerce\\Services\\CarrierSetupRequirements' => __DIR__ . '/../..' . '/src/Services/CarrierSetupRequirements.php',
+        'ShipBG\\WooCommerce\\Services\\ConnectStateStore' => __DIR__ . '/../..' . '/src/Services/ConnectStateStore.php',
         'ShipBG\\WooCommerce\\Services\\ConnectionPanelData' => __DIR__ . '/../..' . '/src/Services/ConnectionPanelData.php',
         'ShipBG\\WooCommerce\\Services\\DefaultCustomerLocation' => __DIR__ . '/../..' . '/src/Services/DefaultCustomerLocation.php',
         'ShipBG\\WooCommerce\\Services\\LabelService' => __DIR__ . '/../..' . '/src/Services/LabelService.php',

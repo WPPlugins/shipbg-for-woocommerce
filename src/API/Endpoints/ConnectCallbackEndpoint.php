@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\ConnectStateStore;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -26,7 +27,7 @@ defined( 'ABSPATH' ) || exit;
  * This endpoint is the redirect_uri passed to the backend's authorize screen.
  * After the user logs in or registers on the backend, they are redirected here
  * with a one-time auth code. This endpoint:
- *   1. Verifies the state matches what was stored in the transient.
+ *   1. Verifies and consumes the stored state.
  *   2. Makes a server-to-server POST to {backend}/connect/token.
  *   3. Stores the resulting Sanctum token via AuthService.
  *   4. Renders an HTML page that signals the opener and closes itself.
@@ -50,10 +51,18 @@ class ConnectCallbackEndpoint extends RestController {
 	private AuthService $auth_service;
 
 	/**
+	 * Connect state persistence.
+	 *
+	 * @var ConnectStateStore
+	 */
+	private ConnectStateStore $state_store;
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
 		$this->auth_service = new AuthService();
+		$this->state_store  = new ConnectStateStore();
 	}
 
 	/**
@@ -103,10 +112,9 @@ class ConnectCallbackEndpoint extends RestController {
 			);
 		}
 
-		$transient_key   = ConnectStartEndpoint::STATE_PREFIX . $state;
-		$transient_value = get_transient( $transient_key );
+		$user_id = $this->state_store->consume( $state );
 
-		if ( false === $transient_value ) {
+		if ( false === $user_id ) {
 			return new \WP_Error(
 				'shipbg_connect_invalid_state',
 				__( 'Invalid or expired state token. Please try again.', 'shipbg-for-woocommerce' ),
@@ -114,15 +122,15 @@ class ConnectCallbackEndpoint extends RestController {
 			);
 		}
 
-		// The state transient holds the ID of the user who started the flow.
+		// The durable state record holds the ID of the user who started the flow.
 		// `current_user_can()` cannot be used here: the popup returns from the
 		// backend as a top-level GET navigation with no `_wpnonce`, and WP's
 		// `rest_cookie_check_errors()` strips the current user in that case.
 		// The state token is unguessable (256 bits of entropy, 5 min TTL) and
 		// was issued only to a user with `manage_woocommerce`, so it is a
-		// safe capability bearer. The handler (`get_item`) deletes the
-		// transient on use to prevent replay.
-		$user_id = (int) $transient_value;
+		// safe capability bearer. The record is consumed before the token exchange
+		// to prevent replay.
+		$user_id = (int) $user_id;
 
 		if ( $user_id <= 0 || ! user_can( $user_id, 'manage_woocommerce' ) ) {
 			return new \WP_Error(
@@ -145,21 +153,7 @@ class ConnectCallbackEndpoint extends RestController {
 		 * @return \WP_REST_Response|\WP_Error
 		 */
 	public function get_item( $request ) {
-		$code  = (string) $request->get_param( 'code' );
-		$state = (string) $request->get_param( 'state' );
-
-		// Verify state transient (CSRF protection).
-		$transient_key   = ConnectStartEndpoint::STATE_PREFIX . $state;
-		$transient_value = get_transient( $transient_key );
-
-		if ( false === $transient_value ) {
-			$this->render_result_page( false, __( 'Invalid or expired state token. Please try again.', 'shipbg-for-woocommerce' ) );
-
-			return new \WP_REST_Response( null, 200 );
-		}
-
-		// Delete the state transient immediately (one-time use).
-		delete_transient( $transient_key );
+		$code = (string) $request->get_param( 'code' );
 
 		// Exchange the code for a token server-to-server.
 		$redirect_uri = rest_url( $this->namespace . '/connect/callback' );

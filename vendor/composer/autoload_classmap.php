@@ -78,6 +78,7 @@ return array(
     'ShipBG\\WooCommerce\\Services\\AuthService' => $baseDir . '/src/Services/AuthService.php',
     'ShipBG\\WooCommerce\\Services\\CarrierService' => $baseDir . '/src/Services/CarrierService.php',
     'ShipBG\\WooCommerce\\Services\\CarrierSetupRequirements' => $baseDir . '/src/Services/CarrierSetupRequirements.php',
+    'ShipBG\\WooCommerce\\Services\\ConnectStateStore' => $baseDir . '/src/Services/ConnectStateStore.php',
     'ShipBG\\WooCommerce\\Services\\ConnectionPanelData' => $baseDir . '/src/Services/ConnectionPanelData.php',
     'ShipBG\\WooCommerce\\Services\\DefaultCustomerLocation' => $baseDir . '/src/Services/DefaultCustomerLocation.php',
     'ShipBG\\WooCommerce\\Services\\LabelService' => $baseDir . '/src/Services/LabelService.php',
