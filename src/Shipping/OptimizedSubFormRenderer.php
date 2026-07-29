@@ -54,6 +54,20 @@ class OptimizedSubFormRenderer {
 			return;
 		}
 
+		/**
+		 * Filters whether ShipBG should render its generic picker slot.
+		 *
+		 * Checkout builders may return false when they place the native
+		 * WooCommerce shipping fragment through their server-side field API.
+		 *
+		 * @param bool $render Whether to render the generic picker slot.
+		 *
+		 * @since 1.8.3
+		 */
+		if ( ! \apply_filters( 'shipbg_enhanced_checkout_render_picker_slot', true ) ) {
+			return;
+		}
+
 		echo '<section class="shipbg-enhanced-delivery" data-testid="shipbg-enhanced-delivery">';
 		echo '<h3 class="shipbg-enhanced-section-title">' . \esc_html__( 'Delivery method', 'shipbg-for-woocommerce' ) . '</h3>';
 		echo '<div id="shipbg-optimized-picker-slot" class="shipbg-optimized-picker-slot" data-testid="shipbg-optimized-picker-slot" aria-live="polite"></div>';

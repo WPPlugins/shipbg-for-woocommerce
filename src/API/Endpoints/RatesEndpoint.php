@@ -220,7 +220,7 @@ class RatesEndpoint extends RestController {
 	/**
 	 * Build order context from the current WooCommerce cart.
 	 *
-	 * Collects order_total (in cents) and product_categories for the active cart.
+	 * Collects order_total, product categories, and shipping classes for the active cart.
 	 * Returns an empty array when WooCommerce or the cart is unavailable (e.g. REST context).
 	 *
 	 * @since 1.0.0
@@ -238,7 +238,8 @@ class RatesEndpoint extends RestController {
 			return array();
 		}
 
-		$categories = array();
+		$categories       = array();
+		$shipping_classes = array();
 
 		foreach ( (array) call_user_func( array( $cart, 'get_cart' ) ) as $item ) {
 			$terms = function_exists( 'get_the_terms' )
@@ -250,12 +251,21 @@ class RatesEndpoint extends RestController {
 					$categories[] = $term->slug;
 				}
 			}
+
+			$product = is_array( $item ) ? ( $item['data'] ?? null ) : null;
+			if ( $product instanceof \WC_Product ) {
+				$shipping_class = $product->get_shipping_class();
+				if ( '' !== $shipping_class ) {
+					$shipping_classes[] = $shipping_class;
+				}
+			}
 		}
 
 		return array(
-			'order_total'        => (int) round( (float) call_user_func( array( $cart, 'get_cart_contents_total' ) ) * 100 ),
-			'product_categories' => array_unique( $categories ),
-			'currency'           => get_woocommerce_currency(),
+			'order_total'              => (int) round( (float) call_user_func( array( $cart, 'get_cart_contents_total' ) ) * 100 ),
+			'product_categories'       => array_values( array_unique( $categories ) ),
+			'product_shipping_classes' => array_values( array_unique( $shipping_classes ) ),
+			'currency'                 => get_woocommerce_currency(),
 		);
 	}
 }

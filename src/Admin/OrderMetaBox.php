@@ -121,16 +121,22 @@ class OrderMetaBox {
 						'_shipbg_fallback_office_request',
 						'_shipbg_label_url',
 						'_shipbg_metabox_settings',
+						'_shipbg_mode',
+						'_shipbg_option_id',
 						'_shipbg_pickup_fallback',
 						'_shipbg_pickup_point_id',
 						'_shipbg_pickup_point_name',
+						'_shipbg_hs_code',
+						'_shipbg_origin_country',
 						'_shipbg_rate_amount',
 						'_shipbg_rate_currency',
 						'_shipbg_rate_snapshot',
+						'_shipbg_label_ready',
 						'_shipbg_service_code',
 						'_shipbg_service_type',
 						'_shipbg_status',
 						'_shipbg_tracking_code',
+						'_shipbg_unit_weight_kg',
 						'carrier',
 						'carrier_account_id',
 						'carrier_shipment_id',
@@ -218,10 +224,9 @@ class OrderMetaBox {
 	 * @param \WC_Order $order The WooCommerce order.
 	 */
 	private function output_shipment_column( \WC_Order $order ): void {
-		$shipment_id   = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
-		$tracking_code = $order->get_meta( '_shipbg_tracking_code' );
-		$status        = $this->get_shipment_status( $order );
-		$carrier       = $order->get_meta( ShipmentService::META_CARRIER );
+		$shipment_id = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
+		$status      = $this->get_shipment_status( $order );
+		$carrier     = $order->get_meta( ShipmentService::META_CARRIER );
 
 		if ( empty( $shipment_id ) ) {
 			echo '<span style="color:#999;">—</span>';
@@ -230,7 +235,9 @@ class OrderMetaBox {
 
 		$status_colors = array(
 			'draft'                => 'yellow',
+			'persisted'            => 'yellow',
 			'label_generated'      => 'blue',
+			'labelled'             => 'blue',
 			'picked_up'            => 'blue',
 			'in_transit'           => 'blue',
 			'out_for_delivery'     => 'blue',
@@ -265,14 +272,14 @@ class OrderMetaBox {
 		echo esc_html( $status_label );
 		echo '</span>';
 
-		if ( ! empty( $tracking_code ) && ! empty( $shipment_id ) ) {
+		if ( $this->is_label_ready( $order ) && ! empty( $shipment_id ) ) {
 			$label_url = wp_nonce_url(
 				rest_url( 'shipbg/v1/shipments/' . $shipment_id . '/label?download=1&inline=1' ),
 				'wp_rest'
 			);
 
 			printf(
-				'<a href="%s" target="_blank" rel="noopener noreferrer" title="%s" style="color:#2271b1;text-decoration:none;display:inline-flex;align-items:center;"><span class="dashicons dashicons-printer" style="font-size:16px;width:16px;height:16px;line-height:16px;"></span></a>',
+				'<a href="%1$s" target="_blank" rel="noopener noreferrer" title="%2$s" aria-label="%2$s" style="color:#2271b1;text-decoration:none;display:inline-flex;align-items:center;"><span class="dashicons dashicons-printer" style="font-size:16px;width:16px;height:16px;line-height:16px;"></span></a>',
 				esc_url( $label_url ),
 				esc_attr__( 'Print Label', 'shipbg-for-woocommerce' )
 			);
@@ -549,25 +556,30 @@ class OrderMetaBox {
 		 */
 		do_action( 'shipbg_before_metabox_render', $order );
 
-		// Determine shipment state from order meta.
+		// Determine shipment state from backend-projected meta. The backend
+		// is the only authority on label readiness (issue #276); the plugin
+		// renders its facts and computes nothing. A bare tracking code or a
+		// stored label URL never implies a printable label.
 		$shipment_id   = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
 		$tracking_code = $order->get_meta( '_shipbg_tracking_code' );
 		$label_url     = $order->get_meta( '_shipbg_label_url' );
 		$status        = $this->get_shipment_status( $order );
 
-		if ( empty( $label_url ) && ! empty( $shipment_id ) && ! empty( $tracking_code ) ) {
-			$label_url = rest_url( 'shipbg/v1/shipments/' . $shipment_id . '/label' )
-				. '?download=1&inline=1&_wpnonce=' . wp_create_nonce( 'wp_rest' );
-		}
+		$label_ready = $this->is_label_ready( $order );
 
 		if ( 'cancelled' === $status ) {
 			$state = 'cancelled';
-		} elseif ( ! empty( $tracking_code ) && ! empty( $label_url ) ) {
+		} elseif ( $label_ready && ! empty( $shipment_id ) ) {
 			$state = 'label_generated';
 		} elseif ( ! empty( $shipment_id ) ) {
 			$state = 'draft';
 		} else {
 			$state = 'create';
+		}
+
+		if ( 'label_generated' === $state && empty( $label_url ) ) {
+			$label_url = rest_url( 'shipbg/v1/shipments/' . $shipment_id . '/label' )
+				. '?download=1&inline=1&_wpnonce=' . wp_create_nonce( 'wp_rest' );
 		}
 
 		$service_type = $order->get_meta( '_shipbg_service_type' );
@@ -950,13 +962,6 @@ class OrderMetaBox {
 			$total_weight = $default_weight;
 		}
 
-		// Detect COD payment method.
-		$cod_amount = 0.0;
-
-		if ( 'cod' === $order->get_payment_method() ) {
-			$cod_amount = (float) $order->get_subtotal();
-		}
-
 		// Get carrier and service type from order meta.
 		$service_type      = $order->get_meta( '_shipbg_service_type' );
 		$service_code      = $order->get_meta( '_shipbg_service_code' );
@@ -1036,10 +1041,6 @@ class OrderMetaBox {
 			'description'       => isset( $saved['description'] ) && '' !== (string) $saved['description']
 				? (string) $saved['description']
 				: implode( ', ', $product_descriptions ),
-			'cod_amount'        => isset( $saved['cod_amount'] ) && is_numeric( $saved['cod_amount'] )
-				? (float) $saved['cod_amount']
-				: $cod_amount,
-			'cod_currency'      => $order->get_currency(),
 			'declared_value'    => isset( $saved['declared_value'] ) && is_numeric( $saved['declared_value'] ) && (float) $saved['declared_value'] > 0
 				? (float) $saved['declared_value']
 				: (float) $order->get_total(),
@@ -1079,8 +1080,10 @@ class OrderMetaBox {
 		 */
 		$pigeon_defaults  = isset( $all_defaults['pigeon'] ) && is_array( $all_defaults['pigeon'] ) ? $all_defaults['pigeon'] : array();
 		$sameday_defaults = isset( $all_defaults['sameday'] ) && is_array( $all_defaults['sameday'] ) ? $all_defaults['sameday'] : array();
-		$structural_keys  = array( 'courier', 'service_type', 'service_code', 'pickup_point_id', 'pickup_point_name', 'weight', 'length', 'width', 'height', 'count', 'description', 'cod_amount', 'declared_value', 'fragile', 'note' );
-		$carrier_bags     = array(
+		// Keep the retired cod_amount key quarantined from carrier option bags
+		// when loading order metadata saved by older plugin versions.
+		$structural_keys = array( 'courier', 'service_type', 'service_code', 'pickup_point_id', 'pickup_point_name', 'weight', 'length', 'width', 'height', 'count', 'description', 'cod_amount', 'declared_value', 'fragile', 'note' );
+		$carrier_bags    = array(
 			'speedy'  => &$speedy_defaults,
 			'econt'   => &$econt_defaults,
 			'postone' => &$postone_defaults,
@@ -1088,8 +1091,8 @@ class OrderMetaBox {
 			'pigeon'  => &$pigeon_defaults,
 			'sameday' => &$sameday_defaults,
 		);
-		$saved_carrier    = sanitize_title( (string) ( $saved['courier'] ?? '' ) );
-		$saved_overrides  = array();
+		$saved_carrier   = sanitize_title( (string) ( $saved['courier'] ?? '' ) );
+		$saved_overrides = array();
 		if ( isset( $carrier_bags[ $saved_carrier ] ) ) {
 			foreach ( $saved as $sk => $sv ) {
 				if ( is_scalar( $sv ) && ! in_array( $sk, $structural_keys, true ) ) {
@@ -1309,21 +1312,16 @@ class OrderMetaBox {
 	 * @return string Shipment status string, or empty string.
 	 */
 	private function get_shipment_status( \WC_Order $order ): string {
-		$status = $order->get_meta( '_shipbg_status' );
-
-		if ( ! empty( $status ) && is_string( $status ) ) {
-			return $status;
-		}
-
 		$tracking_status = $order->get_meta( TrackingService::META_TRACKING_STATUS );
 
 		if ( ! empty( $tracking_status ) && is_string( $tracking_status ) ) {
 			return $tracking_status;
 		}
 
-		$tracking_code = $order->get_meta( '_shipbg_tracking_code' );
-		if ( ! empty( $tracking_code ) ) {
-			return 'label_generated';
+		$status = $order->get_meta( '_shipbg_status' );
+
+		if ( ! empty( $status ) && is_string( $status ) ) {
+			return $status;
 		}
 
 		$shipment_id = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
@@ -1332,6 +1330,30 @@ class OrderMetaBox {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Whether the backend says this order's label can be downloaded.
+	 *
+	 * Readiness is a backend fact (issue #276), never inferred from a tracking
+	 * code or a stored URL. It is read from the raw lifecycle meta rather than
+	 * `get_shipment_status()` so that delivery progress — which shadows the
+	 * lifecycle status for display — cannot hide a printable label.
+	 *
+	 * `_shipbg_status = label_generated` is the pre-1.8.3 legacy readiness marker.
+	 *
+	 * @since 1.8.3
+	 *
+	 * @param \WC_Order $order WooCommerce order.
+	 *
+	 * @return bool
+	 */
+	private function is_label_ready( \WC_Order $order ): bool {
+		if ( ! empty( $order->get_meta( '_shipbg_label_ready' ) ) ) {
+			return true;
+		}
+
+		return 'label_generated' === (string) $order->get_meta( '_shipbg_status' );
 	}
 
 	/**

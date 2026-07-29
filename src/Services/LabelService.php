@@ -66,21 +66,12 @@ class LabelService {
 	private $client;
 
 	/**
-	 * Carrier service instance.
-	 *
-	 * @var CarrierService
-	 */
-	private $carrier_service;
-
-	/**
 	 * Constructor.
 	 *
-	 * @param Client         $client API client instance.
-	 * @param CarrierService $carrier_service Carrier service instance.
+	 * @param Client $client API client instance.
 	 */
-	public function __construct( Client $client, CarrierService $carrier_service ) {
-		$this->client          = $client;
-		$this->carrier_service = $carrier_service;
+	public function __construct( Client $client ) {
+		$this->client = $client;
 	}
 
 	/**
@@ -91,35 +82,22 @@ class LabelService {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param string $shipment_id       ShipBG shipment UUID.
-	 * @param string $carrier_account_id Carrier account UUID.
+	 * The backend resolves the courier account from the shipment itself, so
+	 * this request carries no account: a WooCommerce-supplied account could
+	 * only ever disagree with the contract the shipment was booked under.
+	 *
+	 * @param string $shipment_id ShipBG shipment UUID.
 	 *
 	 * @return array<string, mixed> Shipment data with tracking code and label info.
 	 *
 	 * @throws ApiException If the API request fails.
 	 */
-	public function generate( string $shipment_id, string $carrier_account_id ): array {
-		$endpoint = '/shipments/' . $shipment_id . ':generate-label';
-
-		$body = array(
-			'courier_account_id' => $carrier_account_id,
+	public function generate( string $shipment_id ): array {
+		$response = $this->client->post(
+			'/shipments/' . $shipment_id . ':generate-label',
+			array(),
+			array( 'idempotent' => true )
 		);
-
-		// Wire Speedy label paper size preference from carrier settings.
-		try {
-			$accounts = $this->carrier_service->list_accounts();
-			foreach ( $accounts as $account ) {
-				if ( isset( $account['id'] ) && $account['id'] === $carrier_account_id && 'speedy' === ( $account['carrier'] ?? '' ) ) {
-					$body['paper_size'] = $account['settings']['speedy_defaults']['label_paper_size'] ?? 'A4';
-					break;
-				}
-			}
-		} catch ( ApiException $e ) {
-			// Silently ignore - account lookup is optional for paper size.
-			unset( $e );
-		}
-
-		$response = $this->client->post( $endpoint, $body, array( 'idempotent' => true ) );
 
 		return $response['data'] ?? $response;
 	}
@@ -174,17 +152,16 @@ class LabelService {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param string    $shipment_id       ShipBG shipment UUID.
-	 * @param string    $carrier_account_id Carrier account UUID.
-	 * @param \WC_Order $order             WooCommerce order instance.
+	 * @param string    $shipment_id ShipBG shipment UUID.
+	 * @param \WC_Order $order       WooCommerce order instance.
 	 *
 	 * @return array<string, mixed> Shipment data with tracking info on success.
 	 *
 	 * @throws ApiException Re-thrown after storing error data in order meta.
 	 */
-	public function generate_and_store( string $shipment_id, string $carrier_account_id, \WC_Order $order ): array {
+	public function generate_and_store( string $shipment_id, \WC_Order $order ): array {
 		try {
-			$shipment = $this->generate( $shipment_id, $carrier_account_id );
+			$shipment = $this->generate( $shipment_id );
 
 			$tracking_code       = isset( $shipment['tracking_code'] ) ? (string) $shipment['tracking_code'] : '';
 			$label_url           = isset( $shipment['label_url'] ) ? (string) $shipment['label_url'] : '';

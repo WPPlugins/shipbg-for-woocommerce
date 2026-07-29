@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use ShipBG\WooCommerce\Admin\BulkOperationsPage;
+use ShipBG\WooCommerce\Admin\DeactivationPage;
 use ShipBG\WooCommerce\Admin\OrderBulkActions;
 use ShipBG\WooCommerce\Admin\PricingRulesPage;
 use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
@@ -33,7 +34,6 @@ use ShipBG\WooCommerce\Admin\SetupWizard;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Emails\TrackingEmail;
 use ShipBG\WooCommerce\API\Endpoints\CarriersEndpoint;
-use ShipBG\WooCommerce\API\Endpoints\CancelEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ConciergeEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderAddressEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ReturnEndpoint;
@@ -58,6 +58,7 @@ use ShipBG\WooCommerce\API\Endpoints\WizardEndpoint;
 use ShipBG\WooCommerce\Webhooks\WebhookEndpoint;
 use ShipBG\WooCommerce\Blocks\ShipBGBlocksExtend;
 use ShipBG\WooCommerce\Blocks\ShipBGBlocksIntegration;
+use ShipBG\WooCommerce\Compatibility\Checkout\FunnelKitAdapter;
 use ShipBG\WooCommerce\Frontend\AddressNormalizerEnqueue;
 use ShipBG\WooCommerce\Frontend\TrackingDisplay;
 use ShipBG\WooCommerce\Frontend\ShippingDetailsDisplay;
@@ -184,6 +185,8 @@ class Plugin {
 	 * @return void
 	 */
 	private function init_hooks() {
+		( new DeactivationPage() )->register_hooks();
+
 		// Register shipping method early so WooCommerce discovers it in zones.
 		add_filter( 'woocommerce_shipping_methods', array( ShipBGShippingMethod::class, 'register_shipping_method' ) );
 		// The authoritative shipping-item meta writer lives in ClassicCheckoutHandler
@@ -215,6 +218,7 @@ class Plugin {
 		// REST API routes are registered regardless of WooCommerce availability
 		// because rest_api_init fires after plugins_loaded when WC is already loaded.
 		add_filter( 'woocommerce_get_settings_pages', array( $this, 'register_settings_page' ) );
+		add_filter( 'application_password_is_api_request', array( $this, 'handle_application_password_is_api_request' ), PHP_INT_MAX );
 		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
 
 		// On disconnect, the AuthService clears auth tokens. We also wipe the
@@ -269,6 +273,66 @@ class Plugin {
 			10,
 			1
 		);
+	}
+
+	/**
+	 * Prevent HTTP Basic Auth credentials from being interpreted as WordPress
+	 * Application Passwords on ShipBG REST requests.
+	 *
+	 * Password-protected staging environments send their HTTP Basic Auth header
+	 * to WordPress after the web server has accepted it. WordPress otherwise
+	 * treats those credentials as an Application Password and can reject the
+	 * request before ShipBG's own REST permission callback runs.
+	 *
+	 * @internal
+	 *
+	 * @param bool $is_api_request Whether the current request should use Application Password authentication.
+	 * @return bool
+	 */
+	public function handle_application_password_is_api_request( $is_api_request ): bool {
+		if ( ! $is_api_request ) {
+			return false;
+		}
+
+		$request_uri = isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] )
+			? wp_unslash( $_SERVER['REQUEST_URI'] )
+			: '';
+
+		if ( '' === $request_uri ) {
+			return true;
+		}
+
+		$rest_prefix = '/' . trim( rest_get_url_prefix(), '/' ) . '/shipbg/v1';
+		$path        = wp_parse_url( $request_uri, PHP_URL_PATH );
+		$is_shipbg   = is_string( $path ) && 1 === preg_match(
+			'#' . preg_quote( $rest_prefix, '#' ) . '(?:/|$)#',
+			$path
+		);
+
+		if ( ! $is_shipbg ) {
+			$query = wp_parse_url( $request_uri, PHP_URL_QUERY );
+			if ( is_string( $query ) ) {
+				$query_args = array();
+				wp_parse_str( $query, $query_args );
+				$rest_route = isset( $query_args['rest_route'] ) && is_string( $query_args['rest_route'] )
+					? untrailingslashit( $query_args['rest_route'] )
+					: '';
+				$is_shipbg  = '/shipbg/v1' === $rest_route || 0 === strpos( $rest_route, '/shipbg/v1/' );
+			}
+		}
+
+		if ( ! $is_shipbg ) {
+			return true;
+		}
+
+		$remote_user = isset( $_SERVER['REMOTE_USER'] ) && is_string( $_SERVER['REMOTE_USER'] )
+			? wp_unslash( $_SERVER['REMOTE_USER'] )
+			: '';
+		$auth_type   = isset( $_SERVER['AUTH_TYPE'] ) && is_string( $_SERVER['AUTH_TYPE'] )
+			? wp_unslash( $_SERVER['AUTH_TYPE'] )
+			: '';
+
+		return ! ( '' !== $remote_user && 0 === strcasecmp( 'Basic', $auth_type ) );
 	}
 
 	/**
@@ -368,6 +432,7 @@ class Plugin {
 		 * @param bool $render Default true.
 		 */
 		if ( \apply_filters( 'shipbg_render_checkout_ui', true ) ) {
+			( new FunnelKitAdapter() )->init_hooks();
 			( new OptimizedFieldsMutator() )->init_hooks();
 			( new OptimizedCheckoutPresentation() )->init_hooks();
 			( new OptimizedSubFormRenderer() )->init_hooks();
@@ -434,7 +499,6 @@ class Plugin {
 			new ProvisionEndpoint(),
 			new RatesEndpoint(),
 			new ShipmentsEndpoint(),
-			new CancelEndpoint(),
 			new ReturnEndpoint(),
 			new LabelEndpoint(),
 			new TrackingEndpoint(),

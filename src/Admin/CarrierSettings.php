@@ -1448,6 +1448,12 @@ class CarrierSettings {
 				'input_class' => 'shipbg-setting-field shipbg-direx-hs-tariff-code',
 				'input_style' => 'min-width:300px;',
 			),
+			'postone.country_origin'   => array(
+				'style' => 'country_select',
+			),
+			'direx.country_origin'     => array(
+				'style' => 'country_select',
+			),
 			// JS: initPostOneInsurance() → loadDynamicSelect() rebuilds the
 			// options from carrier discovery and re-selects the seeded value.
 			'postone.insurance'        => array(
@@ -1580,6 +1586,11 @@ class CarrierSettings {
 			return;
 		}
 
+		if ( isset( $widget['style'] ) && 'country_select' === $widget['style'] ) {
+			$this->render_country_select_field( $slug, $env_prefix, $defaults, $field );
+			return;
+		}
+
 		// Plain manifest fields → shared renderer. The renderer resolves the
 		// storage key, element id and label itself; the caller resolves the
 		// current value (legacy storage-key precedence) and passes it in.
@@ -1670,6 +1681,57 @@ class CarrierSettings {
 						<option value="<?php echo esc_attr( $value ); ?>" selected><?php echo esc_html( $value ); ?></option>
 					<?php } ?>
 				</select>
+				<?php if ( '' !== $description ) { ?>
+					<p class="description"><?php echo esc_html( $description ); ?></p>
+				<?php } ?>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Render an ISO country selector for a carrier setting.
+	 *
+	 * @param string               $slug       Carrier slug.
+	 * @param string               $env_prefix Environment prefix.
+	 * @param array<string, mixed> $defaults   Saved carrier defaults.
+	 * @param array<string, mixed> $field      Manifest field descriptor.
+	 */
+	private function render_country_select_field( string $slug, string $env_prefix, array $defaults, array $field ): void {
+		$key          = (string) $field['key'];
+		$storage_key  = (string) ( $field['wire_key'] ?? $key );
+		$value        = $this->resolve_field_value( $slug, $defaults, $field );
+		$input_id     = $this->field_input_id( $slug, $env_prefix, $storage_key );
+		$label        = CarrierFieldLabels::get( $slug . '.' . $key );
+		$description  = $this->resolve_field_description( $field );
+		$countries    = CountryOptions::all();
+		$country_code = strtoupper( trim( $value ) );
+		$is_available = ! empty( $countries )
+			&& ( ! array_key_exists( $storage_key, $defaults ) || is_string( $defaults[ $storage_key ] ) )
+			&& ( '' === $country_code || array_key_exists( $country_code, $countries ) );
+		?>
+		<tr>
+			<th scope="row">
+				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
+			</th>
+			<td>
+				<select
+					id="<?php echo esc_attr( $input_id ); ?>"
+					class="wc-enhanced-select shipbg-enhanced-select<?php echo $is_available ? ' shipbg-setting-field' : ''; ?>"
+					<?php echo $is_available ? 'data-setting="' . esc_attr( $storage_key ) . '"' : 'disabled'; ?>
+					data-placeholder="<?php echo esc_attr( __( 'Select country', 'shipbg-for-woocommerce' ) ); ?>"
+					autocomplete="off"
+				>
+					<option value=""><?php echo esc_html( $is_available ? __( 'Select country', 'shipbg-for-woocommerce' ) : __( 'Country list unavailable', 'shipbg-for-woocommerce' ) ); ?></option>
+					<?php foreach ( $countries as $country_code => $country_name ) { ?>
+						<option value="<?php echo esc_attr( $country_code ); ?>"<?php selected( strtoupper( trim( $value ) ), $country_code ); ?>>
+							<?php echo esc_html( $country_name ); ?>
+						</option>
+					<?php } ?>
+				</select>
+				<?php if ( ! $is_available ) { ?>
+					<p class="description"><?php echo esc_html( __( 'Reload the page and try again.', 'shipbg-for-woocommerce' ) ); ?></p>
+				<?php } ?>
 				<?php if ( '' !== $description ) { ?>
 					<p class="description"><?php echo esc_html( $description ); ?></p>
 				<?php } ?>

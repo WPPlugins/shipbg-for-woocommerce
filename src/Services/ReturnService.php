@@ -226,9 +226,10 @@ class ReturnService {
 			$order->update_meta_data( self::META_RETURN_TRACKING_CODE, $return_data['tracking_code'] );
 		}
 
-		if ( ! empty( $return_data['label_url'] ) ) {
-			$order->update_meta_data( self::META_RETURN_LABEL_URL, $return_data['label_url'] );
-		}
+		// The backend's label_url is never a carrier-hosted URL (issue #276) and
+		// the label is served through the proxy route built from the return id,
+		// so there is nothing to stamp here. META_RETURN_LABEL_URL is kept for
+		// reading, exporting and erasing meta written by pre-1.8.3 releases.
 
 		$order->save();
 

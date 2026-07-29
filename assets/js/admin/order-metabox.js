@@ -1400,8 +1400,8 @@
 			this.clearNotices();
 
 			ShipBGRestClient.post(
-				'shipments/' + this.shipmentId + '/cancel',
-				{ order_id: this.orderId }
+				'orders/' + this.orderId + '/shipments/cancel',
+				{}
 			).then(
 				function () {
 					window.location.reload();
@@ -1503,13 +1503,15 @@
 								: response;
 						const returnTrackingCode =
 							returnData.tracking_code || '';
-						const returnLabelUrl = returnData.label_url || '';
 						const returnId = returnData.id || '';
 
 						$( '#shipbg-return-tracking' ).text(
 							returnTrackingCode
 						);
 
+						// The label is served through the proxy route only. A
+						// carrier-hosted URL is never a download target (issue
+						// #276) — without a return id there is nothing to offer.
 						if ( returnId ) {
 							$( '#shipbg-return-label-download' ).attr(
 								'href',
@@ -1518,11 +1520,8 @@
 									returnId +
 									'/label'
 							);
-						} else if ( returnLabelUrl ) {
-							$( '#shipbg-return-label-download' ).attr(
-								'href',
-								returnLabelUrl
-							);
+						} else {
+							$( '#shipbg-return-label-download' ).hide();
 						}
 
 						$( '#shipbg-return-form' ).removeClass( 'is-visible' );
@@ -1635,12 +1634,6 @@
 				$( '#shipbg-weight' ).val( d.weight );
 				$( '#shipbg-declared-value' ).val( d.declared_value );
 
-				var codAmount = d.is_cod ? d.cod_amount : 0;
-				if ( codAmount > 0 && ! $( '#shipbg_econt_include_shipping_in_cod' ).is( ':checked' ) ) {
-					codAmount = Math.max( 0, codAmount - ( d.shipping_total || 0 ) );
-				}
-				$( '#shipbg-cod-amount' ).val( codAmount > 0 ? codAmount : '' );
-
 				$( '#shipbg-create-shipment' ).prop( 'disabled', true );
 				self.showNotice( 'warning', shipbgMetabox.i18n.settingsChanged );
 			} );
@@ -1649,14 +1642,9 @@
 		onCalculateRates( e ) {
 			e.preventDefault();
 
-			const state = this.$wrapper.data( 'state' );
-			const shipmentId = this.$wrapper.data( 'shipment-id' );
-			if ( shipmentId && ( 'draft' === state || 'rated' === state ) ) {
-				if ( ! window.confirm( 'Recalculating will cancel the current shipment. Continue?' ) ) {
-					return;
-				}
-			}
-
+			// Recalculation never touches an existing shipment: the backend
+			// refuses while one is attached, and cancelling is an explicit,
+			// separate merchant action.
 			const $btn = $( '#shipbg-calculate-rates, #shipbg-calculate-rates-footer' );
 			const $spinner = $( '#shipbg-rates-spinner, #shipbg-rates-spinner-footer' );
 

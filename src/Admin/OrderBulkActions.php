@@ -88,7 +88,16 @@ class OrderBulkActions {
 			$printable = array();
 			foreach ( $shipment_ids as $oid => $sid ) {
 				$order = wc_get_order( $oid );
-				if ( $order && ! empty( $order->get_meta( '_shipbg_tracking_code' ) ) ) {
+				// Label readiness is the backend's explicit fact (issue #276);
+				// a tracking code alone never implies a printable label.
+				// `label_generated` is the pre-1.8.3 legacy readiness marker.
+				if (
+					$order
+					&& (
+						! empty( $order->get_meta( '_shipbg_label_ready' ) )
+						|| 'label_generated' === (string) $order->get_meta( '_shipbg_status' )
+					)
+				) {
 					$printable[] = $sid;
 				}
 			}

@@ -76,6 +76,11 @@ class OrderShipmentService {
 			);
 		}
 
+		$active_shipment_error = self::get_active_shipment_error( $order );
+		if ( null !== $active_shipment_error ) {
+			return $active_shipment_error;
+		}
+
 		$root = isset( $form_data['root'] ) && is_array( $form_data['root'] ) ? $form_data['root'] : array();
 
 		$carrier_meta = isset( $root['courier'] ) && '' !== (string) $root['courier']
@@ -146,10 +151,6 @@ class OrderShipmentService {
 			if ( isset( $form_data['options'] ) && is_array( $form_data['options'] ) ) {
 				$posted_options = $form_data['options'];
 
-				if ( isset( $posted_options['cod_amount'] ) && is_numeric( $posted_options['cod_amount'] ) ) {
-					$options['cod_amount'] = (float) $posted_options['cod_amount'];
-				}
-
 				if ( isset( $posted_options['declared_value'] ) && is_numeric( $posted_options['declared_value'] ) ) {
 					$options['declared_value'] = (int) round( (float) $posted_options['declared_value'] * 100 );
 				}
@@ -160,6 +161,17 @@ class OrderShipmentService {
 
 				if ( isset( $posted_options['note'] ) ) {
 					$options['note'] = sanitize_text_field( (string) $posted_options['note'] );
+				}
+			}
+
+			if ( 'cod' === $order->get_payment_method() ) {
+				$paid_amount    = $order->get_meta( '_paid_amount', true );
+				$shipping_total = (float) $order->get_shipping_total() + (float) $order->get_shipping_tax();
+				$cod_amount     = (float) $order->get_total()
+					- $shipping_total
+					- ( is_numeric( $paid_amount ) ? (float) $paid_amount : 0.0 );
+				if ( $cod_amount > 0 ) {
+					$options['cod_amount'] = $cod_amount;
 				}
 			}
 
@@ -178,9 +190,10 @@ class OrderShipmentService {
 				? $form_data['carrier_options']
 				: array();
 
+			// The selected office travels in carrier_options only. `to_address`
+			// is an AddressData DTO with no office field, so an office_id there
+			// was silently discarded by the backend.
 			if ( ! empty( $root['pickup_point_id'] ) ) {
-				$recipient['office_id'] = sanitize_text_field( (string) $root['pickup_point_id'] );
-
 				if ( ! isset( $carrier_options[ $carrier_meta ] ) || ! is_array( $carrier_options[ $carrier_meta ] ) ) {
 					$carrier_options[ $carrier_meta ] = array();
 				}
@@ -205,19 +218,29 @@ class OrderShipmentService {
 				}
 			}
 
-			$categories = array();
+			$categories       = array();
+			$shipping_classes = array();
 			foreach ( $order->get_items() as $item ) {
 				$terms = get_the_terms( $item->get_product_id(), 'product_cat' );
 				if ( $terms && ! is_wp_error( $terms ) ) {
 					$categories = array_merge( $categories, wp_list_pluck( $terms, 'slug' ) );
 				}
+
+				$product = $item->get_product();
+				if ( $product instanceof \WC_Product ) {
+					$shipping_class = $product->get_shipping_class();
+					if ( '' !== $shipping_class ) {
+						$shipping_classes[] = $shipping_class;
+					}
+				}
 			}
 
 			$context = array(
-				'calculation_source' => 'order',
-				'order_total'        => (int) round( (float) $order->get_subtotal() * 100 ),
-				'product_categories' => array_values( array_unique( $categories ) ),
-				'carrier_options'    => $carrier_options,
+				'calculation_source'       => 'order',
+				'order_total'              => (int) round( (float) $order->get_subtotal() * 100 ),
+				'product_categories'       => array_values( array_unique( $categories ) ),
+				'product_shipping_classes' => array_values( array_unique( $shipping_classes ) ),
+				'carrier_options'          => $carrier_options,
 			);
 
 			$client       = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
@@ -273,25 +296,6 @@ class OrderShipmentService {
 				);
 			}
 
-			$price_eur = isset( $matched_rate['rate_amount'] ) && is_numeric( $matched_rate['rate_amount'] )
-				? (float) $matched_rate['rate_amount']
-				: 0.0;
-			$price     = (int) round( $price_eur * 100 );
-
-			$is_intentional_zero = \ShipBG\WooCommerce\Services\RateSnapshot::is_intentional_zero_rate( $order );
-
-			if ( $price <= 0 && ! ( 0 === $price && $is_intentional_zero ) ) {
-				return array(
-					'success' => false,
-					'error'   => __( 'Cannot recalculate to zero rate — no pricing rule applied. Check carrier account configuration.', 'shipbg-for-woocommerce' ),
-				);
-			}
-
-			$currency   = isset( $matched_rate['rate_currency'] ) ? sanitize_text_field( (string) $matched_rate['rate_currency'] ) : '';
-			$svc_code   = isset( $matched_rate['service_code'] ) ? sanitize_text_field( (string) $matched_rate['service_code'] ) : '';
-			$account_id = isset( $matched_rate['carrier_account_id'] ) ? sanitize_text_field( (string) $matched_rate['carrier_account_id'] ) : '';
-			$est_days   = isset( $matched_rate['estimated_days'] ) ? absint( $matched_rate['estimated_days'] ) : 0;
-
 			if ( 'pickup' === $rate_type && '' === $pickup_point_id ) {
 				return array(
 					'success' => false,
@@ -299,33 +303,24 @@ class OrderShipmentService {
 				);
 			}
 
-			$shipment_id     = $order->get_meta( '_shipbg_shipment_id' );
-			$shipment_status = $order->get_meta( '_shipbg_status' );
+			$selected_rate = self::normalize_selected_rate( $matched_rate );
 
-			if ( $shipment_id && in_array( $shipment_status, array( 'draft', 'rated' ), true ) ) {
-				try {
-					$cancel_token = $auth_service->get_token();
-					if ( ! empty( $cancel_token ) ) {
-						$shipment_client = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $cancel_token );
-						$shipment_svc    = new ShipmentService( $shipment_client, $this->sender_settings );
-						$shipment_svc->cancel( $shipment_id );
-					}
-				} catch ( ApiException $e ) {
-					Logger::error( sprintf( 'Failed to cancel shipment %s for recalculation: %s', $shipment_id, $e->getMessage() ) );
-				}
-
-				$order->add_order_note(
-					sprintf(
-						/* translators: %s: ShipBG shipment identifier. */
-						__( 'Previous shipment (%s) cancelled for shipping recalculation.', 'shipbg-for-woocommerce' ),
-						$shipment_id
-					)
+			// A zero price is only legitimate when THIS quote carries a pricing
+			// rule that produced it. The order's previous snapshot describes the
+			// carrier the merchant is moving away from and must not license a
+			// free rate on the new one.
+			if ( $selected_rate['price'] <= 0 && array() === $selected_rate['applied_rules'] ) {
+				return array(
+					'success' => false,
+					'error'   => __( 'Cannot recalculate to zero rate — no pricing rule applied. Check carrier account configuration.', 'shipbg-for-woocommerce' ),
 				);
+			}
 
-				$order->delete_meta_data( '_shipbg_shipment_id' );
-				$order->delete_meta_data( '_shipbg_status' );
-				$order->delete_meta_data( '_shipbg_tracking_code' );
-				$order->delete_meta_data( '_shipbg_label_url' );
+			if ( '' === $selected_rate['account_id'] ) {
+				return array(
+					'success' => false,
+					'error'   => __( 'The quote did not identify which carrier account priced it. Reconnect the carrier in ShipBG settings and recalculate.', 'shipbg-for-woocommerce' ),
+				);
 			}
 
 			$metabox_settings                      = isset( $form_data['raw'] ) && is_array( $form_data['raw'] ) ? $form_data['raw'] : array();
@@ -334,47 +329,26 @@ class OrderShipmentService {
 			$metabox_settings['pickup_point_id']   = 'pickup' === $rate_type ? $pickup_point_id : '';
 			$metabox_settings['pickup_point_name'] = 'pickup' === $rate_type ? $pickup_point_name : '';
 
-			$current_shipping = 0;
-			foreach ( $order->get_shipping_methods() as $item ) {
-				$mid = (string) $item->get_method_id();
-				if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
-					$current_shipping += (int) round( (float) $item->get_total() * 100 );
-				}
-			}
+			$selection = array(
+				'service_type'      => $service_type_meta,
+				'rate_type'         => $rate_type,
+				'pickup_point_id'   => $pickup_point_id,
+				'pickup_point_name' => $pickup_point_name,
+				'metabox_settings'  => $metabox_settings,
+			);
 
-			if ( $current_shipping > 0 && $price === $current_shipping ) {
-				$order->update_meta_data( '_shipbg_carrier', $carrier_meta );
-				$order->update_meta_data( '_shipbg_carrier_account_id', $account_id );
-				$order->update_meta_data( '_shipbg_service_type', $service_type_meta );
-				$order->update_meta_data( '_shipbg_service_code', $svc_code );
-				$order->update_meta_data( '_shipbg_delivery_type', ServiceType::with_recipient( $service_type_meta, 'pickup' === $rate_type ) );
-				$order->update_meta_data( '_shipbg_pickup_point_id', 'pickup' === $rate_type ? $pickup_point_id : '' );
-				$order->update_meta_data( '_shipbg_pickup_point_name', 'pickup' === $rate_type ? $pickup_point_name : '' );
-				$order->update_meta_data( '_shipbg_metabox_settings', $metabox_settings );
-				$order->save();
-
-				return array(
-					'success' => true,
-					'message' => __( 'Shipping rate confirmed — no price change.', 'shipbg-for-woocommerce' ),
-				);
-			}
+			$current_shipping = self::get_shipbg_shipping_total_cents( $order );
+			$price            = $selected_rate['price'];
 
 			if ( $current_shipping > 0 && $price !== $current_shipping ) {
-				$pending_data = array(
-					'carrier_meta'      => $carrier_meta,
-					'service_type_meta' => $service_type_meta,
-					'rate_type'         => $rate_type,
-					'price'             => $price,
-					'currency'          => $currency,
-					'svc_code'          => $svc_code,
-					'account_id'        => $account_id,
-					'est_days'          => $est_days,
-					'pickup_point_id'   => $pickup_point_id,
-					'pickup_point_name' => $pickup_point_name,
-					'form_data'         => $form_data,
+				set_transient(
+					'shipbg_pending_rate_' . $order_id,
+					array(
+						'selected_rate' => $selected_rate,
+						'selection'     => $selection,
+					),
+					600
 				);
-
-				set_transient( 'shipbg_pending_rate_' . $order_id, $pending_data, 600 );
 
 				return array(
 					'success'            => true,
@@ -382,81 +356,31 @@ class OrderShipmentService {
 					'old_price'          => $current_shipping,
 					'new_price'          => $price,
 					'delta'              => $price - $current_shipping,
-					'currency'           => $currency,
-					'carrier'            => $carrier_meta,
+					'currency'           => $selected_rate['currency'],
+					'carrier'            => $selected_rate['carrier'],
 					'service_type'       => $service_type_meta,
 					'payment_method'     => $order->get_payment_method(),
 					'order_status'       => $order->get_status(),
 				);
 			}
 
-			foreach ( $order->get_shipping_methods() as $item_id => $item ) {
-				$mid = (string) $item->get_method_id();
-				if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
-					$order->remove_item( $item_id );
-				}
+			$price_unchanged = $current_shipping > 0 && $price === $current_shipping;
+
+			$this->apply_selected_rate( $order, $selected_rate, $selection );
+
+			if ( ! $price_unchanged ) {
+				$order->calculate_totals();
 			}
 
-			$method_id    = ( 'pickup' === $rate_type ) ? 'shipbg_pickup_point' : 'shipbg_to_address';
-			$method_title = ( 'pickup' === $rate_type )
-				? __( 'ShipBG — To Pickup Point', 'shipbg-for-woocommerce' )
-				: __( 'ShipBG — To Address', 'shipbg-for-woocommerce' );
-
-			$shipping_item = new \WC_Order_Item_Shipping();
-			$shipping_item->set_method_id( $method_id );
-			$shipping_item->set_method_title( $method_title );
-			$shipping_item->set_total( (float) $price / 100.0 );
-			$shipping_item->add_meta_data( 'carrier', $carrier_meta );
-			$shipping_item->add_meta_data( 'carrier_account_id', $account_id );
-			$shipping_item->add_meta_data( 'service_type', $service_type_meta );
-			$shipping_item->add_meta_data( 'service_code', $svc_code );
-			$shipping_item->add_meta_data( 'estimated_days', $est_days );
-			$shipping_item->add_meta_data( 'currency', $currency );
-
-			if ( 'pickup' === $rate_type ) {
-				$shipping_item->add_meta_data( 'pickup_point_id', $pickup_point_id );
-				$shipping_item->add_meta_data( 'pickup_point_name', $pickup_point_name );
-			}
-
-			$order->add_item( $shipping_item );
-
-			$order->update_meta_data( '_shipbg_carrier', $carrier_meta );
-			$order->update_meta_data( '_shipbg_carrier_account_id', $account_id );
-			$order->update_meta_data( '_shipbg_service_type', $service_type_meta );
-			$order->update_meta_data( '_shipbg_service_code', $svc_code );
-			$order->update_meta_data( '_shipbg_pickup_point_id', 'pickup' === $rate_type ? $pickup_point_id : '' );
-			$order->update_meta_data( '_shipbg_pickup_point_name', 'pickup' === $rate_type ? $pickup_point_name : '' );
-			$order->update_meta_data( '_shipbg_metabox_settings', $metabox_settings );
-
-			$order->calculate_totals();
-			$order->save();
-
-			$carrier_display = ucfirst( $carrier_meta );
-			$service_display = str_replace( '_', ' ', $service_type_meta );
-			$price_display   = number_format( $price / 100, 2 ) . ' ' . $currency;
-
-			$note = sprintf(
-				/* translators: 1: carrier name. 2: service type. 3: price with currency. */
-				__( 'ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s).', 'shipbg-for-woocommerce' ),
-				$carrier_display,
-				$service_display,
-				$price_display
-			);
-
-			if ( 'pickup' === $rate_type && '' !== $pickup_point_name ) {
-				$note .= ' ' . sprintf(
-					/* translators: %s: pickup point display name. */
-					__( 'Pickup point: %s.', 'shipbg-for-woocommerce' ),
-					$pickup_point_name
-				);
-			}
-
+			$note = self::build_applied_rate_note( $selected_rate, $selection );
 			$order->add_order_note( $note );
 			$order->save();
 
 			return array(
 				'success' => true,
-				'message' => $note,
+				'message' => $price_unchanged
+					? __( 'Shipping rate confirmed — no price change.', 'shipbg-for-woocommerce' )
+					: $note,
 			);
 		} catch ( RateLimitException $e ) {
 			Logger::error( 'recalculate_shipping rate limited: ' . $e->getMessage() );
@@ -514,6 +438,11 @@ class OrderShipmentService {
 			);
 		}
 
+		$active_shipment_error = self::get_active_shipment_error( $order );
+		if ( null !== $active_shipment_error ) {
+			return $active_shipment_error;
+		}
+
 		$pending_key  = 'shipbg_pending_rate_' . $order_id;
 		$pending_data = get_transient( $pending_key );
 
@@ -526,104 +455,37 @@ class OrderShipmentService {
 
 		delete_transient( $pending_key );
 
-		$carrier_meta      = isset( $pending_data['carrier_meta'] ) ? sanitize_title( (string) $pending_data['carrier_meta'] ) : '';
-		$service_type_meta = isset( $pending_data['service_type_meta'] ) ? sanitize_text_field( (string) $pending_data['service_type_meta'] ) : '';
-		$rate_type         = isset( $pending_data['rate_type'] ) ? sanitize_key( (string) $pending_data['rate_type'] ) : 'home';
-		$price             = isset( $pending_data['price'] ) ? absint( $pending_data['price'] ) : 0;
-		$currency          = isset( $pending_data['currency'] ) ? sanitize_text_field( (string) $pending_data['currency'] ) : '';
-		$svc_code          = isset( $pending_data['svc_code'] ) ? sanitize_text_field( (string) $pending_data['svc_code'] ) : '';
-		$account_id        = isset( $pending_data['account_id'] ) ? sanitize_text_field( (string) $pending_data['account_id'] ) : '';
-		$est_days          = isset( $pending_data['est_days'] ) ? absint( $pending_data['est_days'] ) : 0;
-		$pickup_point_id   = isset( $pending_data['pickup_point_id'] ) ? sanitize_text_field( (string) $pending_data['pickup_point_id'] ) : '';
-		$pickup_point_name = isset( $pending_data['pickup_point_name'] ) ? sanitize_text_field( (string) $pending_data['pickup_point_name'] ) : '';
-		$form_data         = isset( $pending_data['form_data'] ) && is_array( $pending_data['form_data'] ) ? $pending_data['form_data'] : array();
+		$selected_rate = isset( $pending_data['selected_rate'] ) && is_array( $pending_data['selected_rate'] )
+			? self::normalize_selected_rate( $pending_data['selected_rate'] )
+			: null;
+		$selection     = isset( $pending_data['selection'] ) && is_array( $pending_data['selection'] )
+			? $pending_data['selection']
+			: array();
 
-		if ( '' === $carrier_meta || '' === $service_type_meta || $price <= 0 ) {
+		if (
+			null === $selected_rate
+			|| '' === $selected_rate['carrier']
+			|| '' === $selected_rate['account_id']
+			|| $selected_rate['price'] <= 0
+			|| empty( $selection['service_type'] )
+		) {
 			return array(
 				'success' => false,
 				'error'   => __( 'Stored rate data is invalid. Please recalculate again.', 'shipbg-for-woocommerce' ),
 			);
 		}
 
-		$old_shipping_total_cents = 0;
-		$old_shipping_total       = 0.0;
+		$price                    = $selected_rate['price'];
+		$old_shipping_total_cents = self::get_shipbg_shipping_total_cents( $order );
+		$old_shipping_total       = (float) $old_shipping_total_cents / 100.0;
+		$price_delta              = $price - $old_shipping_total_cents;
 
-		foreach ( $order->get_shipping_methods() as $item ) {
-			$mid = (string) $item->get_method_id();
-			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
-				$old_shipping_total_cents += (int) round( (float) $item->get_total() * 100 );
-				$old_shipping_total       += (float) $item->get_total();
-			}
-		}
-
-		$price_delta = $price - $old_shipping_total_cents;
-
-		foreach ( $order->get_shipping_methods() as $item_id => $item ) {
-			$mid = (string) $item->get_method_id();
-			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
-				$order->remove_item( $item_id );
-			}
-		}
-
-		$method_id    = ( 'pickup' === $rate_type ) ? 'shipbg_pickup_point' : 'shipbg_to_address';
-		$method_title = ( 'pickup' === $rate_type )
-			? __( 'ShipBG — To Pickup Point', 'shipbg-for-woocommerce' )
-			: __( 'ShipBG — To Address', 'shipbg-for-woocommerce' );
-
-		$shipping_item = new \WC_Order_Item_Shipping();
-		$shipping_item->set_method_id( $method_id );
-		$shipping_item->set_method_title( $method_title );
-		$shipping_item->set_total( (float) $price / 100.0 );
-		$shipping_item->add_meta_data( 'carrier', $carrier_meta );
-		$shipping_item->add_meta_data( 'carrier_account_id', $account_id );
-		$shipping_item->add_meta_data( 'service_type', $service_type_meta );
-		$shipping_item->add_meta_data( 'service_code', $svc_code );
-		$shipping_item->add_meta_data( 'estimated_days', $est_days );
-		$shipping_item->add_meta_data( 'currency', $currency );
-
-		if ( 'pickup' === $rate_type ) {
-			$shipping_item->add_meta_data( 'pickup_point_id', $pickup_point_id );
-			$shipping_item->add_meta_data( 'pickup_point_name', $pickup_point_name );
-		}
-
-		$order->add_item( $shipping_item );
-
-		$order->update_meta_data( '_shipbg_carrier', $carrier_meta );
-		$order->update_meta_data( '_shipbg_carrier_account_id', $account_id );
-		$order->update_meta_data( '_shipbg_service_type', $service_type_meta );
-		$order->update_meta_data( '_shipbg_service_code', $svc_code );
-		$order->update_meta_data( '_shipbg_pickup_point_id', 'pickup' === $rate_type ? $pickup_point_id : '' );
-		$order->update_meta_data( '_shipbg_pickup_point_name', 'pickup' === $rate_type ? $pickup_point_name : '' );
-
-		$metabox_settings                      = isset( $form_data['raw'] ) && is_array( $form_data['raw'] ) ? $form_data['raw'] : array();
-		$metabox_settings['courier']           = $carrier_meta;
-		$metabox_settings['service_type']      = $service_type_meta;
-		$metabox_settings['pickup_point_id']   = 'pickup' === $rate_type ? $pickup_point_id : '';
-		$metabox_settings['pickup_point_name'] = 'pickup' === $rate_type ? $pickup_point_name : '';
-		$order->update_meta_data( '_shipbg_metabox_settings', $metabox_settings );
+		$this->apply_selected_rate( $order, $selected_rate, $selection );
 
 		$this->execute_financial_action( $order, $financial_action, $price_delta, $old_shipping_total );
 
-		$carrier_display = ucfirst( $carrier_meta );
-		$service_display = str_replace( '_', ' ', $service_type_meta );
-		$price_display   = number_format( $price / 100, 2 ) . ' ' . $currency;
-		$delta_display   = number_format( abs( $price_delta ) / 100, 2 ) . ' ' . $currency;
-
-		$note = sprintf(
-			/* translators: 1: carrier name. 2: service type. 3: price with currency. */
-			__( 'ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s).', 'shipbg-for-woocommerce' ),
-			$carrier_display,
-			$service_display,
-			$price_display
-		);
-
-		if ( 'pickup' === $rate_type && '' !== $pickup_point_name ) {
-			$note .= ' ' . sprintf(
-				/* translators: %s: pickup point display name. */
-				__( 'Pickup point: %s.', 'shipbg-for-woocommerce' ),
-				$pickup_point_name
-			);
-		}
+		$delta_display = number_format( abs( $price_delta ) / 100, 2 ) . ' ' . $selected_rate['currency'];
+		$note          = self::build_applied_rate_note( $selected_rate, $selection );
 
 		$action_notes = array(
 			'update_total' => __( 'Order totals were updated.', 'shipbg-for-woocommerce' ),
@@ -642,6 +504,196 @@ class OrderShipmentService {
 		$order->save();
 
 		return array( 'success' => true );
+	}
+
+	/**
+	 * Reduce a normalized `/rates:quote` rate to the canonical selected-rate
+	 * value the whole recalculation flow travels on.
+	 *
+	 * @param array<string, mixed> $rate Rate as returned by RateService::normalize_rates().
+	 * @return array{carrier: string, account_id: string, service_code: string, price: int, currency: string, estimated_days: int, applied_rules: array<int, mixed>, rate_source: string}
+	 */
+	private static function normalize_selected_rate( array $rate ): array {
+		$applied_rules = isset( $rate['applied_rules'] ) && is_array( $rate['applied_rules'] )
+			? array_values( $rate['applied_rules'] )
+			: array();
+
+		$price = isset( $rate['price'] ) && is_numeric( $rate['price'] )
+			? (int) $rate['price']
+			: (int) round( ( isset( $rate['rate_amount'] ) && is_numeric( $rate['rate_amount'] ) ? (float) $rate['rate_amount'] : 0.0 ) * 100 );
+
+		return array(
+			'carrier'        => isset( $rate['carrier'] ) ? sanitize_title( (string) $rate['carrier'] ) : '',
+			'account_id'     => isset( $rate['account_id'] )
+				? sanitize_text_field( (string) $rate['account_id'] )
+				: ( isset( $rate['carrier_account_id'] ) ? sanitize_text_field( (string) $rate['carrier_account_id'] ) : '' ),
+			'service_code'   => isset( $rate['service_code'] ) ? sanitize_text_field( (string) $rate['service_code'] ) : '',
+			'price'          => $price,
+			'currency'       => isset( $rate['currency'] )
+				? sanitize_text_field( (string) $rate['currency'] )
+				: ( isset( $rate['rate_currency'] ) ? sanitize_text_field( (string) $rate['rate_currency'] ) : '' ),
+			'estimated_days' => isset( $rate['estimated_days'] ) ? absint( $rate['estimated_days'] ) : 0,
+			'applied_rules'  => $applied_rules,
+			'rate_source'    => isset( $rate['rate_source'] ) && is_string( $rate['rate_source'] ) && '' !== $rate['rate_source']
+				? (string) $rate['rate_source']
+				: RateSnapshot::derive_rate_source( $applied_rules ),
+		);
+	}
+
+	/**
+	 * Sum of the order's ShipBG shipping lines, in minor units.
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 * @return int
+	 */
+	private static function get_shipbg_shipping_total_cents( \WC_Order $order ): int {
+		$total = 0;
+
+		foreach ( $order->get_shipping_methods() as $item ) {
+			$mid = (string) $item->get_method_id();
+			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
+				$total += (int) round( (float) $item->get_total() * 100 );
+			}
+		}
+
+		return $total;
+	}
+
+	/**
+	 * Refuse rate work while the order still points at a shipment.
+	 *
+	 * Cancellation is an explicit merchant action: an order that already has a
+	 * shipment must be cancelled through the Cancel Shipment button — and the
+	 * backend must confirm it — before its rate can be replaced. Recalculating
+	 * around a live shipment would leave the carrier holding a parcel booked
+	 * against pricing the order no longer describes.
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 * @return array<string, mixed>|null Error payload when blocked, null when free to proceed.
+	 */
+	private static function get_active_shipment_error( \WC_Order $order ): ?array {
+		if ( '' === (string) $order->get_meta( '_shipbg_shipment_id' ) ) {
+			return null;
+		}
+
+		return array(
+			'success' => false,
+			'error'   => __( 'This order already has a shipment. Cancel it first, then recalculate the shipping rate.', 'shipbg-for-woocommerce' ),
+		);
+	}
+
+	/**
+	 * Write one selected rate onto the order and its ShipBG shipping item.
+	 *
+	 * The single writer for all three recalculation outcomes (no price change,
+	 * immediate apply, confirmed price change) so carrier, courier account,
+	 * service, price and pricing snapshot can never drift apart. Totals and the
+	 * order note stay with the caller — the confirmed-change path decides those
+	 * from the merchant's financial action.
+	 *
+	 * @param \WC_Order                                                                                                                                                                  $order         WooCommerce order instance.
+	 * @param array{carrier: string, account_id: string, service_code: string, price: int, currency: string, estimated_days: int, applied_rules: array<int, mixed>, rate_source: string} $selected_rate Canonical selected rate.
+	 * @param array<string, mixed>                                                                                                                                                       $selection     Metabox selection context.
+	 * @return void
+	 */
+	private function apply_selected_rate( \WC_Order $order, array $selected_rate, array $selection ): void {
+		$service_type      = isset( $selection['service_type'] ) ? sanitize_text_field( (string) $selection['service_type'] ) : '';
+		$is_pickup         = 'pickup' === ( isset( $selection['rate_type'] ) ? sanitize_key( (string) $selection['rate_type'] ) : 'home' );
+		$pickup_point_id   = $is_pickup && isset( $selection['pickup_point_id'] ) ? sanitize_text_field( (string) $selection['pickup_point_id'] ) : '';
+		$pickup_point_name = $is_pickup && isset( $selection['pickup_point_name'] ) ? sanitize_text_field( (string) $selection['pickup_point_name'] ) : '';
+
+		foreach ( $order->get_shipping_methods() as $item_id => $item ) {
+			$mid = (string) $item->get_method_id();
+			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
+				$order->remove_item( $item_id );
+			}
+		}
+
+		$shipping_item = new \WC_Order_Item_Shipping();
+		$shipping_item->set_method_id( $is_pickup ? 'shipbg_pickup_point' : 'shipbg_to_address' );
+		$shipping_item->set_method_title(
+			$is_pickup
+				? __( 'ShipBG — To Pickup Point', 'shipbg-for-woocommerce' )
+				: __( 'ShipBG — To Address', 'shipbg-for-woocommerce' )
+		);
+		$shipping_item->set_total( (float) $selected_rate['price'] / 100.0 );
+		$shipping_item->add_meta_data( 'carrier', $selected_rate['carrier'] );
+		$shipping_item->add_meta_data( 'carrier_account_id', $selected_rate['account_id'] );
+		$shipping_item->add_meta_data( 'service_type', $service_type );
+		$shipping_item->add_meta_data( 'service_code', $selected_rate['service_code'] );
+		$shipping_item->add_meta_data( 'estimated_days', $selected_rate['estimated_days'] );
+		$shipping_item->add_meta_data( 'currency', $selected_rate['currency'] );
+
+		if ( $is_pickup ) {
+			$shipping_item->add_meta_data( 'pickup_point_id', $pickup_point_id );
+			$shipping_item->add_meta_data( 'pickup_point_name', $pickup_point_name );
+		}
+
+		$snapshot = RateSnapshot::build(
+			array(
+				'carrier'            => $selected_rate['carrier'],
+				'carrier_account_id' => $selected_rate['account_id'],
+				'service_code'       => $selected_rate['service_code'],
+				'final_amount'       => $selected_rate['price'],
+				'currency'           => $selected_rate['currency'],
+				'applied_rules'      => $selected_rate['applied_rules'],
+				'rate_source'        => $selected_rate['rate_source'],
+			)
+		);
+
+		// Mirror the canonical rate onto the item as well as the order: the
+		// checkout writer does the same, and ShipmentService reads the order
+		// copy when it builds the create-shipment body.
+		$shipping_item->add_meta_data( '_shipbg_rate_amount', (string) $selected_rate['price'] );
+		$shipping_item->add_meta_data( '_shipbg_rate_currency', $selected_rate['currency'] );
+		$shipping_item->add_meta_data( '_shipbg_rate_snapshot', $snapshot );
+
+		$order->add_item( $shipping_item );
+
+		$order->update_meta_data( '_shipbg_carrier', $selected_rate['carrier'] );
+		$order->update_meta_data( '_shipbg_carrier_account_id', $selected_rate['account_id'] );
+		$order->update_meta_data( '_shipbg_service_type', $service_type );
+		$order->update_meta_data( '_shipbg_service_code', $selected_rate['service_code'] );
+		$order->update_meta_data( '_shipbg_delivery_type', ServiceType::with_recipient( $service_type, $is_pickup ) );
+		$order->update_meta_data( '_shipbg_pickup_point_id', $pickup_point_id );
+		$order->update_meta_data( '_shipbg_pickup_point_name', $pickup_point_name );
+		$order->update_meta_data( '_shipbg_rate_amount', (string) $selected_rate['price'] );
+		$order->update_meta_data( '_shipbg_rate_currency', $selected_rate['currency'] );
+		$order->update_meta_data( '_shipbg_rate_snapshot', $snapshot );
+
+		if ( isset( $selection['metabox_settings'] ) && is_array( $selection['metabox_settings'] ) ) {
+			$order->update_meta_data( '_shipbg_metabox_settings', $selection['metabox_settings'] );
+		}
+	}
+
+	/**
+	 * Compose the order note describing an applied rate.
+	 *
+	 * @param array{carrier: string, account_id: string, service_code: string, price: int, currency: string, estimated_days: int, applied_rules: array<int, mixed>, rate_source: string} $selected_rate Canonical selected rate.
+	 * @param array<string, mixed>                                                                                                                                                       $selection     Metabox selection context.
+	 * @return string
+	 */
+	private static function build_applied_rate_note( array $selected_rate, array $selection ): string {
+		$service_type = isset( $selection['service_type'] ) ? (string) $selection['service_type'] : '';
+
+		$note = sprintf(
+			/* translators: 1: carrier name. 2: service type. 3: price with currency. */
+			__( 'ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s).', 'shipbg-for-woocommerce' ),
+			ucfirst( $selected_rate['carrier'] ),
+			str_replace( '_', ' ', $service_type ),
+			number_format( $selected_rate['price'] / 100, 2 ) . ' ' . $selected_rate['currency']
+		);
+
+		$pickup_point_name = isset( $selection['pickup_point_name'] ) ? (string) $selection['pickup_point_name'] : '';
+		if ( 'pickup' === ( isset( $selection['rate_type'] ) ? (string) $selection['rate_type'] : '' ) && '' !== $pickup_point_name ) {
+			$note .= ' ' . sprintf(
+				/* translators: %s: pickup point display name. */
+				__( 'Pickup point: %s.', 'shipbg-for-woocommerce' ),
+				$pickup_point_name
+			);
+		}
+
+		return $note;
 	}
 
 	/**
@@ -792,9 +844,6 @@ class OrderShipmentService {
 			}
 		}
 
-		if ( isset( $options['cod_amount'] ) && is_numeric( $options['cod_amount'] ) ) {
-			$overrides['cod_amount'] = (float) $options['cod_amount'];
-		}
 		if ( isset( $options['declared_value'] ) && is_numeric( $options['declared_value'] ) ) {
 			// Backend reads options.declared_value as integer cents (the rate +
 			// create paths both divide by 100). The metabox posts major BGN.
@@ -849,21 +898,18 @@ class OrderShipmentService {
 			$label_url = '';
 			if ( ! empty( $shipment_id ) ) {
 				try {
-					$carrier_svc  = new CarrierService( $client );
-					$label_svc    = new LabelService( $client, $carrier_svc );
-					$label_result = $label_svc->generate( $shipment_id, $carrier_account_id );
+					$label_svc    = new LabelService( $client );
+					$label_result = $label_svc->generate( $shipment_id );
 
 					$label_url = rest_url( 'shipbg/v1/shipments/' . $shipment_id . '/label' )
 						. '?download=1&inline=1&_wpnonce=' . wp_create_nonce( 'wp_rest' );
-					$order->update_meta_data( '_shipbg_label_url', $label_url );
-					$order->update_meta_data( '_shipbg_status', 'label_generated' );
+					ShipmentService::project_lifecycle_meta( $order, $label_result );
 
 					if ( ! empty( $label_result['tracking_code'] ) ) {
 						$shipment['tracking_code'] = $label_result['tracking_code'];
 					}
 				} catch ( ApiException $e ) {
 					Logger::error( 'generate_label after create failed: ' . $e->getMessage() );
-					$order->update_meta_data( '_shipbg_status', 'shipment_created' );
 					/* translators: %s: error message from the label generation. */
 					$note_parts[] = sprintf( __( 'Label generation failed: %s', 'shipbg-for-woocommerce' ), $e->getMessage() );
 				}
@@ -941,31 +987,41 @@ class OrderShipmentService {
 			$client       = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$shipment_svc = new ShipmentService( $client, $this->sender_settings );
 
-			try {
-				$shipment_svc->cancel( $shipment_id );
-			} catch ( ApiException $e ) {
-				if ( false === strpos( strtolower( $e->getMessage() ), 'cannot be cancelled' ) ) {
-					throw $e;
-				}
+			$shipment = $shipment_svc->cancel( $shipment_id );
+
+			// Backend shipment status is the only authority on whether the
+			// carrier actually released the parcel. It answers idempotently for
+			// an already-cancelled shipment, so nothing has to be inferred from
+			// error prose — and a carrier rejection stays a failure with every
+			// order field intact.
+			$status = isset( $shipment['status'] ) ? (string) $shipment['status'] : '';
+			if ( 'cancelled' !== $status ) {
+				return array(
+					'success' => false,
+					'error'   => sprintf(
+						/* translators: %s: shipment status reported by the ShipBG backend. */
+						__( 'ShipBG did not confirm the cancellation (shipment status: %s). The shipment is still active.', 'shipbg-for-woocommerce' ),
+						'' !== $status ? $status : __( 'unknown', 'shipbg-for-woocommerce' )
+					),
+				);
 			}
 
-			// Keep aligned with CancelEndpoint::cancel_shipment — both paths
-			// must return the order to its pre-shipment state.
+			// Clear only what the cancelled shipment owned. Carrier choice,
+			// pickup selection, pricing snapshot and the merchant's metabox
+			// input survive so a replacement shipment can be created without
+			// re-entering anything.
 			$meta_keys = array(
 				'_shipbg_shipment_id',
 				'_shipbg_tracking_code',
 				'_shipbg_carrier_shipment_id',
 				'_shipbg_label_url',
+				'_shipbg_label_ready',
 				'_shipbg_status',
-				'_shipbg_rate_amount',
-				'_shipbg_rate_currency',
 				'_shipbg_tracking_events',
 				'_shipbg_tracking_status',
-				'_shipbg_rate_snapshot',
-				'_shipbg_metabox_settings',
 			);
 			foreach ( $meta_keys as $key ) {
-					$order->delete_meta_data( $key );
+				$order->delete_meta_data( $key );
 			}
 			$order->add_order_note(
 				sprintf(
@@ -1088,16 +1144,12 @@ class OrderShipmentService {
 			$total_weight = 1.0;
 		}
 
-		$is_cod     = 'cod' === $order->get_payment_method();
-		$subtotal   = (float) $order->get_subtotal();
-		$cod_amount = $is_cod ? $subtotal : 0.0;
+		$subtotal = (float) $order->get_subtotal();
 
 		return array(
 			'weight'         => round( $total_weight, 2 ),
-			'cod_amount'     => round( $cod_amount, 2 ),
 			'shipping_total' => round( (float) $order->get_shipping_total(), 2 ),
 			'declared_value' => round( (float) $order->get_subtotal(), 2 ),
-			'is_cod'         => $is_cod,
 		);
 	}
 }

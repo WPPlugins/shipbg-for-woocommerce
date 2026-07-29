@@ -148,21 +148,19 @@ class OrderShipmentsEndpoint extends RestController {
 			)
 		);
 
+		// Order-scoped and shipment-id-free on purpose: the shipment to cancel
+		// is whichever one the order currently points at, so a client can never
+		// cancel one shipment while clearing another order's lifecycle meta.
 		register_rest_route(
 			$this->namespace,
-			'/shipments/(?P<shipment_id>[\w-]+)/cancel',
+			'/' . $this->rest_base . '/(?P<order_id>\d+)/shipments/cancel',
 			array(
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'cancel_shipment' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 					'args'                => array(
-						'shipment_id' => array(
-							'required'          => true,
-							'type'              => 'string',
-							'sanitize_callback' => array( $this, 'sanitize_string' ),
-						),
-						'order_id'    => array(
+						'order_id' => array(
 							'required'          => true,
 							'type'              => 'integer',
 							'sanitize_callback' => array( $this, 'sanitize_integer' ),
@@ -194,11 +192,16 @@ class OrderShipmentsEndpoint extends RestController {
 	 * Recalculate shipping for an order.
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
-	 * @return \WP_REST_Response
+	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function recalculate_shipping( \WP_REST_Request $request ) {
 		$order_id  = $request->get_param( 'order_id' );
 		$form_data = $request->get_param( 'form_data' ) ? $request->get_param( 'form_data' ) : array();
+
+		$cod_error = $this->get_manual_cod_amount_error( $form_data );
+		if ( null !== $cod_error ) {
+			return $cod_error;
+		}
 
 		$result = $this->order_shipment_service->recalculate_shipping( $order_id, $form_data );
 
@@ -230,6 +233,11 @@ class OrderShipmentsEndpoint extends RestController {
 		$order_id  = $request->get_param( 'order_id' );
 		$form_data = $request->get_param( 'form_data' ) ? $request->get_param( 'form_data' ) : array();
 
+		$cod_error = $this->get_manual_cod_amount_error( $form_data );
+		if ( null !== $cod_error ) {
+			return $cod_error;
+		}
+
 		$order = wc_get_order( $order_id );
 		if ( $order ) {
 			$service_type = (string) $order->get_meta( '_shipbg_service_type', true );
@@ -258,6 +266,25 @@ class OrderShipmentsEndpoint extends RestController {
 		$result = $this->order_shipment_service->create_shipment( $order_id, $form_data );
 
 		return new \WP_REST_Response( $result, $result['success'] ? 200 : 400 );
+	}
+
+	/**
+	 * Reject obsolete client-supplied COD amounts.
+	 *
+	 * @param array<string, mixed> $form_data Metabox form data.
+	 * @return \WP_Error|null
+	 */
+	private function get_manual_cod_amount_error( array $form_data ): ?\WP_Error {
+		$options = $form_data['options'] ?? null;
+		if ( ! is_array( $options ) || ! array_key_exists( 'cod_amount', $options ) ) {
+			return null;
+		}
+
+		return $this->error_response(
+			'shipbg_cod_amount_managed_automatically',
+			__( 'Cash on delivery is calculated automatically from the WooCommerce order. Remove the manual COD amount and try again.', 'shipbg-for-woocommerce' ),
+			422
+		);
 	}
 
 	/**

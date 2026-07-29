@@ -60,6 +60,7 @@
 	var fieldLabels = {
 		order_total:   'Order total',
 		order_weight:  'Order weight',
+		product_shipping_class: 'Product shipping class',
 		carrier:       'Carrier',
 		delivery_type: 'Delivery type',
 	};
@@ -89,6 +90,7 @@
 		'<':    '<',
 		'in':   'in',
 		not_in: 'not in',
+		contains: 'contains',
 	};
 
 	function summariseConditions( conditions ) {
@@ -452,6 +454,7 @@
 	var conditionFieldOperators = {
 		order_total:   [ [ '>=', '≥' ], [ '<=', '≤' ], [ '>', '>' ], [ '<', '<' ], [ '=', '=' ] ],
 		order_weight:  [ [ '>=', '≥' ], [ '<=', '≤' ], [ '>', '>' ], [ '<', '<' ], [ '=', '=' ] ],
+		product_shipping_class: [ [ 'not_in', 'does not contain' ], [ 'contains', 'contains' ] ],
 		carrier:       [ [ '=', '=' ], [ 'in', 'in' ] ],
 		delivery_type: [ [ '=', '=' ] ],
 	};
@@ -471,6 +474,19 @@
 			}
 
 			$row.find( '.condition-operator' ).after( $sel );
+		} else if ( field === 'product_shipping_class' ) {
+			var $classSelect = $( '<select class="condition-value" data-testid="shipbg-condition-value">' );
+			var shippingClasses = config.shippingClasses || [];
+
+			if ( shippingClasses.length ) {
+				$.each( shippingClasses, function ( i, shippingClass ) {
+					$classSelect.append( $( '<option>' ).val( shippingClass.slug ).text( shippingClass.name ) );
+				} );
+			} else {
+				$classSelect.append( $( '<option value="">No shipping classes configured</option>' ) );
+			}
+
+			$row.find( '.condition-operator' ).after( $classSelect );
 		} else if ( field === 'delivery_type' ) {
 			var $dsel = $( '<select class="condition-value" data-testid="shipbg-condition-value">' );			$dsel.append( $( '<option>' ).val( 'home_delivery' ).text( 'Door to door' ) );
 			$dsel.append( $( '<option>' ).val( 'pickup_point' ).text( 'Pickup point / Office' ) );
@@ -483,7 +499,8 @@
 
 				if ( field === 'order_total' ) {
 					$inp.attr( 'placeholder', 'amount in ' + ( config.currency || '' ) + ' (e.g. 50.00)' );
-				}			}
+				}
+			}
 
 			$row.find( '.condition-operator' ).after( $inp );
 		}

@@ -17,8 +17,8 @@ use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Services\AuthService;
-use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\LabelService;
+use ShipBG\WooCommerce\Services\ShipmentService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -56,13 +56,13 @@ class LabelEndpoint extends RestController {
 					'callback'            => array( $this, 'generate_label' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 					'args'                => array(
-						'id'                 => array(
+						'id'     => array(
 							'required'          => true,
 							'type'              => 'string',
 							'description'       => __( 'Shipment ID.', 'shipbg-for-woocommerce' ),
 							'sanitize_callback' => 'sanitize_text_field',
 						),
-						'format'             => array(
+						'format' => array(
 							'required'          => false,
 							'type'              => 'string',
 							'default'           => 'pdf',
@@ -79,12 +79,6 @@ class LabelEndpoint extends RestController {
 								}
 								return true;
 							},
-						),
-						'carrier_account_id' => array(
-							'required'          => false,
-							'type'              => 'string',
-							'description'       => __( 'Carrier account UUID.', 'shipbg-for-woocommerce' ),
-							'sanitize_callback' => 'sanitize_text_field',
 						),
 					),
 				),
@@ -163,26 +157,14 @@ class LabelEndpoint extends RestController {
 				);
 			}
 
-			$client          = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
-			$carrier_service = new CarrierService( $client );
-			$label_service   = new LabelService( $client, $carrier_service );
+			$client        = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
+			$label_service = new LabelService( $client );
 
-			$carrier_account_id = $this->sanitize_string( $request->get_param( 'carrier_account_id' ) );
+			// The backend shipment owns its courier account; sending one from
+			// WooCommerce could only ever disagree with it.
+			$label = $label_service->generate( $shipment_id );
 
-			// If not provided in the request, resolve from order meta.
-			if ( empty( $carrier_account_id ) ) {
-				$carrier_account_id = $this->resolve_carrier_account_id( $shipment_id );
-			}
-
-			if ( empty( $carrier_account_id ) ) {
-				return $this->error_response(
-					'shipbg_missing_carrier_account',
-					__( 'Could not determine carrier account. Please select a carrier account.', 'shipbg-for-woocommerce' ),
-					422
-				);
-			}
-
-			$label = $label_service->generate( $shipment_id, $carrier_account_id );
+			$this->project_lifecycle_meta_for_shipment( $shipment_id, $label );
 
 			/**
 			 * Fires after successful label generation.
@@ -226,9 +208,8 @@ class LabelEndpoint extends RestController {
 				);
 			}
 
-			$client          = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
-			$carrier_service = new CarrierService( $client );
-			$label_service   = new LabelService( $client, $carrier_service );
+			$client        = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
+			$label_service = new LabelService( $client );
 
 			if ( $download ) {
 				$label_service->download_label( $shipment_id, 'pdf', $inline );
@@ -243,18 +224,15 @@ class LabelEndpoint extends RestController {
 	}
 
 	/**
-	 * Resolve the carrier account ID from order meta.
+	 * Look up the WooCommerce order that owns a shipment.
 	 *
-	 * Looks up the WooCommerce order associated with the given shipment ID
-	 * via `_shipbg_shipment_id` order meta, then reads `_shipbg_carrier_account_id`.
-	 *
-	 * @since 1.0.0
+	 * @since 1.8.3
 	 *
 	 * @param string $shipment_id ShipBG shipment UUID.
 	 *
-	 * @return string Carrier account UUID, or empty string if not found.
+	 * @return \WC_Order|null Owning order, or null when no order carries the shipment.
 	 */
-	private function resolve_carrier_account_id( string $shipment_id ): string {
+	private function resolve_order( string $shipment_id ): ?\WC_Order {
 		$orders = wc_get_orders(
 			array(
 				'meta_key'   => '_shipbg_shipment_id',
@@ -263,12 +241,34 @@ class LabelEndpoint extends RestController {
 			)
 		);
 
-		if ( empty( $orders ) ) {
-			return '';
+		if ( empty( $orders ) || ! $orders[0] instanceof \WC_Order ) {
+			return null;
 		}
 
-		$order = $orders[0];
+		return $orders[0];
+	}
 
-		return (string) $order->get_meta( '_shipbg_carrier_account_id' );
+	/**
+	 * Project the generate response's lifecycle facts onto the owning order.
+	 *
+	 * Standalone label generation (bulk-created drafts) must leave the order
+	 * meta as truthful as the chained create+generate path does.
+	 *
+	 * @since 1.8.3
+	 *
+	 * @param string               $shipment_id ShipBG shipment UUID.
+	 * @param array<string, mixed> $shipment    Shipment payload from the API.
+	 *
+	 * @return void
+	 */
+	private function project_lifecycle_meta_for_shipment( string $shipment_id, array $shipment ): void {
+		$order = $this->resolve_order( $shipment_id );
+
+		if ( null === $order ) {
+			return;
+		}
+
+		ShipmentService::project_lifecycle_meta( $order, $shipment );
+		$order->save();
 	}
 }

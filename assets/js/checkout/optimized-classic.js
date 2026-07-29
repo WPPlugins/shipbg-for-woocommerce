@@ -21,9 +21,11 @@
 
 	const $document = $( document );
 	const PICKUP_KINDS = [ 'office', 'locker', 'postbox' ];
+	let compatibilityAddressRefreshBound = false;
+	let compatibilityAddressUpdateTimer = null;
 	let countryChangePending = false;
 	let countryUpdateObserved = false;
-	const REQUIRED_ADDRESS_FIELDS = [
+	const NATIVE_REQUIRED_ADDRESS_FIELDS = [
 		'#billing_address_1',
 		'#billing_city',
 		'#billing_postcode',
@@ -31,6 +33,31 @@
 
 	function params() {
 		return window.shipbg_checkout_params || {};
+	}
+
+	function compatibilityAdapters() {
+		const configured = params().compatibility_adapters;
+		if ( ! Array.isArray( configured ) ) {
+			return [];
+		}
+
+		return configured.filter( function ( adapter ) {
+			const rootSelector = String(
+				( adapter && adapter.root_selector ) || ''
+			);
+			return rootSelector && $( rootSelector ).length;
+		} );
+	}
+
+	function adapterSelector( adapter, key ) {
+		return String( ( adapter && adapter[ key ] ) || '' );
+	}
+
+	function adapterSelectorList( adapter, key ) {
+		const selectors = adapter && adapter[ key ];
+		return Array.isArray( selectors )
+			? selectors.map( String ).filter( Boolean )
+			: [];
 	}
 
 	function isShipbgRateId( rateId ) {
@@ -121,10 +148,26 @@
 			.val( isPickup ? 'pickup' : 'address' );
 	}
 
+	function syncCompatibilityShippingSelection( rateId ) {
+		compatibilityAdapters().forEach( function ( adapter ) {
+			const rootSelector = adapterSelector( adapter, 'root_selector' );
+			const mirrorSelector = adapterSelector(
+				adapter,
+				'shipping_selection_mirror_selector'
+			);
+			if ( ! rootSelector || ! mirrorSelector ) {
+				return;
+			}
+
+			$( rootSelector ).find( mirrorSelector ).first().val( rateId );
+		} );
+	}
+
 	function syncSubformToChosenRate() {
 		const rateId = chosenRateId();
 		const isPickup = isPickupKindRateId( rateId );
 		updateHiddenInputs( rateId );
+		syncCompatibilityShippingSelection( rateId );
 		syncAddressRequirements( isPickup );
 		if ( isPickup ) {
 			showSubform();
@@ -145,7 +188,28 @@
 	 * @param {boolean} isPickup Whether a pickup rate is selected.
 	 */
 	function syncAddressRequirements( isPickup ) {
-		REQUIRED_ADDRESS_FIELDS.forEach( function ( selector ) {
+		const adapters = compatibilityAdapters();
+		let requiredSelectors = [];
+		let requiredRowClasses = [ 'validate-required' ];
+
+		adapters.forEach( function ( adapter ) {
+			requiredSelectors = requiredSelectors.concat(
+				adapterSelectorList(
+					adapter,
+					'required_address_field_selectors'
+				)
+			);
+			requiredRowClasses = requiredRowClasses.concat(
+				adapterSelectorList( adapter, 'required_row_classes' )
+			);
+		} );
+
+		if ( ! requiredSelectors.length ) {
+			requiredSelectors = NATIVE_REQUIRED_ADDRESS_FIELDS;
+		}
+		requiredRowClasses = [ ...new Set( requiredRowClasses ) ];
+
+		requiredSelectors.forEach( function ( selector ) {
 			const $field = $( selector ).first();
 			if ( ! $field.length ) {
 				return;
@@ -155,14 +219,17 @@
 			const wasRequired =
 				$field.is( '[required]' ) ||
 				$field.attr( 'data-shipbg-address-required' ) === '1' ||
-				$row.hasClass( 'validate-required' );
+				requiredRowClasses.some( function ( className ) {
+					return $row.hasClass( className );
+				} );
+
+			if ( wasRequired ) {
+				$field.attr( 'data-shipbg-address-required', '1' );
+			}
 
 			if ( isPickup ) {
-				if ( wasRequired ) {
-					$field.attr( 'data-shipbg-address-required', '1' );
-				}
 				$field.removeAttr( 'required aria-required' );
-				$row.removeClass( 'validate-required' );
+				$row.removeClass( requiredRowClasses.join( ' ' ) );
 				return;
 			}
 
@@ -171,7 +238,7 @@
 					required: 'required',
 					'aria-required': 'true',
 				} );
-				$row.addClass( 'validate-required' );
+				$row.addClass( requiredRowClasses.join( ' ' ) );
 			}
 		} );
 	}
@@ -333,6 +400,10 @@
 		return name + ( location ? ' — ' + location : '' );
 	}
 
+	function pickupPointSelectionLabel( point ) {
+		return String( point.name || point.location_name || point.text || '' );
+	}
+
 	function clearPickupSelection() {
 		const $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
 		if ( ! $form.length ) {
@@ -356,9 +427,7 @@
 		const carrierPointId = String(
 			point.carrier_point_id || point.id || point.code || ''
 		);
-		const pointName = String(
-			point.name || point.location_name || point.text || ''
-		);
+		const pointName = pickupPointSelectionLabel( point );
 
 		$form.find( 'input[name="shipbg_pickup_point_id"]' ).val( pointId );
 		$form.find( 'input[name="shipbg_pickup_point_name"]' ).val( pointName );
@@ -431,6 +500,7 @@
 			width: '100%',
 			placeholder: String( $select.attr( 'data-placeholder' ) || '' ),
 			minimumInputLength: 2,
+			templateSelection: pickupPointSelectionLabel,
 			language: {
 				searching() {
 					return ( p.labels && p.labels.searching ) || 'Searching...';
@@ -520,6 +590,81 @@
 	}
 
 	/**
+	 * ShipBG rates can differ by payment method (for example, COD).
+	 * WooCommerce emits `payment_method_selected` for the native gateway
+	 * controls but does not recalculate shipping from that event.
+	 */
+	function bindPaymentMethodRefresh() {
+		$( 'body' )
+			.off( 'payment_method_selected.shipbg-optimized' )
+			.on( 'payment_method_selected.shipbg-optimized', function () {
+				$( this ).trigger( 'update_checkout' );
+			} );
+	}
+
+	function bindCompatibilityAddressRefresh() {
+		const adapters = compatibilityAdapters();
+		const recalculationSelectors = [
+			...new Set(
+				adapters.flatMap( function ( adapter ) {
+					return adapterSelectorList(
+						adapter,
+						'recalculation_field_selectors'
+					);
+				} )
+			),
+		];
+
+		if (
+			compatibilityAddressRefreshBound ||
+			! recalculationSelectors.length
+		) {
+			return;
+		}
+		compatibilityAddressRefreshBound = true;
+
+		document.addEventListener(
+			'input',
+			function ( event ) {
+				const target = event.target;
+				if (
+					! target ||
+					! target.matches( recalculationSelectors.join( ',' ) )
+				) {
+					return;
+				}
+
+				window.clearTimeout( compatibilityAddressUpdateTimer );
+				compatibilityAddressUpdateTimer = window.setTimeout(
+					function () {
+						const requiredFieldsReady = adapters.every(
+							function ( adapter ) {
+								return adapterSelectorList(
+									adapter,
+									'required_address_field_selectors'
+								).every( function ( selector ) {
+									const $field = $( selector ).first();
+									return (
+										! $field.length ||
+										! $field.is( ':visible[required]' ) ||
+										String( $field.val() || '' ).trim() !==
+											''
+									);
+								} );
+							}
+						);
+						if ( requiredFieldsReady ) {
+							$( 'body' ).trigger( 'update_checkout' );
+						}
+					},
+					300
+				);
+			},
+			true
+		);
+	}
+
+	/**
 	 * Woo normally refreshes checkout when an address-country select changes.
 	 * Its `maybe_update_checkout` guard deliberately suppresses that refresh
 	 * while another required address input is empty. Enhanced checkout still
@@ -565,44 +710,119 @@
 	}
 
 	/**
-	 * Mirror WooCommerce's native order-review loading treatment on the
-	 * relocated shipping methods. No custom spinner or palette is introduced;
-	 * the same jQuery BlockUI integration used by wc-checkout owns the overlay.
+	 * Find the checkout-owned element that displays the shipping rates.
+	 *
+	 * Compatibility adapters own their native AJAX fragments. Native Enhanced
+	 * checkout falls back to ShipBG's relocated picker slot.
+	 *
+	 * @return {Object} Loading targets.
 	 */
-	function startShippingMethodsLoading() {
+	function shippingMethodsLoadingTargets() {
+		let $targets = $();
+
+		compatibilityAdapters().forEach( function ( adapter ) {
+			const rootSelector = adapterSelector( adapter, 'root_selector' );
+			const loadingSelector = adapterSelector(
+				adapter,
+				'loading_target_selector'
+			);
+			if ( ! rootSelector || ! loadingSelector ) {
+				return;
+			}
+
+			const $target = $( rootSelector ).find( loadingSelector ).first();
+			if ( $target.length ) {
+				$target.data(
+					'shipbg-visible-loading-indicator',
+					true === adapter.visible_loading_indicator
+				);
+				$targets = $targets.add( $target );
+			}
+		} );
+
+		if ( $targets.length ) {
+			return $targets;
+		}
+
 		const $slot = $( '#shipbg-optimized-picker-slot' );
 		if ( ! $slot.length || ! $slot.children().length ) {
+			return $targets;
+		}
+
+		return $targets.add( $slot );
+	}
+
+	function addVisibleShippingMethodsLoadingIndicator( $target ) {
+		if ( $target.children( '.shipbg-shipping-methods-loading' ).length ) {
 			return;
 		}
 
-		$slot.attr( 'aria-busy', 'true' ).addClass( 'processing' );
-		if ( typeof $slot.block === 'function' ) {
-			$slot.block( {
-				message: null,
-				overlayCSS: {
-					background: '#fff',
-					opacity: 0.6,
-				},
-			} );
-		}
+		const labels = params().labels || {};
+		const label = String(
+			labels.updating_rates || 'Updating delivery prices…'
+		);
+		const $indicator = $( '<span>', {
+			'aria-label': label,
+			class: 'shipbg-shipping-methods-loading',
+			role: 'status',
+		} ).append(
+			$( '<span>', {
+				'aria-hidden': 'true',
+				class: 'shipbg-shipping-methods-loading__spinner',
+			} )
+		);
+
+		$target
+			.addClass( 'shipbg-shipping-methods-loading-target' )
+			.append( $indicator );
+	}
+
+	/**
+	 * Mirror WooCommerce's native order-review loading treatment on the
+	 * visible shipping methods.
+	 */
+	function startShippingMethodsLoading() {
+		shippingMethodsLoadingTargets().each( function () {
+			const $target = $( this );
+			$target.attr( 'aria-busy', 'true' ).addClass( 'processing' );
+			if ( $target.data( 'shipbg-visible-loading-indicator' ) ) {
+				addVisibleShippingMethodsLoadingIndicator( $target );
+				return;
+			}
+			if ( typeof $target.block === 'function' ) {
+				$target.block( {
+					message: null,
+					overlayCSS: {
+						background: '#fff',
+						opacity: 0.6,
+					},
+				} );
+			}
+		} );
 	}
 
 	function stopShippingMethodsLoading() {
-		const $slot = $( '#shipbg-optimized-picker-slot' );
-		if ( ! $slot.length ) {
-			return;
-		}
-
-		$slot.removeAttr( 'aria-busy' ).removeClass( 'processing' );
-		if ( typeof $slot.unblock === 'function' ) {
-			$slot.unblock();
-		}
+		shippingMethodsLoadingTargets().each( function () {
+			const $target = $( this );
+			$target
+				.removeAttr( 'aria-busy' )
+				.removeClass(
+					'processing shipbg-shipping-methods-loading-target'
+				)
+				.children( '.shipbg-shipping-methods-loading' )
+				.remove();
+			if ( typeof $target.unblock === 'function' ) {
+				$target.unblock();
+			}
+		} );
 	}
 
 	$document.ready( function () {
 		relocatePicker();
 		relocateAddressFieldsBelowPicker();
 		bindRateChange();
+		bindPaymentMethodRefresh();
+		bindCompatibilityAddressRefresh();
 		bindCountryChangeRefresh();
 		syncSubformToChosenRate();
 		bindPickupSelect();
@@ -615,6 +835,7 @@
 		stopShippingMethodsLoading();
 		relocatePicker();
 		relocateAddressFieldsBelowPicker();
+		bindCompatibilityAddressRefresh();
 		syncSubformToChosenRate();
 		bindPickupSelect();
 	} );

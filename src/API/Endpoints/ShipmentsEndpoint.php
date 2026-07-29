@@ -68,7 +68,7 @@ class ShipmentsEndpoint extends RestController {
 	 */
 	private function get_endpoint_args() {
 		return array(
-			'order_id'                      => array(
+			'order_id'                   => array(
 				'required'          => true,
 				'type'              => 'integer',
 				'description'       => __( 'WooCommerce order ID.', 'shipbg-for-woocommerce' ),
@@ -83,19 +83,19 @@ class ShipmentsEndpoint extends RestController {
 					return true;
 				},
 			),
-			'courier'                       => array(
+			'courier'                    => array(
 				'required'          => true,
 				'type'              => 'string',
 				'description'       => __( 'Courier identifier.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'service_type'                  => array(
+			'service_type'               => array(
 				'required'          => true,
 				'type'              => 'string',
 				'description'       => __( 'Service type (e.g., door-to-door, door-to-office).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'weight'                        => array(
+			'weight'                     => array(
 				'required'          => true,
 				'type'              => 'number',
 				'description'       => __( 'Package weight in kg.', 'shipbg-for-woocommerce' ),
@@ -112,27 +112,19 @@ class ShipmentsEndpoint extends RestController {
 					return true;
 				},
 			),
-			'cod_amount'                    => array(
-				'required'          => false,
-				'type'              => 'number',
-				'description'       => __( 'Cash on delivery amount.', 'shipbg-for-woocommerce' ),
-				'sanitize_callback' => function ( $value ) {
-					return floatval( $value );
-				},
-			),
-			'description'                   => array(
+			'description'                => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Package description.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_textarea_field',
 			),
-			'note'                          => array(
+			'note'                       => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Shipment note for the courier.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_textarea_field',
 			),
-			'length'                        => array(
+			'length'                     => array(
 				'required'          => false,
 				'type'              => 'number',
 				'description'       => __( 'Package length in cm.', 'shipbg-for-woocommerce' ),
@@ -140,7 +132,7 @@ class ShipmentsEndpoint extends RestController {
 					return floatval( $value );
 				},
 			),
-			'width'                         => array(
+			'width'                      => array(
 				'required'          => false,
 				'type'              => 'number',
 				'description'       => __( 'Package width in cm.', 'shipbg-for-woocommerce' ),
@@ -148,7 +140,7 @@ class ShipmentsEndpoint extends RestController {
 					return floatval( $value );
 				},
 			),
-			'height'                        => array(
+			'height'                     => array(
 				'required'          => false,
 				'type'              => 'number',
 				'description'       => __( 'Package height in cm.', 'shipbg-for-woocommerce' ),
@@ -156,105 +148,100 @@ class ShipmentsEndpoint extends RestController {
 					return floatval( $value );
 				},
 			),
-			'count'                         => array(
+			'count'                      => array(
 				'required'          => false,
 				'type'              => 'integer',
 				'description'       => __( 'Number of parcels.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'absint',
 			),
-			'speedy_payer'                  => array(
+			'speedy_payer'               => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Speedy payer override (SENDER or RECIPIENT).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'speedy_sender_office_id'       => array(
+			'speedy_sender_office_id'    => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Speedy sender office ID override.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'speedy_send_from'              => array(
+			'speedy_send_from'           => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Speedy send from override (address or office).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'speedy_cod_processing_type'    => array(
+			'speedy_cod_processing_type' => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Speedy COD processing type (CASH or POSTAL_MONEY_TRANSFER).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'speedy_saturday_delivery'      => array(
+			'speedy_saturday_delivery'   => array(
 				'required'    => false,
 				'type'        => 'boolean',
 				'description' => __( 'Enable Speedy Saturday delivery.', 'shipbg-for-woocommerce' ),
 			),
-			'speedy_obp_option'             => array(
+			'speedy_obp_option'          => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Speedy Open Before Pay option (OPEN or TEST).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'speedy_package_type'           => array(
+			'speedy_package_type'        => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Speedy package type override (e.g. BOX).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'econt_send_from'               => array(
+			'econt_send_from'            => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Econt send from override (address or office).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'econt_payment_side'            => array(
+			'econt_payment_side'         => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Econt payment side override (SENDER or RECEIVER).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'econt_payment_method'          => array(
+			'econt_payment_method'       => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Econt payment method override (cash, credit, voucher).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'econt_pay_after'               => array(
+			'econt_pay_after'            => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Econt pay after option (accept or test).', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'econt_sender_office_code'      => array(
+			'econt_sender_office_code'   => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Econt sender office code override.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'econt_cod_agreement_num'       => array(
+			'econt_cod_agreement_num'    => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Econt COD agreement number.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'econt_sms_notification'        => array(
+			'econt_sms_notification'     => array(
 				'required'    => false,
 				'type'        => 'boolean',
 				'description' => __( 'Econt SMS notification to receiver.', 'shipbg-for-woocommerce' ),
 			),
-			'econt_include_shipping_in_cod' => array(
-				'required'    => false,
-				'type'        => 'boolean',
-				'description' => __( 'Econt include shipping cost in COD amount.', 'shipbg-for-woocommerce' ),
-			),
-			'fragile'                       => array(
+			'fragile'                    => array(
 				'required'    => false,
 				'type'        => 'boolean',
 				'description' => __( 'Mark package as fragile.', 'shipbg-for-woocommerce' ),
 			),
-			'declared_value'                => array(
+			'declared_value'             => array(
 				'required'          => false,
 				'type'              => 'number',
 				'description'       => __( 'Declared value in store currency.', 'shipbg-for-woocommerce' ),
@@ -262,13 +249,13 @@ class ShipmentsEndpoint extends RestController {
 					return floatval( $value );
 				},
 			),
-			'service_code'                  => array(
+			'service_code'               => array(
 				'required'          => false,
 				'type'              => 'string',
 				'description'       => __( 'Carrier-specific service code.', 'shipbg-for-woocommerce' ),
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'carrier_options'               => array(
+			'carrier_options'            => array(
 				'required'    => false,
 				'type'        => 'object',
 				'description' => __( 'Carrier-specific options keyed by carrier slug.', 'shipbg-for-woocommerce' ),
@@ -288,6 +275,14 @@ class ShipmentsEndpoint extends RestController {
 	public function create_item( $request ) {
 		$order_id = $this->sanitize_integer( $request->get_param( 'order_id' ) );
 
+		if ( null !== $request->get_param( 'cod_amount' ) ) {
+			return $this->error_response(
+				'shipbg_cod_amount_managed_automatically',
+				__( 'Cash on delivery is calculated automatically from the WooCommerce order. Remove the manual COD amount and try again.', 'shipbg-for-woocommerce' ),
+				422
+			);
+		}
+
 		// Validate order exists.
 		$order = wc_get_order( $order_id );
 		if ( ! $order ) {
@@ -305,11 +300,6 @@ class ShipmentsEndpoint extends RestController {
 			'service_type' => $this->sanitize_string( $request->get_param( 'service_type' ) ),
 			'weight'       => floatval( $request->get_param( 'weight' ) ),
 		);
-
-		$cod_amount = $request->get_param( 'cod_amount' );
-		if ( null !== $cod_amount ) {
-			$params['cod_amount'] = floatval( $cod_amount );
-		}
 
 		$description = $request->get_param( 'description' );
 		if ( ! empty( $description ) ) {
@@ -416,10 +406,6 @@ class ShipmentsEndpoint extends RestController {
 		if ( null !== $request->get_param( 'econt_sms_notification' ) ) {
 			$params['econt_sms_notification'] = (bool) $request->get_param( 'econt_sms_notification' );
 		}
-		if ( null !== $request->get_param( 'econt_include_shipping_in_cod' ) ) {
-			$params['econt_include_shipping_in_cod'] = (bool) $request->get_param( 'econt_include_shipping_in_cod' );
-		}
-
 		try {
 			/**
 			 * Filters shipment parameters before API call.

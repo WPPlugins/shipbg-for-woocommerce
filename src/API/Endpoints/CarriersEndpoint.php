@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\RestController;
+use ShipBG\WooCommerce\Admin\CountryOptions;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\CarrierSetupRequirements;
@@ -433,6 +434,11 @@ class CarriersEndpoint extends RestController {
 			}
 		}
 
+		$country_validation_error = $this->validate_and_normalise_origin_country( (string) $carrier, $carrier_settings );
+		if ( $country_validation_error instanceof \WP_Error ) {
+			return $country_validation_error;
+		}
+
 		if ( empty( $account_id ) && empty( $credentials ) ) {
 			return $this->error_response( 'missing_credentials', __( 'Credentials are required.', 'shipbg-for-woocommerce' ), 400 );
 		}
@@ -644,6 +650,58 @@ class CarriersEndpoint extends RestController {
 		}
 
 		return $settings_payload;
+	}
+
+	/**
+	 * Validate the Direx/PostOne country of origin against WooCommerce countries.
+	 *
+	 * @param string               $carrier          Carrier slug.
+	 * @param array<string, mixed> $carrier_settings Submitted carrier settings.
+	 * @return \WP_Error|null
+	 */
+	private function validate_and_normalise_origin_country( string $carrier, array &$carrier_settings ): ?\WP_Error {
+		if (
+			! in_array( $carrier, array( 'postone', 'direx' ), true )
+			|| ! array_key_exists( 'country_origin', $carrier_settings )
+		) {
+			return null;
+		}
+
+		if ( ! is_string( $carrier_settings['country_origin'] ) ) {
+			return $this->error_response(
+				'invalid_country_origin',
+				__( 'Select a valid country of origin.', 'shipbg-for-woocommerce' ),
+				400
+			);
+		}
+
+		$raw_country = trim( $carrier_settings['country_origin'] );
+		if ( '' === $raw_country ) {
+			$carrier_settings['country_origin'] = '';
+
+			return null;
+		}
+
+		if ( empty( CountryOptions::all() ) ) {
+			return $this->error_response(
+				'country_options_unavailable',
+				__( 'Country list unavailable. Reload the page and try again.', 'shipbg-for-woocommerce' ),
+				503
+			);
+		}
+
+		$country = CountryOptions::normalize( $raw_country );
+		if ( '' === $country ) {
+			return $this->error_response(
+				'invalid_country_origin',
+				__( 'Select a valid country of origin.', 'shipbg-for-woocommerce' ),
+				400
+			);
+		}
+
+		$carrier_settings['country_origin'] = $country;
+
+		return null;
 	}
 
 	/**

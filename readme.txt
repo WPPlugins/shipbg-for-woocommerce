@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.8.2
+Stable tag: 1.8.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.8.3 =
+* Fixes office delivery when recalculating an order: the chosen office now reaches the carrier.
+* Recalculation keeps the carrier account and pricing rule behind the new price.
+* Cancelling clears tracking and label data only once ShipBG confirms the carrier accepted it.
+* Labels, cancellations and tracking use the account the shipment was created with.
+
 = 1.8.2 =
 * Fixes Connect authorization when a site cache interferes with WordPress transient storage, and shows a storage error.
 
@@ -149,11 +155,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 = 1.6.0 =
 * Persistent "Close & don't show again" on advisory admin notices: the wrong-location shipping-calc banner, the checkout-fields health notice, and the sender-address-incomplete notice can now be dismissed for good instead of reappearing on every admin page.
 * Smart re-show: the checkout-fields and sender notices re-surface if a new or different issue appears, so a dismissed notice never hides a fresh problem. Live alerts (API unreachable, WooCommerce inactive) remain non-dismissable.
-
-= 1.5.0 =
-* Real-time tracking webhooks: the plugin now auto-registers a webhook subscription with ShipBG on connect (no manual step) and receives pushed shipment/tracking updates instead of relying on polling.
-* Order updates on delivery events: shipment status, tracking timeline, and order notes are written from the pushed events; the order is matched by its ShipBG shipment id.
-* Hardened inbound webhook verification: signatures are validated with a timestamped HMAC scheme and a replay window.
 
 == Upgrade Notice ==
 

@@ -219,6 +219,20 @@ class OptimizedCheckoutPresentation {
 			return;
 		}
 
+		/**
+		 * Filters whether ShipBG should render its generic identity heading.
+		 *
+		 * Checkout builders may return false when their native fieldset owns
+		 * the equivalent heading.
+		 *
+		 * @param bool $render Whether to render the heading.
+		 *
+		 * @since 1.8.3
+		 */
+		if ( ! \apply_filters( 'shipbg_enhanced_checkout_render_identity_heading', true ) ) {
+			return;
+		}
+
 		echo '<h3 class="shipbg-enhanced-section-title shipbg-enhanced-section-title--identity">' . \esc_html__( 'Your details', 'shipbg-for-woocommerce' ) . '</h3>';
 	}
 

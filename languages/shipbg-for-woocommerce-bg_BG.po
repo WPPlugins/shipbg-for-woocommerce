@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: ShipBG for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-"
 "woocommerce\n"
-"POT-Creation-Date: 2026-07-15T21:32:24+00:00\n"
+"POT-Creation-Date: 2026-07-29T00:47:46+00:00\n"
 "PO-Revision-Date: 2026-07-07 10:55:00+0000\n"
 "Last-Translator: ShipBG Team <info@shipbg.com>\n"
 "Language-Team: Bulgarian <info@shipbg.com>\n"
@@ -59,14 +59,14 @@ msgid "You do not have permission to access this page."
 msgstr "Нямате права за достъп до тази страница."
 
 #: src/Admin/BulkOperationsPage.php:397 src/Admin/CarrierRoutingPage.php:205
-#: src/Admin/PricingRulesPage.php:237 src/API/RestController.php:49
+#: src/Admin/PricingRulesPage.php:238 src/API/RestController.php:49
 msgid "You do not have permission to access this resource."
 msgstr "Нямате права за достъп до този ресурс."
 
 #: src/Admin/BulkOperationsPage.php:416 src/Admin/BulkOperationsPage.php:443
-#: src/Admin/BulkOperationsPage.php:521 src/Admin/BulkOperationsPage.php:604
-#: src/Admin/BulkOperationsPage.php:671 src/Admin/BulkOperationsPage.php:719
-#: src/Admin/CarrierRoutingPage.php:301 src/Admin/PricingRulesPage.php:496
+#: src/Admin/BulkOperationsPage.php:521 src/Admin/BulkOperationsPage.php:598
+#: src/Admin/BulkOperationsPage.php:665 src/Admin/BulkOperationsPage.php:713
+#: src/Admin/CarrierRoutingPage.php:301 src/Admin/PricingRulesPage.php:497
 msgid "ShipBG API is not connected. Please configure your API credentials."
 msgstr ""
 "ShipBG API не е свързан. Моля, конфигурирайте вашите API данни за достъп."
@@ -74,7 +74,7 @@ msgstr ""
 #. translators: %d: WooCommerce order ID.
 #. translators: %d: Order ID
 #: src/Admin/BulkOperationsPage.php:455
-#: src/API/Endpoints/ShipmentsEndpoint.php:297
+#: src/API/Endpoints/ShipmentsEndpoint.php:292
 #, php-format
 msgid "Order #%d not found."
 msgstr "Поръчка #%d не е намерена."
@@ -83,7 +83,7 @@ msgstr "Поръчка #%d не е намерена."
 msgid "Shipment already exists."
 msgstr "Пратката вече съществува."
 
-#: src/Admin/BulkOperationsPage.php:531 src/Admin/BulkOperationsPage.php:729
+#: src/Admin/BulkOperationsPage.php:531 src/Admin/BulkOperationsPage.php:723
 msgid "shipment_ids must be a non-empty array."
 msgstr "shipment_ids трябва да е непразен масив."
 
@@ -94,48 +94,48 @@ msgid "Maximum %d shipments per batch."
 msgstr "Максимум %d пратки на партида."
 
 #. translators: %d: Number of selected orders.
-#: src/Admin/BulkOperationsPage.php:800 templates/admin/bulk-operations.php:92
+#: src/Admin/BulkOperationsPage.php:795 templates/admin/bulk-operations.php:92
 #, php-format
 msgid "%d selected"
 msgstr "%d избрани"
 
-#: src/Admin/BulkOperationsPage.php:801
+#: src/Admin/BulkOperationsPage.php:796
 msgid "No orders without shipments are selected."
 msgstr "Не са избрани поръчки без пратки."
 
-#: src/Admin/BulkOperationsPage.php:802
+#: src/Admin/BulkOperationsPage.php:797
 msgid "No orders with shipments are selected."
 msgstr "Не са избрани поръчки с пратки."
 
 #. translators: %d: Maximum batch size.
-#: src/Admin/BulkOperationsPage.php:805
+#: src/Admin/BulkOperationsPage.php:800
 #, php-format
 msgid "Cannot exceed %d shipments per batch."
 msgstr "Не може да надвишава %d пратки на партида."
 
 #. translators: 1: Number of succeeded shipments, 2: Number of failed shipments.
-#: src/Admin/BulkOperationsPage.php:809
+#: src/Admin/BulkOperationsPage.php:804
 #, php-format
 msgid "Shipment creation complete: %1$d succeeded, %2$d failed."
 msgstr "Създаването на пратки приключи: %1$d успешни, %2$d неуспешни."
 
-#: src/Admin/BulkOperationsPage.php:810
+#: src/Admin/BulkOperationsPage.php:805
 msgid "Failed to start batch label generation."
 msgstr "Неуспешно стартиране на масово генериране на етикети."
 
-#: src/Admin/BulkOperationsPage.php:811
+#: src/Admin/BulkOperationsPage.php:806
 msgid "Batch label generation completed successfully."
 msgstr "Масовото генериране на етикети приключи успешно."
 
-#: src/Admin/BulkOperationsPage.php:812
+#: src/Admin/BulkOperationsPage.php:807
 msgid "Batch completed with some failures. Check results below."
 msgstr "Партидата приключи с някои неуспехи. Вижте резултатите по-долу."
 
-#: src/Admin/BulkOperationsPage.php:813
+#: src/Admin/BulkOperationsPage.php:808
 msgid "Batch label generation failed."
 msgstr "Масовото генериране на етикети неуспешно."
 
-#: src/Admin/BulkOperationsPage.php:814
+#: src/Admin/BulkOperationsPage.php:809
 msgid "Batch polling timed out. Please refresh the page to check status."
 msgstr ""
 "Изтекло време за изчакване на партидата. Моля, презаредете страницата, за да "
@@ -144,13 +144,13 @@ msgstr ""
 #. translators: 1: Number of completed shipments, 2: Total number of shipments.
 #. translators: 1: completed orders count, 2: total selected orders count.
 #. translators: 1: completed count 2: total count.
-#: src/Admin/BulkOperationsPage.php:816 src/Admin/OrderBulkActions.php:217
-#: templates/admin/bulk-operations.php:210
+#: src/Admin/BulkOperationsPage.php:811 src/Admin/OrderBulkActions.php:226
+#: templates/admin/bulk-operations.php:215
 #, php-format
 msgid "%1$d / %2$d completed"
 msgstr "%1$d / %2$d завършени"
 
-#: src/Admin/BulkOperationsPage.php:817
+#: src/Admin/BulkOperationsPage.php:812
 msgid ""
 "Are you sure you want to cancel the selected shipments? This cannot be "
 "undone."
@@ -158,16 +158,16 @@ msgstr ""
 "Сигурни ли сте, че искате да анулирате избраните пратки? Това действие не "
 "може да бъде отменено."
 
-#: src/Admin/BulkOperationsPage.php:818
+#: src/Admin/BulkOperationsPage.php:813
 msgid "Selected shipments cancelled successfully."
 msgstr "Избраните пратки са анулирани успешно."
 
-#: src/Admin/BulkOperationsPage.php:819
+#: src/Admin/BulkOperationsPage.php:814
 msgid "Failed to cancel shipments."
 msgstr "Неуспешно анулиране на пратките."
 
-#: src/Admin/CarrierFieldLabels.php:26 src/Admin/CarrierFieldLabels.php:77
-#: src/Services/CarrierService.php:896
+#: src/Admin/CarrierFieldLabels.php:26 src/Admin/CarrierFieldLabels.php:75
+#: src/Services/CarrierService.php:902
 msgid "Sender Office"
 msgstr "Офис на изпращача"
 
@@ -179,20 +179,20 @@ msgstr "Офисът на Econt, в който оставяте пратките
 msgid "Receiver Office"
 msgstr "Офис на получателя"
 
-#: src/Admin/CarrierFieldLabels.php:29 src/Admin/CarrierFieldLabels.php:73
-#: src/Admin/CarrierFieldLabels.php:145 src/Admin/CarrierFieldLabels.php:205
-#: src/Services/CarrierService.php:882
+#: src/Admin/CarrierFieldLabels.php:29 src/Admin/CarrierFieldLabels.php:71
+#: src/Admin/CarrierFieldLabels.php:141 src/Admin/CarrierFieldLabels.php:201
+#: src/Services/CarrierService.php:888
 msgid "Send From"
 msgstr "Изпращане от"
 
-#: src/Admin/CarrierFieldLabels.php:30 src/Admin/CarrierFieldLabels.php:74
-#: src/Admin/CarrierFieldLabels.php:146 src/Admin/CarrierFieldLabels.php:206
+#: src/Admin/CarrierFieldLabels.php:30 src/Admin/CarrierFieldLabels.php:72
+#: src/Admin/CarrierFieldLabels.php:142 src/Admin/CarrierFieldLabels.php:202
 msgid "Address (courier pickup)"
 msgstr "Адрес (вземане от куриер)"
 
-#: src/Admin/CarrierFieldLabels.php:31 src/Admin/CarrierFieldLabels.php:75
-#: src/Admin/CarrierFieldLabels.php:147 src/Admin/CarrierFieldLabels.php:207
-#: src/Services/CarrierService.php:889
+#: src/Admin/CarrierFieldLabels.php:31 src/Admin/CarrierFieldLabels.php:73
+#: src/Admin/CarrierFieldLabels.php:143 src/Admin/CarrierFieldLabels.php:203
+#: src/Services/CarrierService.php:895
 msgid "Office (drop-off)"
 msgstr "Офис (оставяне)"
 
@@ -204,24 +204,24 @@ msgstr ""
 "Откъде Econt взема пратката — куриер от вашия адрес или вие я оставяте в "
 "офис на Econt."
 
-#: src/Admin/CarrierFieldLabels.php:33 src/Admin/CarrierFieldLabels.php:86
-#: src/Admin/CarrierFieldLabels.php:255
+#: src/Admin/CarrierFieldLabels.php:33 src/Admin/CarrierFieldLabels.php:84
+#: src/Admin/CarrierFieldLabels.php:251
 msgid "Shipping payer"
 msgstr "Платец на доставката"
 
-#: src/Admin/CarrierFieldLabels.php:34 src/Admin/CarrierFieldLabels.php:87
-#: src/Admin/CarrierFieldLabels.php:91 src/Admin/CarrierFieldLabels.php:95
-#: src/Admin/CarrierFieldLabels.php:256
+#: src/Admin/CarrierFieldLabels.php:34 src/Admin/CarrierFieldLabels.php:85
+#: src/Admin/CarrierFieldLabels.php:89 src/Admin/CarrierFieldLabels.php:93
+#: src/Admin/CarrierFieldLabels.php:252
 msgid "Sender (you pay)"
 msgstr "Изпращач (Вие плащате)"
 
-#: src/Admin/CarrierFieldLabels.php:35 src/Admin/CarrierFieldLabels.php:88
-#: src/Admin/CarrierFieldLabels.php:92 src/Admin/CarrierFieldLabels.php:96
-#: src/Admin/CarrierFieldLabels.php:257
+#: src/Admin/CarrierFieldLabels.php:35 src/Admin/CarrierFieldLabels.php:86
+#: src/Admin/CarrierFieldLabels.php:90 src/Admin/CarrierFieldLabels.php:94
+#: src/Admin/CarrierFieldLabels.php:253
 msgid "Recipient (client pays)"
 msgstr "Получател (клиентът плаща)"
 
-#: src/Admin/CarrierFieldLabels.php:36 src/Admin/CarrierFieldLabels.php:258
+#: src/Admin/CarrierFieldLabels.php:36 src/Admin/CarrierFieldLabels.php:254
 msgid "Who pays the courier charge — you or the customer."
 msgstr "Кой плаща куриерската такса — вие или клиентът."
 
@@ -229,7 +229,7 @@ msgstr "Кой плаща куриерската такса — вие или к
 msgid "Payment Method"
 msgstr "Начин на плащане"
 
-#: src/Admin/CarrierFieldLabels.php:38 src/Admin/CarrierFieldLabels.php:103
+#: src/Admin/CarrierFieldLabels.php:38 src/Admin/CarrierFieldLabels.php:101
 msgid "Cash"
 msgstr "В брой"
 
@@ -242,9 +242,9 @@ msgid "Voucher (sender only)"
 msgstr "Ваучер (само за изпращач)"
 
 #: src/Admin/CarrierFieldLabels.php:41 src/Admin/CarrierFieldLabels.php:46
-#: src/Admin/CarrierFieldLabels.php:49 src/Admin/CarrierFieldLabels.php:67
-#: src/Admin/CarrierFieldLabels.php:84 src/Admin/CarrierFieldLabels.php:105
-#: src/Admin/CarrierFieldLabels.php:262 src/Admin/CarrierSettings.php:134
+#: src/Admin/CarrierFieldLabels.php:49 src/Admin/CarrierFieldLabels.php:65
+#: src/Admin/CarrierFieldLabels.php:82 src/Admin/CarrierFieldLabels.php:103
+#: src/Admin/CarrierFieldLabels.php:258 src/Admin/CarrierSettings.php:134
 #: src/Admin/SetupWizard.php:445
 msgid "None"
 msgstr "Няма"
@@ -257,23 +257,23 @@ msgstr ""
 "Как се плаща куриерската такса: в брой при предаване, по вашия кредитен "
 "договор с Econt (с фактура) или с ваучер (само за подател)."
 
-#: src/Admin/CarrierFieldLabels.php:43 src/Admin/CarrierFieldLabels.php:81
-#: src/Admin/CarrierFieldLabels.php:259
+#: src/Admin/CarrierFieldLabels.php:43 src/Admin/CarrierFieldLabels.php:79
+#: src/Admin/CarrierFieldLabels.php:255
 msgid "Pay After"
 msgstr "Плати след"
 
-#: src/Admin/CarrierFieldLabels.php:44 src/Admin/CarrierFieldLabels.php:82
-#: src/Admin/CarrierFieldLabels.php:260
+#: src/Admin/CarrierFieldLabels.php:44 src/Admin/CarrierFieldLabels.php:80
+#: src/Admin/CarrierFieldLabels.php:256
 msgid "Inspect before paying"
 msgstr "Преглед преди плащане"
 
-#: src/Admin/CarrierFieldLabels.php:45 src/Admin/CarrierFieldLabels.php:83
-#: src/Admin/CarrierFieldLabels.php:261
+#: src/Admin/CarrierFieldLabels.php:45 src/Admin/CarrierFieldLabels.php:81
+#: src/Admin/CarrierFieldLabels.php:257
 msgid "Test before paying"
 msgstr "Тестване преди плащане"
 
-#: src/Admin/CarrierFieldLabels.php:47 src/Admin/CarrierFieldLabels.php:85
-#: src/Admin/CarrierFieldLabels.php:263
+#: src/Admin/CarrierFieldLabels.php:47 src/Admin/CarrierFieldLabels.php:83
+#: src/Admin/CarrierFieldLabels.php:259
 msgid ""
 "Let the recipient open or test the contents before paying. Leave None for "
 "normal delivery."
@@ -291,32 +291,20 @@ msgstr ""
 "Вашият договор за наложен платеж с Econt, по който се изплащат сумите от "
 "наложен платеж."
 
-#: src/Admin/CarrierFieldLabels.php:51 src/Admin/CarrierFieldLabels.php:114
-msgid "Include shipping price in COD"
-msgstr "Включване на цената за доставка в наложения платеж"
-
-#: src/Admin/CarrierFieldLabels.php:52 src/Admin/CarrierFieldLabels.php:115
-msgid ""
-"Add the shipping charge on top of the COD amount collected from the "
-"recipient."
-msgstr ""
-"Добавя цената на доставката към сумата на наложения платеж, събрана от "
-"получателя."
-
-#: src/Admin/CarrierFieldLabels.php:53 src/Admin/CarrierFieldLabels.php:157
-#: src/Admin/CarrierFieldLabels.php:217 src/Admin/CarrierFieldLabels.php:283
+#: src/Admin/CarrierFieldLabels.php:51 src/Admin/CarrierFieldLabels.php:153
+#: src/Admin/CarrierFieldLabels.php:213 src/Admin/CarrierFieldLabels.php:279
 msgid "Notify recipient by SMS"
 msgstr "Уведомяване на получателя по SMS"
 
-#: src/Admin/CarrierFieldLabels.php:54
+#: src/Admin/CarrierFieldLabels.php:52
 msgid "Econt sends the recipient an SMS with delivery details."
 msgstr "Econt изпраща на получателя SMS с детайли за доставката."
 
-#: src/Admin/CarrierFieldLabels.php:55 src/Admin/CarrierFieldLabels.php:118
+#: src/Admin/CarrierFieldLabels.php:53 src/Admin/CarrierFieldLabels.php:114
 msgid "Delivery to floor"
 msgstr "Доставка до етаж"
 
-#: src/Admin/CarrierFieldLabels.php:56 src/Admin/CarrierFieldLabels.php:119
+#: src/Admin/CarrierFieldLabels.php:54 src/Admin/CarrierFieldLabels.php:115
 msgid ""
 "Ask the courier to carry the parcel to the recipient's floor (surcharge may "
 "apply)."
@@ -324,72 +312,72 @@ msgstr ""
 "Помолете куриера да занесе пратката до етажа на получателя (възможна е "
 "допълнителна такса)."
 
-#: src/Admin/CarrierFieldLabels.php:57
+#: src/Admin/CarrierFieldLabels.php:55
 msgid "Delivery Time Window"
 msgstr "Времеви прозорец за доставка"
 
-#: src/Admin/CarrierFieldLabels.php:58
+#: src/Admin/CarrierFieldLabels.php:56
 msgid "Preferred delivery date and time for this shipment."
 msgstr "Предпочитани дата и час за доставка на тази пратка."
 
-#: src/Admin/CarrierFieldLabels.php:59
+#: src/Admin/CarrierFieldLabels.php:57
 msgid "Allow partial delivery"
 msgstr "Разреши частична доставка"
 
-#: src/Admin/CarrierFieldLabels.php:60
+#: src/Admin/CarrierFieldLabels.php:58
 msgid "Let the recipient accept only part of a multi-item shipment."
 msgstr ""
 "Позволете на получателя да приеме само част от пратка с няколко артикула."
 
-#: src/Admin/CarrierFieldLabels.php:61 src/Admin/CarrierFieldLabels.php:112
+#: src/Admin/CarrierFieldLabels.php:59 src/Admin/CarrierFieldLabels.php:110
 msgid "Saturday delivery"
 msgstr "Доставка в събота"
 
-#: src/Admin/CarrierFieldLabels.php:62
+#: src/Admin/CarrierFieldLabels.php:60
 msgid "Request Saturday delivery where Econt offers it (surcharge may apply)."
 msgstr ""
 "Заявете доставка в събота, където Econt предлага това (възможна е "
 "допълнителна такса)."
 
-#: src/Admin/CarrierFieldLabels.php:63
+#: src/Admin/CarrierFieldLabels.php:61
 msgid "Holiday Delivery"
 msgstr "Доставка в неработен ден"
 
-#: src/Admin/CarrierFieldLabels.php:64
+#: src/Admin/CarrierFieldLabels.php:62
 msgid "Workday"
 msgstr "Работен ден"
 
-#: src/Admin/CarrierFieldLabels.php:65
+#: src/Admin/CarrierFieldLabels.php:63
 msgid "Half-workday"
 msgstr "Половин работен ден"
 
-#: src/Admin/CarrierFieldLabels.php:66
+#: src/Admin/CarrierFieldLabels.php:64
 msgid "Holiday"
 msgstr "Неработен ден"
 
-#: src/Admin/CarrierFieldLabels.php:68
+#: src/Admin/CarrierFieldLabels.php:66
 msgid "Which kind of day the recipient prefers for delivery."
 msgstr "Какъв ден предпочита получателят за доставка."
 
-#: src/Admin/CarrierFieldLabels.php:69 src/Admin/CarrierFieldLabels.php:128
+#: src/Admin/CarrierFieldLabels.php:67 src/Admin/CarrierFieldLabels.php:124
 msgid "Label size"
 msgstr "Размер на етикета"
 
-#: src/Admin/CarrierFieldLabels.php:70 src/Admin/CarrierFieldLabels.php:129
+#: src/Admin/CarrierFieldLabels.php:68 src/Admin/CarrierFieldLabels.php:125
 msgid "A4"
 msgstr "A4"
 
-#: src/Admin/CarrierFieldLabels.php:71 src/Admin/CarrierFieldLabels.php:130
+#: src/Admin/CarrierFieldLabels.php:69 src/Admin/CarrierFieldLabels.php:126
 msgid "A6"
 msgstr "A6"
 
-#: src/Admin/CarrierFieldLabels.php:72
+#: src/Admin/CarrierFieldLabels.php:70
 msgid "Paper size for the printed Econt label — A4 sheet or A6 thermal."
 msgstr ""
 "Размер на хартията за печат на товарителницата на Econt — A4 лист или A6 "
 "термоетикет."
 
-#: src/Admin/CarrierFieldLabels.php:76
+#: src/Admin/CarrierFieldLabels.php:74
 msgid ""
 "Where Speedy collects the parcel — courier pickup from your address, or you "
 "drop it at a Speedy office."
@@ -397,15 +385,15 @@ msgstr ""
 "Откъде Speedy взема пратката — куриер от вашия адрес или вие я оставяте в "
 "офис на Speedy."
 
-#: src/Admin/CarrierFieldLabels.php:78
+#: src/Admin/CarrierFieldLabels.php:76
 msgid "The Speedy office you drop parcels at."
 msgstr "Офисът на Speedy, в който оставяте пратките."
 
-#: src/Admin/CarrierFieldLabels.php:79
+#: src/Admin/CarrierFieldLabels.php:77
 msgid "Sender email for notifications"
 msgstr "Имейл на изпращача за уведомления"
 
-#: src/Admin/CarrierFieldLabels.php:80
+#: src/Admin/CarrierFieldLabels.php:78
 msgid ""
 "Speedy sends shipment status notifications to this email (e.g. tracking "
 "updates). Leave empty to use your sender address email."
@@ -414,34 +402,34 @@ msgstr ""
 "проследяване). Оставете празно, за да се използва имейлът от адреса на "
 "изпращача."
 
-#: src/Admin/CarrierFieldLabels.php:89
+#: src/Admin/CarrierFieldLabels.php:87
 msgid "Who pays the courier (shipping) charge — you or the customer."
 msgstr "Кой плаща куриерската такса (доставка) — вие или клиентът."
 
-#: src/Admin/CarrierFieldLabels.php:90
+#: src/Admin/CarrierFieldLabels.php:88
 msgid "COD Fee Payer"
 msgstr "Платец на комисионата за наложен платеж"
 
-#: src/Admin/CarrierFieldLabels.php:93
+#: src/Admin/CarrierFieldLabels.php:91
 msgid "Who pays Speedy's cash-on-delivery handling fee — you or the customer."
 msgstr "Кой плаща таксата на Speedy за наложен платеж — вие или клиентът."
 
-#: src/Admin/CarrierFieldLabels.php:94
+#: src/Admin/CarrierFieldLabels.php:92
 msgid "Insurance Payer"
 msgstr "Платец на застраховката"
 
-#: src/Admin/CarrierFieldLabels.php:97
+#: src/Admin/CarrierFieldLabels.php:95
 msgid "Who pays the insurance (declared value) premium — you or the customer."
 msgstr ""
 "Кой плаща застрахователната премия (обявена стойност) — вие или клиентът."
 
-#: src/Admin/CarrierFieldLabels.php:98 src/Admin/CarrierFieldLabels.php:99
-#: src/Admin/CarrierFieldLabels.php:143 src/Admin/CarrierFieldLabels.php:201
-#: src/Admin/CarrierFieldLabels.php:264
+#: src/Admin/CarrierFieldLabels.php:96 src/Admin/CarrierFieldLabels.php:97
+#: src/Admin/CarrierFieldLabels.php:139 src/Admin/CarrierFieldLabels.php:197
+#: src/Admin/CarrierFieldLabels.php:260
 msgid "Declared value (insurance)"
 msgstr "Обявена стойност (застраховка)"
 
-#: src/Admin/CarrierFieldLabels.php:100
+#: src/Admin/CarrierFieldLabels.php:98
 msgid ""
 "Include the order value as insured value in Sameday quotes and shipments. "
 "The insurance premium is priced into checkout and metabox rates alike."
@@ -450,7 +438,7 @@ msgstr ""
 "оферти и пратки. Застрахователната премия се калкулира еднакво на checkout и "
 "в метабокса."
 
-#: src/Admin/CarrierFieldLabels.php:101
+#: src/Admin/CarrierFieldLabels.php:99
 msgid ""
 "Include the order goods value as Speedy declared value (insurance). The "
 "insurance premium is added to both checkout quotes and shipment prices."
@@ -459,15 +447,15 @@ msgstr ""
 "(застраховка) към Speedy. Премията за застраховката се добавя както към "
 "цените при поръчка, така и към цените на пратките."
 
-#: src/Admin/CarrierFieldLabels.php:102
+#: src/Admin/CarrierFieldLabels.php:100
 msgid "COD Processing"
 msgstr "Обработка на наложен платеж"
 
-#: src/Admin/CarrierFieldLabels.php:104
+#: src/Admin/CarrierFieldLabels.php:102
 msgid "Postal money transfer"
 msgstr "Пощенски паричен превод"
 
-#: src/Admin/CarrierFieldLabels.php:106
+#: src/Admin/CarrierFieldLabels.php:104
 msgid ""
 "How Speedy pays the collected COD out to you: cash or postal money transfer. "
 "Leave None for your account default."
@@ -475,136 +463,136 @@ msgstr ""
 "Как Speedy ви изплаща събрания наложен платеж: в брой или с пощенски паричен "
 "превод. Оставете „Без“ за стойността по подразбиране на акаунта ви."
 
-#: src/Admin/CarrierFieldLabels.php:107
+#: src/Admin/CarrierFieldLabels.php:105
 msgid "Package Type"
 msgstr "Тип опаковка"
 
-#: src/Admin/CarrierFieldLabels.php:108
+#: src/Admin/CarrierFieldLabels.php:106
 msgid "Box"
 msgstr "Кашон"
 
-#: src/Admin/CarrierFieldLabels.php:109
+#: src/Admin/CarrierFieldLabels.php:107
 msgid "Envelope"
 msgstr "Плик"
 
-#: src/Admin/CarrierFieldLabels.php:110
+#: src/Admin/CarrierFieldLabels.php:108
 msgid "Pallet"
 msgstr "Палет"
 
-#: src/Admin/CarrierFieldLabels.php:111
+#: src/Admin/CarrierFieldLabels.php:109
 msgid "Packaging type declared to Speedy."
 msgstr "Вид опаковка, деклариран към Speedy."
 
-#: src/Admin/CarrierFieldLabels.php:113
+#: src/Admin/CarrierFieldLabels.php:111
 msgid "Request Saturday delivery where Speedy offers it (surcharge may apply)."
 msgstr ""
 "Заявка за доставка в събота, където Speedy я предлага (възможна е "
 "допълнителна такса)."
 
-#: src/Admin/CarrierFieldLabels.php:116
+#: src/Admin/CarrierFieldLabels.php:112
 msgid "Forbid card payment"
 msgstr "Забрана на плащане с карта"
 
-#: src/Admin/CarrierFieldLabels.php:117
+#: src/Admin/CarrierFieldLabels.php:113
 msgid "Block the recipient from paying COD by card — cash only."
 msgstr ""
 "Забранете на получателя да плаща наложения платеж с карта — само в брой."
 
-#: src/Admin/CarrierFieldLabels.php:120
+#: src/Admin/CarrierFieldLabels.php:116
 msgid "Fixed time delivery"
 msgstr "Доставка във фиксиран час"
 
-#: src/Admin/CarrierFieldLabels.php:121
+#: src/Admin/CarrierFieldLabels.php:117
 msgid ""
 "Request delivery within a fixed time slot (per Speedy's allowed windows)."
 msgstr ""
 "Заявка за доставка във фиксиран часови интервал (според разрешените "
 "интервали на Speedy)."
 
-#: src/Admin/CarrierFieldLabels.php:122 templates/admin/order-metabox.php:372
+#: src/Admin/CarrierFieldLabels.php:118 templates/admin/order-metabox.php:360
 msgid "Fragile"
 msgstr "Чупливо"
 
-#: src/Admin/CarrierFieldLabels.php:123
+#: src/Admin/CarrierFieldLabels.php:119
 msgid "Mark the parcel as fragile for careful handling."
 msgstr "Маркирайте пратката като чуплива за внимателно боравене."
 
-#: src/Admin/CarrierFieldLabels.php:124
+#: src/Admin/CarrierFieldLabels.php:120
 msgid "Order Reference (ref1)"
 msgstr "Референция на поръчката (ref1)"
 
-#: src/Admin/CarrierFieldLabels.php:125
+#: src/Admin/CarrierFieldLabels.php:121
 msgid "Your own reference, printed on the Speedy label and shown in tracking."
 msgstr ""
 "Ваш собствен номер за справка, отпечатан върху товарителницата на Speedy и "
 "показван при проследяване."
 
-#: src/Admin/CarrierFieldLabels.php:126
+#: src/Admin/CarrierFieldLabels.php:122
 #: templates/admin/partials/speedy-parcels.php:25
 msgid "Multi-parcel breakdown"
 msgstr "Разбивка по няколко пратки"
 
-#: src/Admin/CarrierFieldLabels.php:127
+#: src/Admin/CarrierFieldLabels.php:123
 msgid ""
 "Split the shipment into multiple parcels with individual weights and sizes."
 msgstr "Разделете пратката на няколко колета с индивидуални тегла и размери."
 
-#: src/Admin/CarrierFieldLabels.php:131
+#: src/Admin/CarrierFieldLabels.php:127
 msgid "A4 (4×A6)"
 msgstr "A4 (4×A6)"
 
-#: src/Admin/CarrierFieldLabels.php:132
+#: src/Admin/CarrierFieldLabels.php:128
 msgid "Paper size for the printed Speedy label."
 msgstr "Размер на хартията за отпечатаната товарителница на Speedy."
 
-#: src/Admin/CarrierFieldLabels.php:133 src/Admin/CarrierFieldLabels.php:191
+#: src/Admin/CarrierFieldLabels.php:129 src/Admin/CarrierFieldLabels.php:187
 msgid "Shipment Content"
 msgstr "Съдържание на пратката"
 
-#: src/Admin/CarrierFieldLabels.php:134 src/Admin/CarrierFieldLabels.php:192
+#: src/Admin/CarrierFieldLabels.php:130 src/Admin/CarrierFieldLabels.php:188
 msgid "Free-text description of the contents for customs."
 msgstr "Свободно текстово описание на съдържанието за митницата."
 
-#: src/Admin/CarrierFieldLabels.php:135 src/Admin/CarrierFieldLabels.php:193
-#: templates/admin/order-metabox.php:652 templates/admin/order-metabox.php:786
+#: src/Admin/CarrierFieldLabels.php:131 src/Admin/CarrierFieldLabels.php:189
+#: templates/admin/order-metabox.php:640 templates/admin/order-metabox.php:774
 msgid "HS Tariff Code"
 msgstr "HS тарифен код"
 
-#: src/Admin/CarrierFieldLabels.php:136 src/Admin/CarrierFieldLabels.php:194
+#: src/Admin/CarrierFieldLabels.php:132 src/Admin/CarrierFieldLabels.php:190
 msgid "Default HS tariff code classifying the goods for customs."
 msgstr "HS тарифен код по подразбиране, класифициращ стоките за митницата."
 
-#: src/Admin/CarrierFieldLabels.php:137 src/Admin/CarrierFieldLabels.php:195
+#: src/Admin/CarrierFieldLabels.php:133 src/Admin/CarrierFieldLabels.php:191
 #: templates/admin/pricing-rules.php:36
 msgid "Priority"
 msgstr "Приоритет"
 
-#: src/Admin/CarrierFieldLabels.php:138 src/Admin/CarrierFieldLabels.php:196
+#: src/Admin/CarrierFieldLabels.php:134 src/Admin/CarrierFieldLabels.php:192
 msgid "Express"
 msgstr "Експрес"
 
-#: src/Admin/CarrierFieldLabels.php:139 src/Admin/CarrierFieldLabels.php:197
+#: src/Admin/CarrierFieldLabels.php:135 src/Admin/CarrierFieldLabels.php:193
 msgid "Economy"
 msgstr "Икономична"
 
-#: src/Admin/CarrierFieldLabels.php:140 src/Admin/CarrierFieldLabels.php:198
+#: src/Admin/CarrierFieldLabels.php:136 src/Admin/CarrierFieldLabels.php:194
 msgid "Service speed — Express or Economy."
 msgstr "Скорост на услугата — Експрес или Икономична."
 
-#: src/Admin/CarrierFieldLabels.php:141 src/Admin/CarrierFieldLabels.php:199
-#: templates/admin/order-metabox.php:669 templates/admin/order-metabox.php:803
+#: src/Admin/CarrierFieldLabels.php:137 src/Admin/CarrierFieldLabels.php:195
+#: templates/admin/order-metabox.php:657 templates/admin/order-metabox.php:791
 msgid "Country of Origin"
 msgstr "Страна на произход"
 
-#: src/Admin/CarrierFieldLabels.php:142 src/Admin/CarrierFieldLabels.php:200
+#: src/Admin/CarrierFieldLabels.php:138 src/Admin/CarrierFieldLabels.php:196
 msgid "Country where the goods were produced, for customs."
 msgstr "Държава, в която са произведени стоките, за митницата."
 
-#: src/Admin/CarrierFieldLabels.php:144 src/Admin/CarrierFieldLabels.php:202
+#: src/Admin/CarrierFieldLabels.php:140 src/Admin/CarrierFieldLabels.php:198
 msgid "Insure the shipment for its declared value."
 msgstr "Застраховайте пратката за нейната обявена стойност."
 
-#: src/Admin/CarrierFieldLabels.php:148
+#: src/Admin/CarrierFieldLabels.php:144
 msgid ""
 "Where PostOne collects the parcel — courier pickup from your address, or you "
 "drop it at a PostOne office."
@@ -612,177 +600,177 @@ msgstr ""
 "Откъде PostOne взема пратката — куриер от вашия адрес или вие я оставяте в "
 "офис на PostOne."
 
-#: src/Admin/CarrierFieldLabels.php:149 src/Admin/CarrierFieldLabels.php:209
+#: src/Admin/CarrierFieldLabels.php:145 src/Admin/CarrierFieldLabels.php:205
 msgid "Regulated Goods"
 msgstr "Регулирани стоки"
 
-#: src/Admin/CarrierFieldLabels.php:150 src/Admin/CarrierFieldLabels.php:210
+#: src/Admin/CarrierFieldLabels.php:146 src/Admin/CarrierFieldLabels.php:206
 msgid "LQ — Liquids & Gels (non-flammable)"
 msgstr "LQ — Течности и гелове (незапалими)"
 
-#: src/Admin/CarrierFieldLabels.php:151 src/Admin/CarrierFieldLabels.php:211
+#: src/Admin/CarrierFieldLabels.php:147 src/Admin/CarrierFieldLabels.php:207
 msgid "FL — Flammable liquids"
 msgstr "FL — Запалими течности"
 
-#: src/Admin/CarrierFieldLabels.php:152 src/Admin/CarrierFieldLabels.php:212
+#: src/Admin/CarrierFieldLabels.php:148 src/Admin/CarrierFieldLabels.php:208
 msgid "BN — Batteries (non-lithium)"
 msgstr "BN — Батерии (не-литиеви)"
 
-#: src/Admin/CarrierFieldLabels.php:153 src/Admin/CarrierFieldLabels.php:213
+#: src/Admin/CarrierFieldLabels.php:149 src/Admin/CarrierFieldLabels.php:209
 msgid "BL — Batteries (lithium)"
 msgstr "BL — Батерии (литиеви)"
 
-#: src/Admin/CarrierFieldLabels.php:154 src/Admin/CarrierFieldLabels.php:214
+#: src/Admin/CarrierFieldLabels.php:150 src/Admin/CarrierFieldLabels.php:210
 msgid "AE — Aerosols"
 msgstr "AE — Аерозоли"
 
-#: src/Admin/CarrierFieldLabels.php:155 src/Admin/CarrierFieldLabels.php:215
+#: src/Admin/CarrierFieldLabels.php:151 src/Admin/CarrierFieldLabels.php:211
 msgid "— None —"
 msgstr "— Няма —"
 
-#: src/Admin/CarrierFieldLabels.php:156 src/Admin/CarrierFieldLabels.php:216
+#: src/Admin/CarrierFieldLabels.php:152 src/Admin/CarrierFieldLabels.php:212
 msgid "Dangerous-goods class, if any. Leave None for normal goods."
 msgstr ""
 "Клас опасни товари, ако има такива. Оставете „Без“ за обикновени стоки."
 
-#: src/Admin/CarrierFieldLabels.php:158
+#: src/Admin/CarrierFieldLabels.php:154
 msgid "PostOne notifies the recipient about the shipment."
 msgstr "PostOne уведомява получателя за пратката."
 
-#: src/Admin/CarrierFieldLabels.php:159 src/Admin/CarrierFieldLabels.php:219
+#: src/Admin/CarrierFieldLabels.php:155 src/Admin/CarrierFieldLabels.php:215
 msgid "Unit Value Currency"
 msgstr "Валута на единичната стойност"
 
-#: src/Admin/CarrierFieldLabels.php:160 src/Admin/CarrierFieldLabels.php:220
+#: src/Admin/CarrierFieldLabels.php:156 src/Admin/CarrierFieldLabels.php:216
 msgid "BGN"
 msgstr "BGN"
 
-#: src/Admin/CarrierFieldLabels.php:161 src/Admin/CarrierFieldLabels.php:221
+#: src/Admin/CarrierFieldLabels.php:157 src/Admin/CarrierFieldLabels.php:217
 msgid "EUR"
 msgstr "EUR"
 
-#: src/Admin/CarrierFieldLabels.php:162 src/Admin/CarrierFieldLabels.php:222
+#: src/Admin/CarrierFieldLabels.php:158 src/Admin/CarrierFieldLabels.php:218
 msgid "USD"
 msgstr "USD"
 
-#: src/Admin/CarrierFieldLabels.php:163 src/Admin/CarrierFieldLabels.php:223
+#: src/Admin/CarrierFieldLabels.php:159 src/Admin/CarrierFieldLabels.php:219
 msgid "GBP"
 msgstr "GBP"
 
-#: src/Admin/CarrierFieldLabels.php:164 src/Admin/CarrierFieldLabels.php:224
+#: src/Admin/CarrierFieldLabels.php:160 src/Admin/CarrierFieldLabels.php:220
 msgid "CHF"
 msgstr "CHF"
 
-#: src/Admin/CarrierFieldLabels.php:165 src/Admin/CarrierFieldLabels.php:225
+#: src/Admin/CarrierFieldLabels.php:161 src/Admin/CarrierFieldLabels.php:221
 msgid "JPY"
 msgstr "JPY"
 
-#: src/Admin/CarrierFieldLabels.php:166 src/Admin/CarrierFieldLabels.php:226
+#: src/Admin/CarrierFieldLabels.php:162 src/Admin/CarrierFieldLabels.php:222
 msgid "RUB"
 msgstr "RUB"
 
-#: src/Admin/CarrierFieldLabels.php:167 src/Admin/CarrierFieldLabels.php:227
+#: src/Admin/CarrierFieldLabels.php:163 src/Admin/CarrierFieldLabels.php:223
 msgid "Currency of the declared item value in customs data."
 msgstr "Валута на обявената стойност на стоката в митническите данни."
 
-#: src/Admin/CarrierFieldLabels.php:168 src/Admin/CarrierFieldLabels.php:228
+#: src/Admin/CarrierFieldLabels.php:164 src/Admin/CarrierFieldLabels.php:224
 msgid "Goods Type"
 msgstr "Тип стоки"
 
-#: src/Admin/CarrierFieldLabels.php:169 src/Admin/CarrierFieldLabels.php:229
+#: src/Admin/CarrierFieldLabels.php:165 src/Admin/CarrierFieldLabels.php:225
 msgid "Goods"
 msgstr "Стоки"
 
-#: src/Admin/CarrierFieldLabels.php:170 src/Admin/CarrierFieldLabels.php:230
+#: src/Admin/CarrierFieldLabels.php:166 src/Admin/CarrierFieldLabels.php:226
 msgid "Sample"
 msgstr "Мостра"
 
-#: src/Admin/CarrierFieldLabels.php:171 src/Admin/CarrierFieldLabels.php:231
+#: src/Admin/CarrierFieldLabels.php:167 src/Admin/CarrierFieldLabels.php:227
 msgid "Documents"
 msgstr "Документи"
 
-#: src/Admin/CarrierFieldLabels.php:172 src/Admin/CarrierFieldLabels.php:232
+#: src/Admin/CarrierFieldLabels.php:168 src/Admin/CarrierFieldLabels.php:228
 msgid "Gift"
 msgstr "Подарък"
 
-#: src/Admin/CarrierFieldLabels.php:173 src/Admin/CarrierFieldLabels.php:233
+#: src/Admin/CarrierFieldLabels.php:169 src/Admin/CarrierFieldLabels.php:229
 msgid "Customs category of the shipment contents."
 msgstr "Митническа категория на съдържанието на пратката."
 
-#: src/Admin/CarrierFieldLabels.php:174 src/Admin/CarrierFieldLabels.php:234
+#: src/Admin/CarrierFieldLabels.php:170 src/Admin/CarrierFieldLabels.php:230
 msgid "Terms of Delivery"
 msgstr "Условия за доставка"
 
-#: src/Admin/CarrierFieldLabels.php:175 src/Admin/CarrierFieldLabels.php:235
+#: src/Admin/CarrierFieldLabels.php:171 src/Admin/CarrierFieldLabels.php:231
 msgid "DAP (Delivered at Place)"
 msgstr "DAP (Доставено на място)"
 
-#: src/Admin/CarrierFieldLabels.php:176 src/Admin/CarrierFieldLabels.php:236
+#: src/Admin/CarrierFieldLabels.php:172 src/Admin/CarrierFieldLabels.php:232
 msgid "DDP (Delivered Duty Paid)"
 msgstr "DDP (Доставено с платени мита)"
 
-#: src/Admin/CarrierFieldLabels.php:177 src/Admin/CarrierFieldLabels.php:237
+#: src/Admin/CarrierFieldLabels.php:173 src/Admin/CarrierFieldLabels.php:233
 msgid "EXW (Ex Works)"
 msgstr "EXW (От завода)"
 
-#: src/Admin/CarrierFieldLabels.php:178 src/Admin/CarrierFieldLabels.php:238
+#: src/Admin/CarrierFieldLabels.php:174 src/Admin/CarrierFieldLabels.php:234
 msgid "FCA (Free Carrier)"
 msgstr "FCA (Свободно превозно средство)"
 
-#: src/Admin/CarrierFieldLabels.php:179 src/Admin/CarrierFieldLabels.php:239
+#: src/Admin/CarrierFieldLabels.php:175 src/Admin/CarrierFieldLabels.php:235
 msgid "FAS (Free Alongside Ship)"
 msgstr "FAS (Свободно край кораба)"
 
-#: src/Admin/CarrierFieldLabels.php:180 src/Admin/CarrierFieldLabels.php:240
+#: src/Admin/CarrierFieldLabels.php:176 src/Admin/CarrierFieldLabels.php:236
 msgid "FOB (Free on Board)"
 msgstr "FOB (Свободно на борда)"
 
-#: src/Admin/CarrierFieldLabels.php:181 src/Admin/CarrierFieldLabels.php:241
+#: src/Admin/CarrierFieldLabels.php:177 src/Admin/CarrierFieldLabels.php:237
 msgid "CFR (Cost and Freight)"
 msgstr "CFR (Разходи и товар)"
 
-#: src/Admin/CarrierFieldLabels.php:182 src/Admin/CarrierFieldLabels.php:242
+#: src/Admin/CarrierFieldLabels.php:178 src/Admin/CarrierFieldLabels.php:238
 msgid "CIF (Cost, Insurance & Freight)"
 msgstr "CIF (Разходи, застраховка и товар)"
 
-#: src/Admin/CarrierFieldLabels.php:183 src/Admin/CarrierFieldLabels.php:243
+#: src/Admin/CarrierFieldLabels.php:179 src/Admin/CarrierFieldLabels.php:239
 msgid "CPT (Carriage Paid To)"
 msgstr "CPT (Превоз платено до)"
 
-#: src/Admin/CarrierFieldLabels.php:184 src/Admin/CarrierFieldLabels.php:244
+#: src/Admin/CarrierFieldLabels.php:180 src/Admin/CarrierFieldLabels.php:240
 msgid "CIP (Carriage & Insurance Paid)"
 msgstr "CIP (Превоз и застраховка платени)"
 
-#: src/Admin/CarrierFieldLabels.php:185 src/Admin/CarrierFieldLabels.php:245
+#: src/Admin/CarrierFieldLabels.php:181 src/Admin/CarrierFieldLabels.php:241
 msgid "DAT (Delivered at Terminal)"
 msgstr "DAT (Доставено на терминал)"
 
-#: src/Admin/CarrierFieldLabels.php:186 src/Admin/CarrierFieldLabels.php:246
+#: src/Admin/CarrierFieldLabels.php:182 src/Admin/CarrierFieldLabels.php:242
 msgid "Incoterms rule for who pays duties and taxes."
 msgstr "Правило Incoterms за това кой плаща митата и данъците."
 
-#: src/Admin/CarrierFieldLabels.php:187 src/Admin/CarrierFieldLabels.php:247
+#: src/Admin/CarrierFieldLabels.php:183 src/Admin/CarrierFieldLabels.php:243
 msgid "Local VAT Number"
 msgstr "Местен ДДС номер"
 
-#: src/Admin/CarrierFieldLabels.php:188 src/Admin/CarrierFieldLabels.php:248
+#: src/Admin/CarrierFieldLabels.php:184 src/Admin/CarrierFieldLabels.php:244
 msgid "Your VAT number, sent in customs data for international shipments."
 msgstr ""
 "Вашият ДДС номер, изпращан в митническите данни за международни пратки."
 
-#: src/Admin/CarrierFieldLabels.php:189 src/Admin/CarrierFieldLabels.php:249
+#: src/Admin/CarrierFieldLabels.php:185 src/Admin/CarrierFieldLabels.php:245
 msgid "Receiver VAT Number"
 msgstr "ДДС номер на получателя"
 
-#: src/Admin/CarrierFieldLabels.php:190 src/Admin/CarrierFieldLabels.php:250
+#: src/Admin/CarrierFieldLabels.php:186 src/Admin/CarrierFieldLabels.php:246
 msgid "The recipient's VAT number, when customs requires it."
 msgstr "ДДС номерът на получателя, когато митницата го изисква."
 
-#: src/Admin/CarrierFieldLabels.php:203 templates/admin/order-metabox.php:780
+#: src/Admin/CarrierFieldLabels.php:199 templates/admin/order-metabox.php:768
 msgid "COD method"
 msgstr "Метод за наложен платеж"
 
-#: src/Admin/CarrierFieldLabels.php:204
+#: src/Admin/CarrierFieldLabels.php:200
 msgid ""
 "How Direx collects the cash-on-delivery amount (Cash, POS, or Cash+POS). "
 "Required for COD shipments."
@@ -790,7 +778,7 @@ msgstr ""
 "Как Direx събира сумата при наложен платеж (в брой, ПОС или в брой+ПОС). "
 "Задължително за пратки с наложен платеж."
 
-#: src/Admin/CarrierFieldLabels.php:208
+#: src/Admin/CarrierFieldLabels.php:204
 msgid ""
 "Where Direx collects the parcel — courier pickup from your address, or you "
 "drop it at a Direx office."
@@ -798,27 +786,27 @@ msgstr ""
 "Откъде Direx взема пратката — куриерско вземане от вашия адрес или предаване "
 "в офис на Direx."
 
-#: src/Admin/CarrierFieldLabels.php:218
+#: src/Admin/CarrierFieldLabels.php:214
 msgid "Direx notifies the recipient about the shipment."
 msgstr "Direx уведомява получателя за пратката."
 
-#: src/Admin/CarrierFieldLabels.php:251 templates/admin/order-metabox.php:155
+#: src/Admin/CarrierFieldLabels.php:247 templates/admin/order-metabox.php:157
 msgid "Service Type"
 msgstr "Тип услуга"
 
-#: src/Admin/CarrierFieldLabels.php:252
+#: src/Admin/CarrierFieldLabels.php:248
 msgid "Standard"
 msgstr "Стандартна"
 
-#: src/Admin/CarrierFieldLabels.php:253
+#: src/Admin/CarrierFieldLabels.php:249
 msgid "Express (requires contract)"
 msgstr "Експресна (изисква договор)"
 
-#: src/Admin/CarrierFieldLabels.php:254
+#: src/Admin/CarrierFieldLabels.php:250
 msgid "Pigeon service level — Express requires a contract."
 msgstr "Ниво на услугата на Pigeon — Експрес изисква договор."
 
-#: src/Admin/CarrierFieldLabels.php:265
+#: src/Admin/CarrierFieldLabels.php:261
 msgid ""
 "Insure the shipment for the order value. Pigeon adds an insurance premium to "
 "the rate."
@@ -826,35 +814,35 @@ msgstr ""
 "Застраховайте пратката за стойността на поръчката. Pigeon добавя "
 "застрахователна премия към цената."
 
-#: src/Admin/CarrierFieldLabels.php:266
+#: src/Admin/CarrierFieldLabels.php:262
 msgid "Return at my expense"
 msgstr "Връщане за моя сметка"
 
-#: src/Admin/CarrierFieldLabels.php:267
+#: src/Admin/CarrierFieldLabels.php:263
 msgid "If the parcel is returned, you cover the return shipping cost."
 msgstr "Ако пратката бъде върната, вие поемате разходите за обратна доставка."
 
-#: src/Admin/CarrierFieldLabels.php:268
+#: src/Admin/CarrierFieldLabels.php:264
 msgid "Additional Services"
 msgstr "Допълнителни услуги"
 
-#: src/Admin/CarrierFieldLabels.php:269
+#: src/Admin/CarrierFieldLabels.php:265
 msgid "Extra Pigeon services to add to the shipment."
 msgstr "Допълнителни услуги на Pigeon, които да добавите към пратката."
 
-#: src/Admin/CarrierFieldLabels.php:270
+#: src/Admin/CarrierFieldLabels.php:266
 msgid "Default Payment Mode"
 msgstr "Начин на плащане по подразбиране"
 
-#: src/Admin/CarrierFieldLabels.php:271
+#: src/Admin/CarrierFieldLabels.php:267
 msgid "Prepaid (sender pays)"
 msgstr "Предплатено (плаща изпращачът)"
 
-#: src/Admin/CarrierFieldLabels.php:272
+#: src/Admin/CarrierFieldLabels.php:268
 msgid "Cash on delivery"
 msgstr "Наложен платеж"
 
-#: src/Admin/CarrierFieldLabels.php:273
+#: src/Admin/CarrierFieldLabels.php:269
 msgid ""
 "Cash on delivery tells BoxNow to collect payment at the locker. COD requires "
 "a COD-eligible BoxNow account — contact BoxNow to enable it first."
@@ -862,48 +850,48 @@ msgstr ""
 "Наложеният платеж указва на BoxNow да събере плащането на автомата. Изисква "
 "акаунт с активиран наложен платеж в BoxNow — първо се свържете с тях."
 
-#: src/Admin/CarrierFieldLabels.php:274
+#: src/Admin/CarrierFieldLabels.php:270
 msgid "Default Parcel Size"
 msgstr "Размер на пратката по подразбиране"
 
-#: src/Admin/CarrierFieldLabels.php:275
+#: src/Admin/CarrierFieldLabels.php:271
 msgid "Small — 8×45×60 cm"
 msgstr "Малък — 8×45×60 см"
 
-#: src/Admin/CarrierFieldLabels.php:276
+#: src/Admin/CarrierFieldLabels.php:272
 msgid "Medium — 17×45×60 cm"
 msgstr "Среден — 17×45×60 см"
 
-#: src/Admin/CarrierFieldLabels.php:277
+#: src/Admin/CarrierFieldLabels.php:273
 msgid "Large — 36×45×60 cm"
 msgstr "Голям — 36×45×60 см"
 
-#: src/Admin/CarrierFieldLabels.php:278
+#: src/Admin/CarrierFieldLabels.php:274
 msgid "Default locker compartment size to reserve (S/M/L)."
 msgstr "Размер на клетката за резервиране по подразбиране (S/M/L)."
 
-#: src/Admin/CarrierFieldLabels.php:279
+#: src/Admin/CarrierFieldLabels.php:275
 msgid "Allow Returns"
 msgstr "Позволи връщания"
 
-#: src/Admin/CarrierFieldLabels.php:280
+#: src/Admin/CarrierFieldLabels.php:276
 msgid ""
 "Allow the customer to return the parcel through the BoxNow locker network."
 msgstr ""
 "Позволете на клиента да върне пратката чрез мрежата от автомати на BoxNow."
 
-#: src/Admin/CarrierFieldLabels.php:281
+#: src/Admin/CarrierFieldLabels.php:277
 msgid "Notify recipient by email"
 msgstr "Уведомяване на получателя по имейл"
 
-#: src/Admin/CarrierFieldLabels.php:282
+#: src/Admin/CarrierFieldLabels.php:278
 msgid ""
 "Email the recipient when the parcel is accepted into the BoxNow network."
 msgstr ""
 "Изпратете имейл на получателя, когато пратката бъде приета в мрежата на "
 "BoxNow."
 
-#: src/Admin/CarrierFieldLabels.php:284
+#: src/Admin/CarrierFieldLabels.php:280
 msgid "SMS the recipient when the parcel is accepted into the BoxNow network."
 msgstr ""
 "Изпратете SMS на получателя, когато пратката бъде приета в мрежата на BoxNow."
@@ -926,11 +914,11 @@ msgstr ""
 "ShipBG API не е свързан. Маршрутизирането на куриерите не може да се "
 "редактира."
 
-#: src/Admin/CarrierRoutingPage.php:373 src/Admin/PricingRulesPage.php:559
+#: src/Admin/CarrierRoutingPage.php:373 src/Admin/PricingRulesPage.php:592
 msgid "Saving…"
 msgstr "Запазване…"
 
-#: src/Admin/CarrierRoutingPage.php:374 src/Admin/PricingRulesPage.php:560
+#: src/Admin/CarrierRoutingPage.php:374 src/Admin/PricingRulesPage.php:593
 msgid "Saved"
 msgstr "Запазено"
 
@@ -971,7 +959,7 @@ msgstr "Запази и свържи"
 msgid "Test Connection"
 msgstr "Тестване на връзката"
 
-#: src/Admin/CarrierSettings.php:117 src/Admin/OrderBulkActions.php:215
+#: src/Admin/CarrierSettings.php:117 src/Admin/OrderBulkActions.php:224
 msgid "An error occurred."
 msgstr "Възникна грешка."
 
@@ -1003,7 +991,7 @@ msgstr "Неуспешно обновяване на статуса на кур�
 msgid "— Select sender contract —"
 msgstr "— Изберете договор за подател —"
 
-#: src/Admin/CarrierSettings.php:124 src/Services/CarrierService.php:695
+#: src/Admin/CarrierSettings.php:124 src/Services/CarrierService.php:701
 msgid "Send as private person"
 msgstr "Изпращане като частно лице"
 
@@ -1051,7 +1039,7 @@ msgstr "Неуспешно зареждане на договорите на Eco
 msgid "Failed to load Sameday pickup points."
 msgstr "Неуспешно зареждане на пунктовете за вземане на Sameday."
 
-#: src/Admin/CarrierSettings.php:137 src/API/Endpoints/CarriersEndpoint.php:376
+#: src/Admin/CarrierSettings.php:137 src/API/Endpoints/CarriersEndpoint.php:377
 msgid "Select at least one carrier service offered by your contract."
 msgstr "Изберете поне една куриерска услуга, включена във вашия договор."
 
@@ -1076,16 +1064,15 @@ msgstr ""
 #: src/Frontend/ShippingDetailsDisplay.php:123
 #: templates/admin/bulk-operations.php:55
 #: templates/admin/bulk-operations.php:109
-#: templates/admin/order-metabox.php:126 templates/admin/order-metabox.php:993
-#: templates/admin/order-metabox.php:1009
-#: templates/admin/order-metabox.php:1185
+#: templates/admin/order-metabox.php:128 templates/admin/order-metabox.php:981
+#: templates/admin/order-metabox.php:997 templates/admin/order-metabox.php:1173
 #: templates/emails/shipbg-tracking.php:49
 msgid "Carrier"
 msgstr "Куриер"
 
 #: src/Admin/CarrierSettings.php:240 templates/admin/bulk-operations.php:45
-#: templates/admin/bulk-operations.php:224
-#: templates/admin/order-metabox.php:1167
+#: templates/admin/bulk-operations.php:229
+#: templates/admin/order-metabox.php:1155
 msgid "Status"
 msgstr "Статус"
 
@@ -1094,7 +1081,7 @@ msgid "Actions"
 msgstr "Действия"
 
 #: src/Admin/CarrierSettings.php:276 src/Admin/CarrierSettings.php:349
-#: templates/admin/order-metabox.php:139
+#: templates/admin/order-metabox.php:141
 msgid "Sandbox"
 msgstr "Sandbox"
 
@@ -1153,7 +1140,7 @@ msgstr "Първо запазете и свържете акаунта, за д�
 msgid "— Select —"
 msgstr "— Изберете —"
 
-#: src/Admin/CarrierSettings.php:799 src/Services/CarrierService.php:690
+#: src/Admin/CarrierSettings.php:799 src/Services/CarrierService.php:696
 msgid "Sender Contract"
 msgstr "Договор на изпращача"
 
@@ -1161,7 +1148,7 @@ msgstr "Договор на изпращача"
 msgid "— Loading contracts… —"
 msgstr "— Зареждане на договори… —"
 
-#: src/Admin/CarrierSettings.php:831 src/Services/CarrierService.php:754
+#: src/Admin/CarrierSettings.php:831 src/Services/CarrierService.php:760
 msgid "Sender Warehouse"
 msgstr "Склад на изпращача"
 
@@ -1249,33 +1236,33 @@ msgstr "Изберете държави"
 msgid "ShipBG: carrier fields unavailable — check the API connection."
 msgstr "ShipBG: полетата на куриера не са налични — проверете връзката с API."
 
-#: src/Admin/CarrierSettings.php:1309 templates/admin/order-metabox.php:415
+#: src/Admin/CarrierSettings.php:1309 templates/admin/order-metabox.php:403
 #: templates/admin/pricing-rules.php:37 templates/admin/pricing-rules.php:82
 msgid "Name"
 msgstr "Име"
 
-#: src/Admin/CarrierSettings.php:1310 templates/admin/order-metabox.php:433
+#: src/Admin/CarrierSettings.php:1310 templates/admin/order-metabox.php:421
 msgid "Company"
 msgstr "Фирма"
 
 #: src/Admin/CarrierSettings.php:1311 src/Admin/SetupWizard.php:400
-#: templates/admin/order-metabox.php:421
+#: templates/admin/order-metabox.php:409
 msgid "Phone"
 msgstr "Телефон"
 
-#: src/Admin/CarrierSettings.php:1312 templates/admin/order-metabox.php:427
+#: src/Admin/CarrierSettings.php:1312 templates/admin/order-metabox.php:415
 #: templates/admin/partials/concierge-offer.php:87
 msgid "Email"
 msgstr "Имейл"
 
 #: src/Admin/CarrierSettings.php:1313 src/Admin/CheckoutFieldsNotice.php:461
-#: src/Admin/SetupWizard.php:391 templates/admin/order-metabox.php:461
+#: src/Admin/SetupWizard.php:391 templates/admin/order-metabox.php:449
 msgid "Country"
 msgstr "Държава"
 
 #: src/Admin/CarrierSettings.php:1314 src/Admin/CheckoutFieldsNotice.php:450
-#: src/Admin/OrderMetaBox.php:1412 src/Admin/OrderMetaBox.php:1416
-#: src/Admin/SetupWizard.php:394 templates/admin/order-metabox.php:450
+#: src/Admin/OrderMetaBox.php:1434 src/Admin/OrderMetaBox.php:1438
+#: src/Admin/SetupWizard.php:394 templates/admin/order-metabox.php:438
 msgid "City"
 msgstr "Град"
 
@@ -1283,7 +1270,7 @@ msgstr "Град"
 msgid "Postal Code"
 msgstr "Пощенски код"
 
-#: src/Admin/CarrierSettings.php:1316 src/Admin/OrderMetaBox.php:1420
+#: src/Admin/CarrierSettings.php:1316 src/Admin/OrderMetaBox.php:1442
 #: src/Admin/SetupWizard.php:398
 msgid "Street"
 msgstr "Улица"
@@ -1297,7 +1284,8 @@ msgstr "Номер на улицата"
 msgid "Bulgaria"
 msgstr "България"
 
-#: src/Admin/CarrierSettings.php:1348 src/Admin/SetupWizard.php:442
+#: src/Admin/CarrierSettings.php:1348 src/Admin/CarrierSettings.php:1722
+#: src/Admin/CarrierSettings.php:1725 src/Admin/SetupWizard.php:442
 msgid "Select country"
 msgstr "Изберете държава"
 
@@ -1313,42 +1301,50 @@ msgstr "Договор за наложен платеж"
 msgid "Select COD collection agreement from your Econt profile."
 msgstr "Изберете договор за събиране на наложен платеж от вашия Econt профил."
 
-#: src/Admin/CarrierSettings.php:1456 src/Admin/CarrierSettings.php:1462
-#: templates/admin/order-metabox.php:648 templates/admin/order-metabox.php:776
+#: src/Admin/CarrierSettings.php:1462 src/Admin/CarrierSettings.php:1468
+#: templates/admin/order-metabox.php:636 templates/admin/order-metabox.php:764
 msgid "— No insurance —"
 msgstr "— Без застраховка —"
 
-#: src/Admin/CarrierSettings.php:1468
+#: src/Admin/CarrierSettings.php:1474
 msgid "— No COD method —"
 msgstr "— Без метод за НП —"
 
-#: src/Admin/CarrierSettings.php:1824
+#: src/Admin/CarrierSettings.php:1725
+msgid "Country list unavailable"
+msgstr "Списъкът с държави не е наличен"
+
+#: src/Admin/CarrierSettings.php:1733
+msgid "Reload the page and try again."
+msgstr "Презаредете страницата и опитайте отново."
+
+#: src/Admin/CarrierSettings.php:1886
 msgid "— Loading agreements… —"
 msgstr "— Зареждане на договори… —"
 
-#: src/Admin/CarrierSettings.php:1894
+#: src/Admin/CarrierSettings.php:1956
 msgid "Cash on Delivery"
 msgstr "Наложен платеж"
 
-#: src/Admin/CarrierSettings.php:1907
+#: src/Admin/CarrierSettings.php:1969
 msgid "Enable COD for BoxNow (requires BoxNow contract with COD)"
 msgstr ""
 "Активиране на наложен платеж за BoxNow (изисква договор с BoxNow за наложен "
 "платеж)"
 
-#: src/Admin/CarrierSettings.php:1925
+#: src/Admin/CarrierSettings.php:1987
 msgid "BoxNow Settings"
 msgstr "BoxNow настройки"
 
-#: src/Admin/CarrierSettings.php:1926
+#: src/Admin/CarrierSettings.php:1988
 msgid "Configure BoxNow-specific options for this account."
 msgstr "Конфигуриране на специфични за BoxNow опции за този акаунт."
 
-#: src/Admin/CarrierSettings.php:1932
+#: src/Admin/CarrierSettings.php:1994
 msgid "PostOne Shipment Defaults"
 msgstr "PostOne стойности по подразбиране за пратки"
 
-#: src/Admin/CarrierSettings.php:1933
+#: src/Admin/CarrierSettings.php:1995
 msgid ""
 "Default options applied to all PostOne shipments. These can be overridden "
 "per order."
@@ -1356,11 +1352,11 @@ msgstr ""
 "Опции по подразбиране за всички пратки с PostOne. Могат да бъдат променяни "
 "за всяка поръчка."
 
-#: src/Admin/CarrierSettings.php:1939
+#: src/Admin/CarrierSettings.php:2001
 msgid "Direx Shipment Defaults"
 msgstr "Direx стойности по подразбиране за пратки"
 
-#: src/Admin/CarrierSettings.php:1940
+#: src/Admin/CarrierSettings.php:2002
 msgid ""
 "Default options applied to all Direx shipments. These can be overridden per "
 "order."
@@ -1368,11 +1364,11 @@ msgstr ""
 "Опции по подразбиране за всички пратки с Direx. Могат да бъдат променяни за "
 "всяка поръчка."
 
-#: src/Admin/CarrierSettings.php:1946
+#: src/Admin/CarrierSettings.php:2008
 msgid "Speedy Shipment Defaults"
 msgstr "Speedy стойности по подразбиране за пратки"
 
-#: src/Admin/CarrierSettings.php:1947
+#: src/Admin/CarrierSettings.php:2009
 msgid ""
 "Default options applied to all Speedy shipments. These can be overridden per "
 "order."
@@ -1380,11 +1376,11 @@ msgstr ""
 "Опции по подразбиране за всички пратки със Speedy. Могат да бъдат променяни "
 "за всяка поръчка."
 
-#: src/Admin/CarrierSettings.php:1953
+#: src/Admin/CarrierSettings.php:2015
 msgid "Econt Shipment Defaults"
 msgstr "Econt стойности по подразбиране за пратки"
 
-#: src/Admin/CarrierSettings.php:1954
+#: src/Admin/CarrierSettings.php:2016
 msgid ""
 "Default options applied to all Econt shipments. These can be overridden per "
 "order."
@@ -1392,11 +1388,11 @@ msgstr ""
 "Опции по подразбиране, приложими за всички пратки с Econt. Могат да бъдат "
 "променени за всяка поръчка."
 
-#: src/Admin/CarrierSettings.php:1960
+#: src/Admin/CarrierSettings.php:2022
 msgid "Sameday Shipment Defaults"
 msgstr "Настройки по подразбиране за Sameday пратки"
 
-#: src/Admin/CarrierSettings.php:1961
+#: src/Admin/CarrierSettings.php:2023
 msgid ""
 "Default options applied to all Sameday shipments. These can be overridden "
 "per order."
@@ -1404,11 +1400,11 @@ msgstr ""
 "Опции по подразбиране за всички Sameday пратки. Могат да се променят за "
 "всяка поръчка."
 
-#: src/Admin/CarrierSettings.php:1967
+#: src/Admin/CarrierSettings.php:2029
 msgid "Pigeon Shipment Defaults"
 msgstr "Настройки по подразбиране за Pigeon пратки"
 
-#: src/Admin/CarrierSettings.php:1968
+#: src/Admin/CarrierSettings.php:2030
 msgid ""
 "Default options applied to all Pigeon shipments. These can be overridden per "
 "order."
@@ -1695,6 +1691,26 @@ msgstr ""
 "Скрито — клиентите не могат да въведат телефонен номер. Създаването на "
 "пратка ще се провали."
 
+#: src/Admin/DeactivationPage.php:81
+msgid "Deactivate"
+msgstr "Деактивиране"
+
+#: src/Admin/DeactivationPage.php:93
+msgid "You do not have permission to deactivate plugins."
+msgstr "Нямате права да деактивирате разширения."
+
+#: src/Admin/DeactivationPage.php:101
+msgid "Choose whether to keep or delete the local data."
+msgstr "Изберете дали да запазите или изтриете локалните данни."
+
+#: src/Admin/DeactivationPage.php:110
+msgid ""
+"ShipBG could not delete all local data. The plugin remains active. Check "
+"WooCommerce logs and try again."
+msgstr ""
+"ShipBG не можа да изтрие всички локални данни. Плъгинът остава активен. "
+"Проверете логовете на WooCommerce и опитайте отново."
+
 #: src/Admin/DismissibleNotices.php:113
 msgid "Close & don't show again"
 msgstr "Затвори и не показвай повече"
@@ -1722,417 +1738,417 @@ msgstr "ShipBG: Отпечатване на етикети"
 msgid "ShipBG: Cancel Shipments"
 msgstr "ShipBG: Анулиране на пратки"
 
-#: src/Admin/OrderBulkActions.php:150
+#: src/Admin/OrderBulkActions.php:159
 msgid "Request carrier pickup for all shipments with generated labels"
 msgstr "Заявка за вземане от куриер за всички пратки с генерирани етикети"
 
-#: src/Admin/OrderBulkActions.php:151
+#: src/Admin/OrderBulkActions.php:160
 msgid "Request Pickup"
 msgstr "Заявка за вземане"
 
-#: src/Admin/OrderBulkActions.php:171
+#: src/Admin/OrderBulkActions.php:180
 msgid "None of the selected orders have printable labels."
 msgstr "Нито една от избраните поръчки няма готови за печат етикети."
 
-#: src/Admin/OrderBulkActions.php:172
+#: src/Admin/OrderBulkActions.php:181
 msgid "All selected orders already have shipments."
 msgstr "Всички избрани поръчки вече имат пратки."
 
-#: src/Admin/OrderBulkActions.php:173
+#: src/Admin/OrderBulkActions.php:182
 msgid "None of the selected orders have shipments to cancel."
 msgstr "Нито една от избраните поръчки няма пратки за анулиране."
 
-#: src/Admin/OrderBulkActions.php:176
+#: src/Admin/OrderBulkActions.php:185
 msgid "Bulk operation failed."
 msgstr "Масовата операция неуспешна."
 
-#: src/Admin/OrderBulkActions.php:207
+#: src/Admin/OrderBulkActions.php:216
 msgid "Creating shipments..."
 msgstr "Създаване на пратки..."
 
-#: src/Admin/OrderBulkActions.php:208
+#: src/Admin/OrderBulkActions.php:217
 msgid "Cancelling shipments..."
 msgstr "Анулиране на пратки..."
 
-#: src/Admin/OrderBulkActions.php:209
+#: src/Admin/OrderBulkActions.php:218
 msgid "Courier pickup requested successfully."
 msgstr "Заявката за вземане от куриер е успешна."
 
-#: src/Admin/OrderBulkActions.php:210
+#: src/Admin/OrderBulkActions.php:219
 msgid "Failed to request courier pickup."
 msgstr "Неуспешна заявка за вземане от куриер."
 
-#: src/Admin/OrderBulkActions.php:211
+#: src/Admin/OrderBulkActions.php:220
 msgid "Request courier pickup for all shipments with generated labels?"
 msgstr "Заявка за вземане от куриер за всички пратки с генерирани етикети?"
 
-#: src/Admin/OrderBulkActions.php:212
+#: src/Admin/OrderBulkActions.php:221
 msgid "Cancel the selected shipments? This cannot be undone."
 msgstr "Анулиране на избраните пратки? Това действие не може да бъде отменено."
 
-#: src/Admin/OrderBulkActions.php:213
+#: src/Admin/OrderBulkActions.php:222
 msgid "Shipments created. Reloading..."
 msgstr "Пратките са създадени. Презареждане..."
 
-#: src/Admin/OrderBulkActions.php:214
+#: src/Admin/OrderBulkActions.php:223
 msgid "Shipments cancelled. Reloading..."
 msgstr "Пратките са анулирани. Презареждане..."
 
-#: src/Admin/OrderMetaBox.php:168
+#: src/Admin/OrderMetaBox.php:174
 msgid "Shipment"
 msgstr "Пратка"
 
-#: src/Admin/OrderMetaBox.php:277 templates/admin/order-metabox.php:1283
+#: src/Admin/OrderMetaBox.php:284 templates/admin/order-metabox.php:1271
 msgid "Print Label"
 msgstr "Отпечатване на етикет"
 
-#: src/Admin/OrderMetaBox.php:367 src/Admin/Settings.php:217
+#: src/Admin/OrderMetaBox.php:374 src/Admin/Settings.php:217
 #: src/Admin/Settings.php:838
 msgid "Speedy"
 msgstr "Speedy"
 
-#: src/Admin/OrderMetaBox.php:368 src/Admin/Settings.php:218
+#: src/Admin/OrderMetaBox.php:375 src/Admin/Settings.php:218
 #: src/Admin/Settings.php:839
 msgid "Econt"
 msgstr "Econt"
 
-#: src/Admin/OrderMetaBox.php:369 src/Admin/Settings.php:221
+#: src/Admin/OrderMetaBox.php:376 src/Admin/Settings.php:221
 #: src/Admin/Settings.php:842
 msgid "PostOne"
 msgstr "PostOne"
 
-#: src/Admin/OrderMetaBox.php:370 src/Admin/Settings.php:222
+#: src/Admin/OrderMetaBox.php:377 src/Admin/Settings.php:222
 #: src/Admin/Settings.php:843
 msgid "Direx"
 msgstr "Direx"
 
-#: src/Admin/OrderMetaBox.php:371
+#: src/Admin/OrderMetaBox.php:378
 msgid "BG Post"
 msgstr "Български пощи"
 
-#: src/Admin/OrderMetaBox.php:372 src/Admin/Settings.php:219
+#: src/Admin/OrderMetaBox.php:379 src/Admin/Settings.php:219
 #: src/Admin/Settings.php:840
 msgid "Sameday"
 msgstr "Sameday"
 
-#: src/Admin/OrderMetaBox.php:373 src/Admin/Settings.php:220
+#: src/Admin/OrderMetaBox.php:380 src/Admin/Settings.php:220
 #: src/Admin/Settings.php:841
 msgid "BoxNow"
 msgstr "BoxNow"
 
-#: src/Admin/OrderMetaBox.php:374
+#: src/Admin/OrderMetaBox.php:381
 msgid "A1 Post"
 msgstr "A1 Post"
 
-#: src/Admin/OrderMetaBox.php:378 templates/admin/bulk-operations.php:160
+#: src/Admin/OrderMetaBox.php:385 templates/admin/bulk-operations.php:165
 msgid "Draft"
 msgstr "Чернова"
 
-#: src/Admin/OrderMetaBox.php:379
+#: src/Admin/OrderMetaBox.php:386
 msgid "Label Generated"
 msgstr "Етикетът е генериран"
 
-#: src/Admin/OrderMetaBox.php:380
+#: src/Admin/OrderMetaBox.php:387
 msgid "In Transit"
 msgstr "В транзит"
 
-#: src/Admin/OrderMetaBox.php:381
+#: src/Admin/OrderMetaBox.php:388
 msgid "Delivered"
 msgstr "Доставена"
 
-#: src/Admin/OrderMetaBox.php:382 templates/admin/bulk-operations.php:163
+#: src/Admin/OrderMetaBox.php:389 templates/admin/bulk-operations.php:168
 msgid "Cancelled"
 msgstr "Анулирана"
 
-#: src/Admin/OrderMetaBox.php:383
+#: src/Admin/OrderMetaBox.php:390
 msgid "Failed"
 msgstr "Неуспешна"
 
-#: src/Admin/OrderMetaBox.php:384
+#: src/Admin/OrderMetaBox.php:391
 msgid "Returned"
 msgstr "Върната"
 
-#: src/Admin/OrderMetaBox.php:385
+#: src/Admin/OrderMetaBox.php:392
 msgid "No Shipment"
 msgstr "Няма пратка"
 
-#: src/Admin/OrderMetaBox.php:389
+#: src/Admin/OrderMetaBox.php:396
 msgid "All carriers"
 msgstr "Всички куриери"
 
-#: src/Admin/OrderMetaBox.php:401
+#: src/Admin/OrderMetaBox.php:408
 msgid "All shipment statuses"
 msgstr "Всички статуси на пратки"
 
-#: src/Admin/OrderMetaBox.php:499 src/Shipping/ShipBGShippingMethod.php:89
+#: src/Admin/OrderMetaBox.php:506 src/Shipping/ShipBGShippingMethod.php:89
 #: src/Shipping/ShipBGShippingMethod.php:112
 #: src/Shipping/ShipBGShippingMethod.php:134
 msgid "ShipBG Shipping"
 msgstr "ShipBG Доставка"
 
-#: src/Admin/OrderMetaBox.php:499
+#: src/Admin/OrderMetaBox.php:506
 msgid "Create and manage shipments for this order."
 msgstr "Създайте и управлявайте пратки за тази поръчка."
 
-#: src/Admin/OrderMetaBox.php:524
+#: src/Admin/OrderMetaBox.php:531
 #: src/API/Endpoints/OrderAddressEndpoint.php:241
-#: src/API/Endpoints/OrderShipmentsEndpoint.php:187
+#: src/API/Endpoints/OrderShipmentsEndpoint.php:185
 #: src/API/Endpoints/TrackingRefreshEndpoint.php:81
 #: src/Frontend/TrackingDisplay.php:181
 msgid "Order not found."
 msgstr "Поръчката не е намерена."
 
-#: src/Admin/OrderMetaBox.php:538
+#: src/Admin/OrderMetaBox.php:545
 msgid "Add a ShipBG shipping method to this order to manage shipments."
 msgstr ""
 "Добавете метод за доставка на ShipBG към тази поръчка, за да управлявате "
 "пратки."
 
-#: src/Admin/OrderMetaBox.php:1364
+#: src/Admin/OrderMetaBox.php:1386
 msgid "Creating shipment..."
 msgstr "Създаване на пратка..."
 
-#: src/Admin/OrderMetaBox.php:1365
+#: src/Admin/OrderMetaBox.php:1387
 msgid "Shipment created successfully!"
 msgstr "Пратката е създадена успешно!"
 
-#: src/Admin/OrderMetaBox.php:1366
+#: src/Admin/OrderMetaBox.php:1388
 msgid "Error creating shipment."
 msgstr "Грешка при създаване на пратката."
 
-#: src/Admin/OrderMetaBox.php:1367
+#: src/Admin/OrderMetaBox.php:1389
 msgid "Create shipment for this order?"
 msgstr "Създаване на пратка за тази поръчка?"
 
-#: src/Admin/OrderMetaBox.php:1368
+#: src/Admin/OrderMetaBox.php:1390
 msgid "Generating label..."
 msgstr "Генериране на етикет..."
 
-#: src/Admin/OrderMetaBox.php:1369
+#: src/Admin/OrderMetaBox.php:1391
 msgid "Label generated successfully!"
 msgstr "Етикетът е генериран успешно!"
 
-#: src/Admin/OrderMetaBox.php:1370
+#: src/Admin/OrderMetaBox.php:1392
 msgid "Please fill in all required fields."
 msgstr "Моля, попълнете всички задължителни полета."
 
-#: src/Admin/OrderMetaBox.php:1371
+#: src/Admin/OrderMetaBox.php:1393
 msgid "Refreshing tracking..."
 msgstr "Опресняване на проследяването..."
 
-#: src/Admin/OrderMetaBox.php:1372
+#: src/Admin/OrderMetaBox.php:1394
 msgid "Tracking updated."
 msgstr "Проследяването е обновено."
 
-#: src/Admin/OrderMetaBox.php:1373 templates/admin/order-metabox.php:1107
+#: src/Admin/OrderMetaBox.php:1395 templates/admin/order-metabox.php:1095
 msgid "No tracking events yet."
 msgstr "Все още няма събития за проследяване."
 
-#: src/Admin/OrderMetaBox.php:1374
+#: src/Admin/OrderMetaBox.php:1396
 msgid "Cancelling shipment..."
 msgstr "Анулиране на пратка..."
 
-#: src/Admin/OrderMetaBox.php:1375
+#: src/Admin/OrderMetaBox.php:1397
 msgid "Shipment cancelled."
 msgstr "Пратката е анулирана."
 
-#: src/Admin/OrderMetaBox.php:1376
+#: src/Admin/OrderMetaBox.php:1398
 msgid ""
 "Are you sure you want to cancel this shipment? This action cannot be undone."
 msgstr ""
 "Сигурни ли сте, че искате да анулирате тази пратка? Това действие не може да "
 "бъде отменено."
 
-#: src/Admin/OrderMetaBox.php:1377
+#: src/Admin/OrderMetaBox.php:1399
 msgid "Creating return..."
 msgstr "Създаване на връщане..."
 
-#: src/Admin/OrderMetaBox.php:1378
+#: src/Admin/OrderMetaBox.php:1400
 msgid "Return shipment created successfully!"
 msgstr "Пратката за връщане е създадена успешно!"
 
-#: src/Admin/OrderMetaBox.php:1379
+#: src/Admin/OrderMetaBox.php:1401
 msgid "Please provide a return reason."
 msgstr "Моля, посочете причина за връщане."
 
-#: src/Admin/OrderMetaBox.php:1380
+#: src/Admin/OrderMetaBox.php:1402
 msgid "Copied!"
 msgstr "Копирано!"
 
-#: src/Admin/OrderMetaBox.php:1381
+#: src/Admin/OrderMetaBox.php:1403
 msgid "Error generating label."
 msgstr "Грешка при генериране на етикет."
 
-#: src/Admin/OrderMetaBox.php:1382
+#: src/Admin/OrderMetaBox.php:1404
 msgid "Error cancelling shipment."
 msgstr "Грешка при анулиране на пратка."
 
-#: src/Admin/OrderMetaBox.php:1383
+#: src/Admin/OrderMetaBox.php:1405
 msgid "Error creating return."
 msgstr "Грешка при създаване на връщане."
 
-#: src/Admin/OrderMetaBox.php:1384
+#: src/Admin/OrderMetaBox.php:1406
 msgid "Error refreshing tracking."
 msgstr "Грешка при опресняване на проследяването."
 
-#: src/Admin/OrderMetaBox.php:1385
+#: src/Admin/OrderMetaBox.php:1407
 msgid "— Use default sender office —"
 msgstr "— Използвай офиса на изпращача по подразбиране —"
 
-#: src/Admin/OrderMetaBox.php:1386
+#: src/Admin/OrderMetaBox.php:1408
 msgid "— Search HS tariff code… —"
 msgstr "— Търсене на HS тарифен код… —"
 
-#: src/Admin/OrderMetaBox.php:1387
+#: src/Admin/OrderMetaBox.php:1409
 msgid "Show all events"
 msgstr "Показване на всички събития"
 
-#: src/Admin/OrderMetaBox.php:1388
+#: src/Admin/OrderMetaBox.php:1410
 msgid "Hide events"
 msgstr "Скриване на събитията"
 
-#: src/Admin/OrderMetaBox.php:1389
+#: src/Admin/OrderMetaBox.php:1411
 msgid "COD order — the courier will collect the updated amount."
 msgstr "Поръчка с наложен платеж — куриерът ще събере обновената сума."
 
-#: src/Admin/OrderMetaBox.php:1390
+#: src/Admin/OrderMetaBox.php:1412
 msgid "The order total will be updated."
 msgstr "Общата сума на поръчката ще бъде обновена."
 
 #. translators: %s: shipping price delta value with currency.
-#: src/Admin/OrderMetaBox.php:1392
+#: src/Admin/OrderMetaBox.php:1414
 #, php-format
 msgid "Refund %s to customer"
 msgstr "Възстановяване на %s на клиента"
 
 #. translators: %s: shipping price delta value with currency.
-#: src/Admin/OrderMetaBox.php:1394
+#: src/Admin/OrderMetaBox.php:1416
 #, php-format
 msgid "Issue %s store credit"
 msgstr "Издаване на %s store credit"
 
-#: src/Admin/OrderMetaBox.php:1395
+#: src/Admin/OrderMetaBox.php:1417
 msgid "Applying..."
 msgstr "Прилагане..."
 
-#: src/Admin/OrderMetaBox.php:1396
+#: src/Admin/OrderMetaBox.php:1418
 msgid "Settings changed — recalculate before creating a shipment."
 msgstr "Настройките са променени — преизчислете преди създаване на пратка."
 
 #. translators: %d: number of seconds to wait before retrying.
-#: src/Admin/OrderMetaBox.php:1398 src/Services/OrderShipmentService.php:467
-#: src/Services/OrderShipmentService.php:891
-#: src/Services/OrderShipmentService.php:986
+#: src/Admin/OrderMetaBox.php:1420 src/Services/OrderShipmentService.php:391
+#: src/Services/OrderShipmentService.php:937
+#: src/Services/OrderShipmentService.php:1042
 #, php-format
 msgid "Too many requests. Please try again in %d seconds."
 msgstr "Твърде много заявки. Моля, опитайте отново след %d секунди."
 
-#: src/Admin/OrderMetaBox.php:1399
+#: src/Admin/OrderMetaBox.php:1421
 msgid "You can retry now."
 msgstr "Можете да опитате отново сега."
 
-#: src/Admin/OrderMetaBox.php:1400
+#: src/Admin/OrderMetaBox.php:1422
 msgid "Econt: address needs fixing"
 msgstr "Econt: адресът трябва да се коригира"
 
-#: src/Admin/OrderMetaBox.php:1401
+#: src/Admin/OrderMetaBox.php:1423
 msgid "Econt could not resolve this delivery address."
 msgstr "Econt не можа да разпознае този адрес за доставка."
 
-#: src/Admin/OrderMetaBox.php:1402 templates/admin/order-metabox.php:110
+#: src/Admin/OrderMetaBox.php:1424 templates/admin/order-metabox.php:112
 msgid "Recipient"
 msgstr "Получател"
 
-#: src/Admin/OrderMetaBox.php:1403
+#: src/Admin/OrderMetaBox.php:1425
 msgid "Customer typed"
 msgstr "Клиентът е въвел"
 
-#: src/Admin/OrderMetaBox.php:1404
+#: src/Admin/OrderMetaBox.php:1426
 msgid "Check address"
 msgstr "Провери адреса"
 
-#: src/Admin/OrderMetaBox.php:1405
+#: src/Admin/OrderMetaBox.php:1427
 msgid "Save & create"
 msgstr "Запази и създай"
 
-#: src/Admin/OrderMetaBox.php:1406
+#: src/Admin/OrderMetaBox.php:1428
 msgid "Close (fix later)"
 msgstr "Затвори (коригирай по-късно)"
 
-#: src/Admin/OrderMetaBox.php:1407
+#: src/Admin/OrderMetaBox.php:1429
 msgid "Valid — Econt reads this as:"
 msgstr "Валиден — Econt го разчита като:"
 
-#: src/Admin/OrderMetaBox.php:1408
+#: src/Admin/OrderMetaBox.php:1430
 msgid "Still unresolved."
 msgstr "Все още неразпознат."
 
-#: src/Admin/OrderMetaBox.php:1409
+#: src/Admin/OrderMetaBox.php:1431
 msgid "Address changed — press Check."
 msgstr "Адресът е променен — натисни „Провери“."
 
-#: src/Admin/OrderMetaBox.php:1410
+#: src/Admin/OrderMetaBox.php:1432
 msgid "Address line 1"
 msgstr "Адрес ред 1"
 
-#: src/Admin/OrderMetaBox.php:1411
+#: src/Admin/OrderMetaBox.php:1433
 msgid "Address line 2"
 msgstr "Адрес ред 2"
 
-#: src/Admin/OrderMetaBox.php:1413
+#: src/Admin/OrderMetaBox.php:1435
 msgid "Post code"
 msgstr "Пощенски код"
 
-#: src/Admin/OrderMetaBox.php:1414
+#: src/Admin/OrderMetaBox.php:1436
 msgid "Free text"
 msgstr "Свободен текст"
 
-#: src/Admin/OrderMetaBox.php:1415
+#: src/Admin/OrderMetaBox.php:1437
 msgid "Advanced — Econt directory"
 msgstr "Разширен — Econt указател"
 
-#: src/Admin/OrderMetaBox.php:1417
+#: src/Admin/OrderMetaBox.php:1439
 msgid "Search Econt cities…"
 msgstr "Търси градове в Econt…"
 
-#: src/Admin/OrderMetaBox.php:1418
+#: src/Admin/OrderMetaBox.php:1440
 msgid "Street + No."
 msgstr "Улица + №"
 
-#: src/Admin/OrderMetaBox.php:1419
+#: src/Admin/OrderMetaBox.php:1441
 msgid "Quarter + details"
 msgstr "Квартал + детайли"
 
-#: src/Admin/OrderMetaBox.php:1421
+#: src/Admin/OrderMetaBox.php:1443
 msgid "Search streets…"
 msgstr "Търси улици…"
 
-#: src/Admin/OrderMetaBox.php:1422 src/Admin/SetupWizard.php:399
+#: src/Admin/OrderMetaBox.php:1444 src/Admin/SetupWizard.php:399
 msgid "No."
 msgstr "№"
 
-#: src/Admin/OrderMetaBox.php:1423
+#: src/Admin/OrderMetaBox.php:1445
 msgid "Other (floor / apt)"
 msgstr "Друго (етаж / ап.)"
 
-#: src/Admin/OrderMetaBox.php:1424
+#: src/Admin/OrderMetaBox.php:1446
 msgid "Quarter"
 msgstr "Квартал"
 
-#: src/Admin/OrderMetaBox.php:1425
+#: src/Admin/OrderMetaBox.php:1447
 msgid "Search quarters…"
 msgstr "Търси квартали…"
 
-#: src/Admin/OrderMetaBox.php:1426
+#: src/Admin/OrderMetaBox.php:1448
 msgid "Other (block / entrance)"
 msgstr "Друго (блок / вход)"
 
-#: src/Admin/OrderMetaBox.php:1427
+#: src/Admin/OrderMetaBox.php:1449
 msgid "Pick a city first"
 msgstr "Първо изберете град"
 
 #. translators: %d: monthly shipment limit number
-#: src/Admin/OrderMetaBox.php:1486 src/Services/ConnectionPanelData.php:109
+#: src/Admin/OrderMetaBox.php:1508 src/Services/ConnectionPanelData.php:109
 #, php-format
 msgid ""
 "You’ve used all %d shipments included in your plan this month. Consider "
@@ -2142,7 +2158,7 @@ msgstr ""
 "Обмислете надграждане за неограничен брой пратки и всички куриери."
 
 #. translators: %1$d: remaining shipments, %2$d: total limit
-#: src/Admin/OrderMetaBox.php:1500 src/Services/ConnectionPanelData.php:117
+#: src/Admin/OrderMetaBox.php:1522 src/Services/ConnectionPanelData.php:117
 #, php-format
 msgid ""
 "%1$d of %2$d shipments remaining this month on your current plan. Growth "
@@ -2151,50 +2167,50 @@ msgstr ""
 "%1$d от %2$d пратки остават за този месец във вашия текущ план. План Growth "
 "включва неограничен брой пратки."
 
-#: src/Admin/PricingRulesPage.php:558
+#: src/Admin/PricingRulesPage.php:591
 msgid "Delete this rule? This cannot be undone."
 msgstr "Изтриване на това правило? Това действие не може да бъде отменено."
 
-#: src/Admin/PricingRulesPage.php:561
+#: src/Admin/PricingRulesPage.php:594
 msgid "Error saving rule."
 msgstr "Грешка при запазване на правилото."
 
-#: src/Admin/PricingRulesPage.php:562
+#: src/Admin/PricingRulesPage.php:595
 msgid "Error loading rules."
 msgstr "Грешка при зареждане на правилата."
 
-#: src/Admin/PricingRulesPage.php:563
+#: src/Admin/PricingRulesPage.php:596
 msgid "Error deleting rule."
 msgstr "Грешка при изтриване на правилото."
 
-#: src/Admin/PricingRulesPage.php:564
+#: src/Admin/PricingRulesPage.php:597
 msgid "Error saving new order."
 msgstr "Грешка при запазване на новия ред."
 
-#: src/Admin/PricingRulesPage.php:565
+#: src/Admin/PricingRulesPage.php:598
 msgid "No pricing rules yet. Click \"Add Rule\" to create one."
 msgstr ""
 "Все още няма ценови правила. Кликнете \"Добави правило\", за да създадете "
 "такова."
 
-#: src/Admin/PricingRulesPage.php:566 templates/admin/pricing-rules.php:26
+#: src/Admin/PricingRulesPage.php:599 templates/admin/pricing-rules.php:26
 #: templates/admin/pricing-rules.php:58
 msgid "Add Rule"
 msgstr "Добави правило"
 
-#: src/Admin/PricingRulesPage.php:567
+#: src/Admin/PricingRulesPage.php:600
 msgid "Edit Rule"
 msgstr "Редактирай правило"
 
-#: src/Admin/PricingRulesPage.php:568 templates/admin/pricing-rules.php:29
+#: src/Admin/PricingRulesPage.php:601 templates/admin/pricing-rules.php:29
 msgid "From template"
 msgstr "От шаблон"
 
-#: src/Admin/PricingRulesPage.php:569
+#: src/Admin/PricingRulesPage.php:602
 msgid "Error loading templates."
 msgstr "Грешка при зареждане на шаблоните."
 
-#: src/Admin/PricingRulesPage.php:570
+#: src/Admin/PricingRulesPage.php:603
 msgid "No templates available for your configured carriers."
 msgstr "Няма налични шаблони за конфигурираните куриери."
 
@@ -2233,7 +2249,7 @@ msgstr "ShipBG"
 msgid "Connection"
 msgstr "Връзка"
 
-#: src/Admin/Settings.php:172 templates/admin/order-metabox.php:107
+#: src/Admin/Settings.php:172 templates/admin/order-metabox.php:109
 msgid "General"
 msgstr "Общи"
 
@@ -2318,7 +2334,7 @@ msgstr ""
 #: src/Admin/Settings.php:345 src/Admin/Settings.php:893
 #: src/Admin/SetupWizard.php:381 src/Admin/SetupWizard.php:383
 #: src/Blocks/ShipBGBlocksIntegration.php:266
-#: src/Shipping/ShipBGShippingMethod.php:474
+#: src/Shipping/ShipBGShippingMethod.php:476
 #: assets/js/blocks/checkout-block.js:1029
 msgid "To address"
 msgstr "До адрес"
@@ -2337,7 +2353,7 @@ msgstr ""
 
 #: src/Admin/Settings.php:353 src/Admin/Settings.php:901
 #: src/Admin/SetupWizard.php:382 src/Blocks/ShipBGBlocksIntegration.php:270
-#: src/Shipping/ShipBGShippingMethod.php:529
+#: src/Shipping/ShipBGShippingMethod.php:531
 #: assets/js/blocks/checkout-block.js:1030
 msgid "To pickup point"
 msgstr "До пункт за вземане"
@@ -2446,7 +2462,7 @@ msgstr ""
 "Изберете AI доставчик за подобрена нормализация на адреси. Трябва да "
 "предоставите собствен API ключ."
 
-#: src/Admin/Settings.php:511 src/Services/CarrierService.php:873
+#: src/Admin/Settings.php:511 src/Services/CarrierService.php:879
 msgid "API Key"
 msgstr "API ключ"
 
@@ -2536,7 +2552,7 @@ msgid "Connection cancelled."
 msgstr "Връзката е отменена."
 
 #: src/Admin/Settings.php:720 src/Admin/SetupWizard.php:415
-#: src/Services/CarrierService.php:949
+#: src/Services/CarrierService.php:955
 msgid "Coming soon"
 msgstr "Очаквайте скоро"
 
@@ -2736,8 +2752,9 @@ msgstr "Повторен тест"
 msgid "Re-testing…"
 msgstr "Повторно тестване…"
 
-#: src/Admin/SetupWizard.php:407 templates/admin/pricing-rules.php:139
-#: templates/admin/pricing-rules.php:162
+#: src/Admin/SetupWizard.php:407
+#: templates/admin/partials/deactivation-modal.php:43
+#: templates/admin/pricing-rules.php:139 templates/admin/pricing-rules.php:162
 msgid "Cancel"
 msgstr "Отказ"
 
@@ -3137,83 +3154,79 @@ msgstr "Нормализацията на адреси е изключена о�
 msgid "Address is required."
 msgstr "Адресът е задължителен."
 
-#: src/API/Endpoints/CancelEndpoint.php:94
-#: src/API/Endpoints/LabelEndpoint.php:161
-#: src/API/Endpoints/LabelEndpoint.php:224
-#: src/API/Endpoints/RatesEndpoint.php:172
-#: src/API/Endpoints/ReturnEndpoint.php:90
-#: src/API/Endpoints/ShipmentsEndpoint.php:441
-#: src/API/Endpoints/TrackingEndpoint.php:108
-msgid "ShipBG API is not connected."
-msgstr "ShipBG API не е свързан."
-
-#: src/API/Endpoints/CancelEndpoint.php:141
-msgid "Shipment cancelled successfully."
-msgstr "Пратката е анулирана успешно."
-
-#: src/API/Endpoints/CarriersEndpoint.php:321
+#: src/API/Endpoints/CarriersEndpoint.php:322
 msgid "ShipBG is not connected. Configure the API token first."
 msgstr "ShipBG не е свързан. Първо конфигурирайте API токена."
 
-#: src/API/Endpoints/CarriersEndpoint.php:420
-#: src/API/Endpoints/CarriersEndpoint.php:738
+#: src/API/Endpoints/CarriersEndpoint.php:421
+#: src/API/Endpoints/CarriersEndpoint.php:796
 msgid "Carrier is required."
 msgstr "Куриерът е задължителен."
 
-#: src/API/Endpoints/CarriersEndpoint.php:437
+#: src/API/Endpoints/CarriersEndpoint.php:443
 msgid "Credentials are required."
 msgstr "Credentials са задължителни."
 
 #. translators: %s: error message
-#: src/API/Endpoints/CarriersEndpoint.php:464
+#: src/API/Endpoints/CarriersEndpoint.php:470
 #, php-format
 msgid "Credential validation failed: %s"
 msgstr "Валидацията на credentials неуспешна: %s"
 
 #. translators: %s: comma-separated sender fields.
-#: src/API/Endpoints/CarriersEndpoint.php:481
+#: src/API/Endpoints/CarriersEndpoint.php:487
 #, php-format
 msgid "Sender details are required for this carrier: %s"
 msgstr "За този куриер са задължителни данни за подател: %s"
 
-#: src/API/Endpoints/CarriersEndpoint.php:533
+#: src/API/Endpoints/CarriersEndpoint.php:539
 msgid "Carrier account updated successfully."
 msgstr "Акаунтът за куриер е обновен успешно."
 
-#: src/API/Endpoints/CarriersEndpoint.php:534
+#: src/API/Endpoints/CarriersEndpoint.php:540
 msgid "Carrier account created successfully."
 msgstr "Акаунтът за куриер е създаден успешно."
 
-#: src/API/Endpoints/CarriersEndpoint.php:773
+#: src/API/Endpoints/CarriersEndpoint.php:673
+#: src/API/Endpoints/CarriersEndpoint.php:697
+msgid "Select a valid country of origin."
+msgstr "Изберете валидна държава на произход."
+
+#: src/API/Endpoints/CarriersEndpoint.php:688
+msgid "Country list unavailable. Reload the page and try again."
+msgstr ""
+"Списъкът с държави не е наличен. Презаредете страницата и опитайте отново."
+
+#: src/API/Endpoints/CarriersEndpoint.php:831
 msgid "No credentials provided and no existing account to test."
 msgstr "Не са предоставени credentials и няма съществуващ акаунт за тестване."
 
-#: src/API/Endpoints/CarriersEndpoint.php:779
+#: src/API/Endpoints/CarriersEndpoint.php:837
 msgid "Connection successful! Credentials are valid."
 msgstr "Връзката е успешна! Credentials са валидни."
 
-#: src/API/Endpoints/CarriersEndpoint.php:798
-#: src/API/Endpoints/CarriersEndpoint.php:824
-#: src/API/Endpoints/CarriersEndpoint.php:956
-#: src/API/Endpoints/CarriersEndpoint.php:977
-#: src/API/Endpoints/CarriersEndpoint.php:998
+#: src/API/Endpoints/CarriersEndpoint.php:856
+#: src/API/Endpoints/CarriersEndpoint.php:882
+#: src/API/Endpoints/CarriersEndpoint.php:1014
+#: src/API/Endpoints/CarriersEndpoint.php:1035
+#: src/API/Endpoints/CarriersEndpoint.php:1056
 msgid "Account ID is required."
 msgstr "Account ID е задължителен."
 
-#: src/API/Endpoints/CarriersEndpoint.php:805
+#: src/API/Endpoints/CarriersEndpoint.php:863
 msgid "Carrier disconnected successfully."
 msgstr "Връзката с куриера е прекратена успешно."
 
-#: src/API/Endpoints/CarriersEndpoint.php:854
+#: src/API/Endpoints/CarriersEndpoint.php:912
 msgid "Carrier status updated."
 msgstr "Статусът на куриера е обновен."
 
-#: src/API/Endpoints/CarriersEndpoint.php:877
+#: src/API/Endpoints/CarriersEndpoint.php:935
 #: src/API/Endpoints/WizardEndpoint.php:327
 msgid "Not connected to ShipBG."
 msgstr "Няма връзка с ShipBG."
 
-#: src/API/Endpoints/CarriersEndpoint.php:883
+#: src/API/Endpoints/CarriersEndpoint.php:941
 msgid "ShipBG API URL not configured."
 msgstr "ShipBG API URL не е конфигуриран."
 
@@ -3282,8 +3295,9 @@ msgstr "Този прозорец ще се затвори автоматичн�
 #: src/API/Endpoints/ConnectCallbackEndpoint.php:307
 #: src/Shipping/ClassicCheckoutHandler.php:1068
 #: templates/admin/address-fix-modal.php:17
-#: templates/admin/order-metabox.php:1312
+#: templates/admin/order-metabox.php:1300
 #: templates/admin/partials/concierge-offer.php:78
+#: templates/admin/partials/deactivation-modal.php:22
 #: assets/js/blocks/checkout-block.js:1199
 msgid "Close"
 msgstr "Затвори"
@@ -3310,7 +3324,8 @@ msgstr "Успешно свързване с ShipBG."
 
 #: src/API/Endpoints/ConnectStartEndpoint.php:89
 msgid "Unable to prepare a secure connection. Please contact ShipBG support."
-msgstr "Неуспешно подготвяне на защитена връзка. Свържете се с поддръжката на ShipBG."
+msgstr ""
+"Неуспешно подготвяне на защитена връзка. Свържете се с поддръжката на ShipBG."
 
 #: src/API/Endpoints/DisconnectEndpoint.php:93
 msgid "Successfully disconnected from ShipBG."
@@ -3331,7 +3346,7 @@ msgid "API is reachable and healthy."
 msgstr "API е достъпно и функционира нормално."
 
 #: src/API/Endpoints/LabelEndpoint.php:62
-#: src/API/Endpoints/LabelEndpoint.php:106
+#: src/API/Endpoints/LabelEndpoint.php:100
 msgid "Shipment ID."
 msgstr "ID на пратката."
 
@@ -3345,34 +3360,43 @@ msgstr "Формат на етикета (pdf или zpl)."
 msgid "Format must be one of: %s."
 msgstr "Форматът трябва да е един от: %s."
 
-#: src/API/Endpoints/LabelEndpoint.php:86
-msgid "Carrier account UUID."
-msgstr "UUID на акаунта за куриер."
-
-#: src/API/Endpoints/LabelEndpoint.php:113
+#: src/API/Endpoints/LabelEndpoint.php:107
 msgid "Stream the label PDF directly instead of returning JSON."
 msgstr "Стриймване на PDF етикета директно вместо връщане на JSON."
 
-#: src/API/Endpoints/LabelEndpoint.php:119
+#: src/API/Endpoints/LabelEndpoint.php:113
 msgid "Display the label inline in the browser instead of as an attachment."
 msgstr "Показване на етикета inline в браузъра вместо като прикачен файл."
 
-#: src/API/Endpoints/LabelEndpoint.php:180
-msgid "Could not determine carrier account. Please select a carrier account."
-msgstr ""
-"Не може да се определи акаунтът за куриер. Моля, изберете акаунт за куриер."
+#: src/API/Endpoints/LabelEndpoint.php:155
+#: src/API/Endpoints/LabelEndpoint.php:206
+#: src/API/Endpoints/RatesEndpoint.php:172
+#: src/API/Endpoints/ReturnEndpoint.php:90
+#: src/API/Endpoints/ShipmentsEndpoint.php:427
+#: src/API/Endpoints/TrackingEndpoint.php:108
+msgid "ShipBG API is not connected."
+msgstr "ShipBG API не е свързан."
 
 #: src/API/Endpoints/OrderAddressEndpoint.php:200
 msgid "ShipBG is not connected. Please connect your account first."
 msgstr "ShipBG не е свързан. Моля, първо свържете акаунта си."
 
-#: src/API/Endpoints/OrderShipmentsEndpoint.php:252
+#: src/API/Endpoints/OrderShipmentsEndpoint.php:260
 msgid ""
 "This order has an unresolved fallback pickup office. Select a real carrier "
 "office on the order before creating the shipment."
 msgstr ""
 "Тази поръчка има неустановен резервен офис за вземане. Изберете истински "
 "офис на куриера в поръчката, преди да създадете пратката."
+
+#: src/API/Endpoints/OrderShipmentsEndpoint.php:285
+#: src/API/Endpoints/ShipmentsEndpoint.php:281
+msgid ""
+"Cash on delivery is calculated automatically from the WooCommerce order. "
+"Remove the manual COD amount and try again."
+msgstr ""
+"Наложеният платеж се изчислява автоматично от WooCommerce поръчката. "
+"Премахнете ръчно зададената сума за наложен платеж и опитайте отново."
 
 #: src/API/Endpoints/ProvisionEndpoint.php:136
 msgid "Missing required fields: api_url, api_token, user_id, domain_id."
@@ -3423,111 +3447,103 @@ msgid "Order ID must be a positive integer."
 msgstr "Order ID трябва да е положително цяло число."
 
 #: src/API/Endpoints/ShipmentsEndpoint.php:118
-msgid "Cash on delivery amount."
-msgstr "Сума на наложения платеж."
-
-#: src/API/Endpoints/ShipmentsEndpoint.php:126
 msgid "Package description."
 msgstr "Описание на пакета."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:132
+#: src/API/Endpoints/ShipmentsEndpoint.php:124
 msgid "Shipment note for the courier."
 msgstr "Бележка за пратката за куриера."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:138
+#: src/API/Endpoints/ShipmentsEndpoint.php:130
 msgid "Package length in cm."
 msgstr "Дължина на пакета в см."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:146
+#: src/API/Endpoints/ShipmentsEndpoint.php:138
 msgid "Package width in cm."
 msgstr "Ширина на пакета в см."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:154
+#: src/API/Endpoints/ShipmentsEndpoint.php:146
 msgid "Package height in cm."
 msgstr "Височина на пакета в см."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:162
+#: src/API/Endpoints/ShipmentsEndpoint.php:154
 msgid "Number of parcels."
 msgstr "Брой колета."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:168
+#: src/API/Endpoints/ShipmentsEndpoint.php:160
 msgid "Speedy payer override (SENDER or RECIPIENT)."
 msgstr "Speedy презапис на плащащ (SENDER или RECIPIENT)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:174
+#: src/API/Endpoints/ShipmentsEndpoint.php:166
 msgid "Speedy sender office ID override."
 msgstr "Speedy презапис на ID на офис на изпращача."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:180
+#: src/API/Endpoints/ShipmentsEndpoint.php:172
 msgid "Speedy send from override (address or office)."
 msgstr "Speedy презапис на изпращане от (адрес или офис)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:186
+#: src/API/Endpoints/ShipmentsEndpoint.php:178
 msgid "Speedy COD processing type (CASH or POSTAL_MONEY_TRANSFER)."
 msgstr ""
 "Speedy тип обработка на наложен платеж (CASH или POSTAL_MONEY_TRANSFER)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:192
+#: src/API/Endpoints/ShipmentsEndpoint.php:184
 msgid "Enable Speedy Saturday delivery."
 msgstr "Активиране на Speedy доставка в събота."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:197
+#: src/API/Endpoints/ShipmentsEndpoint.php:189
 msgid "Speedy Open Before Pay option (OPEN or TEST)."
 msgstr "Speedy опция Отвори Преди Плащане (OPEN или TEST)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:203
+#: src/API/Endpoints/ShipmentsEndpoint.php:195
 msgid "Speedy package type override (e.g. BOX)."
 msgstr "Speedy презапис на тип опаковка (напр. BOX)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:209
+#: src/API/Endpoints/ShipmentsEndpoint.php:201
 msgid "Econt send from override (address or office)."
 msgstr "Econt презапис на изпращане от (адрес или офис)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:215
+#: src/API/Endpoints/ShipmentsEndpoint.php:207
 msgid "Econt payment side override (SENDER or RECEIVER)."
 msgstr "Econt презапис на кой плаща (SENDER или RECEIVER)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:221
+#: src/API/Endpoints/ShipmentsEndpoint.php:213
 msgid "Econt payment method override (cash, credit, voucher)."
 msgstr "Econt презапис на начин на плащане (cash, credit, voucher)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:227
+#: src/API/Endpoints/ShipmentsEndpoint.php:219
 msgid "Econt pay after option (accept or test)."
 msgstr "Econt опция плащане след преглед (accept или test)."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:233
+#: src/API/Endpoints/ShipmentsEndpoint.php:225
 msgid "Econt sender office code override."
 msgstr "Econt презапис на код на офис на изпращача."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:239
+#: src/API/Endpoints/ShipmentsEndpoint.php:231
 msgid "Econt COD agreement number."
 msgstr "Econt номер на договор за наложен платеж."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:245
+#: src/API/Endpoints/ShipmentsEndpoint.php:237
 msgid "Econt SMS notification to receiver."
 msgstr "Econt SMS уведомление до получателя."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:250
-msgid "Econt include shipping cost in COD amount."
-msgstr "Econt включване на цена за доставка в сумата на наложения платеж."
-
-#: src/API/Endpoints/ShipmentsEndpoint.php:255
+#: src/API/Endpoints/ShipmentsEndpoint.php:242
 msgid "Mark package as fragile."
 msgstr "Маркиране на пакета като чуплив."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:260
+#: src/API/Endpoints/ShipmentsEndpoint.php:247
 msgid "Declared value in store currency."
 msgstr "Обявена стойност във валутата на магазина."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:268
+#: src/API/Endpoints/ShipmentsEndpoint.php:255
 msgid "Carrier-specific service code."
 msgstr "Код на услуга, специфичен за куриера."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:274
+#: src/API/Endpoints/ShipmentsEndpoint.php:261
 msgid "Carrier-specific options keyed by carrier slug."
 msgstr "Опции, специфични за куриер, индексирани по carrier slug."
 
-#: src/API/Endpoints/ShipmentsEndpoint.php:467
+#: src/API/Endpoints/ShipmentsEndpoint.php:453
 msgid "Shipment creation failed due to an unexpected error."
 msgstr "Създаването на пратката неуспешно поради неочаквана грешка."
 
@@ -3589,6 +3605,16 @@ msgstr "Моля, въведете предпочитания от вас офи
 msgid "ShipBG Delivery"
 msgstr "ShipBG Доставка"
 
+#: src/Compatibility/Checkout/FunnelKitAdapter.php:128
+#: src/Shipping/OptimizedSubFormRenderer.php:72
+msgid "Delivery method"
+msgstr "Начин на доставка"
+
+#: src/Compatibility/Checkout/FunnelKitAdapter.php:136
+#: src/Shipping/OptimizedCheckoutPresentation.php:236
+msgid "Your details"
+msgstr "Вашите данни"
+
 #: src/Core/Activator.php:32
 msgid "ShipBG for WooCommerce requires PHP 7.4 or higher."
 msgstr "ShipBG за WooCommerce изисква PHP 7.4 или по-висока версия."
@@ -3614,17 +3640,17 @@ msgstr ""
 msgid "ShipBG for WooCommerce requires WooCommerce 8.0 or higher."
 msgstr "ShipBG за WooCommerce изисква WooCommerce 8.0 или по-висока версия."
 
-#: src/Core/Plugin.php:160
+#: src/Core/Plugin.php:161
 msgid ""
 "ShipBG for WooCommerce requires WooCommerce to be installed and activated."
 msgstr ""
 "ShipBG за WooCommerce изисква WooCommerce да бъде инсталиран и активиран."
 
-#: src/Core/Plugin.php:872
+#: src/Core/Plugin.php:936
 msgid "ShipBG:"
 msgstr "ShipBG:"
 
-#: src/Core/Plugin.php:873
+#: src/Core/Plugin.php:937
 msgid ""
 "The ShipBG API is unreachable. Shipment creation and tracking refresh will "
 "fail until it recovers."
@@ -3633,7 +3659,7 @@ msgstr ""
 "проследяване ще се проваля, докато услугата не се възстанови."
 
 #. translators: %s: human-readable time elapsed since the last health probe (e.g. "5 minutes").
-#: src/Core/Plugin.php:878
+#: src/Core/Plugin.php:942
 #, php-format
 msgid "last checked %s ago"
 msgstr "последно проверено преди %s"
@@ -3711,14 +3737,14 @@ msgstr "Детайли за доставката"
 #: src/Frontend/ShippingDetailsDisplay.php:70
 #: src/Frontend/ShippingDetailsDisplay.php:112
 #: src/Frontend/ShippingDetailsDisplay.php:127
-#: templates/admin/order-metabox.php:186
+#: templates/admin/order-metabox.php:188
 msgid "Pickup Location"
 msgstr "Място за вземане"
 
 #: src/Frontend/ShippingDetailsDisplay.php:75
 #: src/Frontend/ShippingDetailsDisplay.php:115
 #: src/Frontend/ShippingDetailsDisplay.php:132
-#: templates/admin/bulk-operations.php:223
+#: templates/admin/bulk-operations.php:228
 #: templates/emails/shipbg-tracking.php:57
 msgid "Tracking Code"
 msgstr "Код за проследяване"
@@ -3731,12 +3757,12 @@ msgstr "Опресняване..."
 msgid "Invalid order ID."
 msgstr "Невалиден ID на поръчка."
 
-#: src/Privacy/PrivacyHandler.php:52 src/Privacy/PrivacyHandler.php:59
+#: src/Privacy/PrivacyHandler.php:53 src/Privacy/PrivacyHandler.php:60
 msgid "ShipBG order shipping data"
 msgstr "ShipBG данни за доставка на поръчка"
 
 #. translators: 1: opening anchor tag to privacy policy, 2: closing anchor tag, 3: opening anchor tag to terms page, 4: closing anchor tag.
-#: src/Privacy/PrivacyHandler.php:72
+#: src/Privacy/PrivacyHandler.php:73
 #, php-format
 msgid ""
 "ShipBG for WooCommerce sends order data to the ShipBG API to create and "
@@ -3750,7 +3776,7 @@ msgstr ""
 "%1$shttps://shipbg.com/privacy%2$s и Условията за ползване на %3$shttps://"
 "shipbg.com/terms%4$s."
 
-#: src/Privacy/PrivacyHandler.php:122
+#: src/Privacy/PrivacyHandler.php:123
 msgid "WooCommerce Orders"
 msgstr "WooCommerce Поръчки"
 
@@ -3793,216 +3819,216 @@ msgid "Unsupported carrier: %s"
 msgstr "Неподдържан куриер: %s"
 
 #. translators: %s: carrier name
-#: src/Services/CarrierService.php:298 src/Services/CarrierService.php:963
+#: src/Services/CarrierService.php:298 src/Services/CarrierService.php:969
 #, php-format
 msgid "%s is coming soon and cannot be configured yet."
 msgstr "%s предстои да бъде наличен и все още не може да бъде конфигуриран."
 
-#: src/Services/CarrierService.php:670 src/Services/CarrierService.php:681
-#: src/Services/CarrierService.php:745 src/Services/CarrierService.php:780
+#: src/Services/CarrierService.php:676 src/Services/CarrierService.php:687
+#: src/Services/CarrierService.php:751 src/Services/CarrierService.php:786
 msgid "Username"
 msgstr "Потребителско име"
 
-#: src/Services/CarrierService.php:675 src/Services/CarrierService.php:686
-#: src/Services/CarrierService.php:750 src/Services/CarrierService.php:785
+#: src/Services/CarrierService.php:681 src/Services/CarrierService.php:692
+#: src/Services/CarrierService.php:756 src/Services/CarrierService.php:791
 msgid "Password"
 msgstr "Парола"
 
-#: src/Services/CarrierService.php:697
+#: src/Services/CarrierService.php:703
 msgid "Choose the Speedy contract you send with, or send as a private person."
 msgstr ""
 "Изберете договора със Speedy, с който изпращате, или изпращайте като частно "
 "лице."
 
-#: src/Services/CarrierService.php:703 src/Services/CarrierService.php:797
-#: src/Services/CarrierService.php:831
+#: src/Services/CarrierService.php:709 src/Services/CarrierService.php:803
+#: src/Services/CarrierService.php:837
 msgid "Client ID"
 msgstr "Client ID"
 
-#: src/Services/CarrierService.php:708 src/Services/CarrierService.php:802
-#: src/Services/CarrierService.php:836
+#: src/Services/CarrierService.php:714 src/Services/CarrierService.php:808
+#: src/Services/CarrierService.php:842
 msgid "Client Secret"
 msgstr "Client Secret"
 
-#: src/Services/CarrierService.php:712
+#: src/Services/CarrierService.php:718
 msgid "Partner ID"
 msgstr "Partner ID"
 
-#: src/Services/CarrierService.php:717
+#: src/Services/CarrierService.php:723
 msgid "Warehouse ID"
 msgstr "ID на склад"
 
-#: src/Services/CarrierService.php:722
+#: src/Services/CarrierService.php:728
 msgid "Webhook Secret"
 msgstr "Webhook Secret"
 
-#: src/Services/CarrierService.php:726
+#: src/Services/CarrierService.php:732
 msgid "Checkout delivery price"
 msgstr "Цена за доставка в checkout"
 
-#: src/Services/CarrierService.php:729
+#: src/Services/CarrierService.php:735
 msgid "Price charged to the customer for BoxNow delivery at checkout."
 msgstr "Цената, която клиентът плаща за доставка с BoxNow в checkout."
 
-#: src/Services/CarrierService.php:732
+#: src/Services/CarrierService.php:738
 msgid "Checkout delivery price currency"
 msgstr "Валута на цената за доставка в checkout"
 
-#: src/Services/CarrierService.php:735
+#: src/Services/CarrierService.php:741
 msgid "Currency for the BoxNow checkout delivery price."
 msgstr "Валута за цената на доставката с BoxNow в checkout."
 
-#: src/Services/CarrierService.php:759
+#: src/Services/CarrierService.php:765
 msgid "The Sameday warehouse you send parcels from."
 msgstr "Складът на Sameday, от който изпращате пратки."
 
-#: src/Services/CarrierService.php:764
+#: src/Services/CarrierService.php:770
 msgid "Contract ID"
 msgstr "Contract ID"
 
-#: src/Services/CarrierService.php:769
+#: src/Services/CarrierService.php:775
 msgid "Portal Username"
 msgstr "Потребителско име за портала"
 
-#: src/Services/CarrierService.php:774
+#: src/Services/CarrierService.php:780
 msgid "Portal Password"
 msgstr "Парола за портала"
 
-#: src/Services/CarrierService.php:789
+#: src/Services/CarrierService.php:795
 msgid "Checkout delivery price (EUR)"
 msgstr "Цена за доставка в checkout (EUR)"
 
-#: src/Services/CarrierService.php:792
+#: src/Services/CarrierService.php:798
 msgid "Price charged to the customer for A1 Post delivery at checkout."
 msgstr "Цената, която клиентът плаща за доставка с A1 Post в checkout."
 
-#: src/Services/CarrierService.php:806 src/Services/CarrierService.php:840
+#: src/Services/CarrierService.php:812 src/Services/CarrierService.php:846
 msgid "Sender Profile"
 msgstr "Профил на изпращача"
 
-#: src/Services/CarrierService.php:810
+#: src/Services/CarrierService.php:816
 msgid "The PostOne sender profile you use to send parcels."
 msgstr ""
 "Профилът на изпращача в PostOne, който използвате за изпращане на пратки."
 
-#: src/Services/CarrierService.php:813
+#: src/Services/CarrierService.php:819
 msgid "PostOne Services"
 msgstr "Услуги на PostOne"
 
-#: src/Services/CarrierService.php:817
+#: src/Services/CarrierService.php:823
 msgid "TRC - ONE TRACK"
 msgstr "TRC - ONE TRACK"
 
-#: src/Services/CarrierService.php:818
+#: src/Services/CarrierService.php:824
 msgid "BSC - ONE BASIC"
 msgstr "BSC - ONE BASIC"
 
-#: src/Services/CarrierService.php:819
+#: src/Services/CarrierService.php:825
 msgid "PRM - ONE PREMIUM"
 msgstr "PRM - ONE PREMIUM"
 
-#: src/Services/CarrierService.php:820
+#: src/Services/CarrierService.php:826
 msgid "EXP - ONE EXPRESS"
 msgstr "EXP - ONE EXPRESS"
 
-#: src/Services/CarrierService.php:821
+#: src/Services/CarrierService.php:827
 msgid "RTN - ONE RETURN"
 msgstr "RTN - ONE RETURN"
 
-#: src/Services/CarrierService.php:822
+#: src/Services/CarrierService.php:828
 msgid "LTR - ONE LETTER"
 msgstr "LTR - ONE LETTER"
 
-#: src/Services/CarrierService.php:823
+#: src/Services/CarrierService.php:829
 msgid "PAC - ONE PACK"
 msgstr "PAC - ONE PACK"
 
-#: src/Services/CarrierService.php:824
+#: src/Services/CarrierService.php:830
 msgid "SLC - ONE SELECT"
 msgstr "SLC - ONE SELECT"
 
-#: src/Services/CarrierService.php:843
+#: src/Services/CarrierService.php:849
 msgid "The Direx sender profile ID you use to send parcels."
 msgstr ""
 "ID на Direx профила на подателя, който използвате за изпращане на пратки."
 
-#: src/Services/CarrierService.php:846
+#: src/Services/CarrierService.php:852
 msgid "Direx Services"
 msgstr "Услуги на Direx"
 
-#: src/Services/CarrierService.php:850
+#: src/Services/CarrierService.php:856
 msgid "TRC - Tracked"
 msgstr "TRC - Проследима"
 
-#: src/Services/CarrierService.php:851
+#: src/Services/CarrierService.php:857
 msgid "BSC - Basic"
 msgstr "BSC - Основна"
 
-#: src/Services/CarrierService.php:852
+#: src/Services/CarrierService.php:858
 msgid "PRM - Premium"
 msgstr "PRM - Премиум"
 
-#: src/Services/CarrierService.php:853
+#: src/Services/CarrierService.php:859
 msgid "EXP - Express"
 msgstr "EXP - Експресна"
 
-#: src/Services/CarrierService.php:854
+#: src/Services/CarrierService.php:860
 msgid "RTN - Return"
 msgstr "RTN - Връщане"
 
-#: src/Services/CarrierService.php:855
+#: src/Services/CarrierService.php:861
 msgid "LTR - Letter"
 msgstr "LTR - Писмо"
 
-#: src/Services/CarrierService.php:856
+#: src/Services/CarrierService.php:862
 msgid "PAC - Pack"
 msgstr "PAC - Пакет"
 
-#: src/Services/CarrierService.php:857
+#: src/Services/CarrierService.php:863
 msgid "SGN - Signature"
 msgstr "SGN - Подпис"
 
-#: src/Services/CarrierService.php:858
+#: src/Services/CarrierService.php:864
 msgid "DPT - Depot"
 msgstr "DPT - Депо"
 
-#: src/Services/CarrierService.php:859
+#: src/Services/CarrierService.php:865
 msgid "DXU - Direx EU"
 msgstr "DXU - Direx ЕС"
 
-#: src/Services/CarrierService.php:860
+#: src/Services/CarrierService.php:866
 msgid "DEU - Direx Europe"
 msgstr "DEU - Direx Европа"
 
-#: src/Services/CarrierService.php:861
+#: src/Services/CarrierService.php:867
 msgid "XPR - Express"
 msgstr "XPR - Експресна"
 
-#: src/Services/CarrierService.php:862
+#: src/Services/CarrierService.php:868
 msgid "PR2 - Premium 2"
 msgstr "PR2 - Премиум 2"
 
-#: src/Services/CarrierService.php:863
+#: src/Services/CarrierService.php:869
 msgid "PR3 - Premium 3"
 msgstr "PR3 - Премиум 3"
 
-#: src/Services/CarrierService.php:864
+#: src/Services/CarrierService.php:870
 msgid "ADR - Address"
 msgstr "ADR - Адрес"
 
-#: src/Services/CarrierService.php:865
+#: src/Services/CarrierService.php:871
 msgid "LOC - Local"
 msgstr "LOC - Локална"
 
-#: src/Services/CarrierService.php:866
+#: src/Services/CarrierService.php:872
 msgid "LOK - Locker"
 msgstr "LOK - Автомат"
 
-#: src/Services/CarrierService.php:878
+#: src/Services/CarrierService.php:884
 msgid "API Secret"
 msgstr "API таен ключ"
 
-#: src/Services/CarrierService.php:892
+#: src/Services/CarrierService.php:898
 msgid ""
 "Where Pigeon collects the parcel. Use Office (drop-off) when you drop "
 "parcels at a Pigeon office."
@@ -4010,23 +4036,23 @@ msgstr ""
 "Откъде Pigeon взема пратката. Използвайте „Офис (оставяне)“, когато оставяте "
 "пратките в офис на Pigeon."
 
-#: src/Services/CarrierService.php:901
+#: src/Services/CarrierService.php:907
 msgid "— Select sender office —"
 msgstr "— Изберете офис на изпращача —"
 
-#: src/Services/CarrierService.php:902
+#: src/Services/CarrierService.php:908
 msgid "The Pigeon office you drop parcels at."
 msgstr "Офисът на Pigeon, в който оставяте пратките."
 
-#: src/Services/CarrierService.php:1040
+#: src/Services/CarrierService.php:1046
 msgid "Deliver to address (door-to-door)"
 msgstr "Доставка до адрес (от врата до врата)"
 
-#: src/Services/CarrierService.php:1041
+#: src/Services/CarrierService.php:1047
 msgid "Deliver to office"
 msgstr "Доставка до офис"
 
-#: src/Services/CarrierService.php:1042
+#: src/Services/CarrierService.php:1048
 msgid "Deliver to locker/APM"
 msgstr "Доставка до автомат/APM"
 
@@ -4051,43 +4077,43 @@ msgid "Unlimited"
 msgstr "Неограничено"
 
 #. translators: %s: Tracking code from the shipping carrier.
-#: src/Services/LabelService.php:205
+#: src/Services/LabelService.php:182
 #, php-format
 msgid "Shipment label generated. Tracking: %s"
 msgstr "Етикетът за пратката е генериран. Проследяване: %s"
 
 #. translators: %s: Error message from the shipping API.
 #. translators: %s: error message from the label generation.
-#: src/Services/LabelService.php:231 src/Services/OrderShipmentService.php:868
+#: src/Services/LabelService.php:208 src/Services/OrderShipmentService.php:914
 #, php-format
 msgid "Label generation failed: %s"
 msgstr "Генерирането на етикет неуспешно: %s"
 
 #. translators: %s: Error message from the HTTP request.
-#: src/Services/LabelService.php:283
+#: src/Services/LabelService.php:260
 #, php-format
 msgid "Failed to download label: %s"
 msgstr "Неуспешно изтегляне на етикет: %s"
 
-#: src/Services/LabelService.php:287 src/Services/LabelService.php:303
-#: src/Services/LabelService.php:313
+#: src/Services/LabelService.php:264 src/Services/LabelService.php:280
+#: src/Services/LabelService.php:290
 msgid "Label Download Error"
 msgstr "Грешка при изтегляне на етикет"
 
 #. translators: %d: HTTP status code from the label download.
-#: src/Services/LabelService.php:299
+#: src/Services/LabelService.php:276
 #, php-format
 msgid "Label download failed with HTTP status %d."
 msgstr "Изтеглянето на етикет неуспешно с HTTP статус %d."
 
-#: src/Services/LabelService.php:312
+#: src/Services/LabelService.php:289
 msgid "Label content is empty."
 msgstr "Съдържанието на етикета е празно."
 
 #: src/Services/OrderShipmentService.php:61
-#: src/Services/OrderShipmentService.php:505
-#: src/Services/OrderShipmentService.php:738
-#: src/Services/OrderShipmentService.php:919
+#: src/Services/OrderShipmentService.php:429
+#: src/Services/OrderShipmentService.php:790
+#: src/Services/OrderShipmentService.php:965
 msgid "Order not found"
 msgstr "Поръчката не е намерена"
 
@@ -4099,21 +4125,21 @@ msgstr "Добавете продукти преди да преизчислит
 msgid "Set a shipping address first"
 msgstr "Първо задайте адрес за доставка"
 
-#: src/Services/OrderShipmentService.php:92
+#: src/Services/OrderShipmentService.php:97
 msgid "Carrier and service type are required"
 msgstr "Куриерът и типът услуга са задължителни"
 
-#: src/Services/OrderShipmentService.php:104
+#: src/Services/OrderShipmentService.php:109
 msgid "Weight is required for recalculation"
 msgstr "Теглото е задължително за преизчисление"
 
-#: src/Services/OrderShipmentService.php:113
-#: src/Services/OrderShipmentService.php:762
-#: src/Services/OrderShipmentService.php:936
+#: src/Services/OrderShipmentService.php:118
+#: src/Services/OrderShipmentService.php:814
+#: src/Services/OrderShipmentService.php:982
 msgid "ShipBG is not connected"
 msgstr "ShipBG не е свързан"
 
-#: src/Services/OrderShipmentService.php:245
+#: src/Services/OrderShipmentService.php:268
 msgid ""
 "No rates available for this destination. Check the shipping address and "
 "carrier settings."
@@ -4121,11 +4147,15 @@ msgstr ""
 "Няма налични цени за тази дестинация. Проверете адреса за доставка и "
 "настройките на куриера."
 
-#: src/Services/OrderShipmentService.php:272
+#: src/Services/OrderShipmentService.php:295
 msgid "No matching rate found for the selected carrier and service type"
 msgstr "Не е намерена съвпадаща цена за избрания куриер и тип услуга"
 
-#: src/Services/OrderShipmentService.php:286
+#: src/Services/OrderShipmentService.php:302
+msgid "Pickup point is required for this service type"
+msgstr "Пункт за вземане е задължителен за този тип услуга"
+
+#: src/Services/OrderShipmentService.php:315
 msgid ""
 "Cannot recalculate to zero rate — no pricing rule applied. Check carrier "
 "account configuration."
@@ -4133,94 +4163,96 @@ msgstr ""
 "Не може да се преизчисли до нулева тарифа — не е приложено правило за "
 "ценообразуване. Проверете конфигурацията на куриерския акаунт."
 
-#: src/Services/OrderShipmentService.php:298
-msgid "Pickup point is required for this service type"
-msgstr "Пункт за вземане е задължителен за този тип услуга"
+#: src/Services/OrderShipmentService.php:322
+msgid ""
+"The quote did not identify which carrier account priced it. Reconnect the "
+"carrier in ShipBG settings and recalculate."
+msgstr ""
+"Офертата не посочи с кой куриерски акаунт е изчислена. Свържете отново "
+"куриера в настройките на ShipBG и преизчислете."
 
-#. translators: %s: ShipBG shipment identifier.
-#: src/Services/OrderShipmentService.php:320
-#, php-format
-msgid "Previous shipment (%s) cancelled for shipping recalculation."
-msgstr "Предишната пратка (%s) е анулирана за преизчисление на доставката."
-
-#: src/Services/OrderShipmentService.php:358
+#: src/Services/OrderShipmentService.php:382
 msgid "Shipping rate confirmed — no price change."
 msgstr "Цената за доставка е потвърдена — без промяна в цената."
 
-#: src/Services/OrderShipmentService.php:402
-#: src/Services/OrderShipmentService.php:570
-msgid "ShipBG — To Pickup Point"
-msgstr "ShipBG — До пункт за вземане"
-
-#: src/Services/OrderShipmentService.php:403
-#: src/Services/OrderShipmentService.php:571
-msgid "ShipBG — To Address"
-msgstr "ShipBG — До адрес"
-
-#. translators: 1: carrier name. 2: service type. 3: price with currency.
-#: src/Services/OrderShipmentService.php:440
-#: src/Services/OrderShipmentService.php:614
-#, php-format
-msgid "ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s)."
-msgstr "ShipBG: Преизчислена и приложена цена за доставка — %1$s %2$s (%3$s)."
-
-#. translators: %s: pickup point display name.
-#: src/Services/OrderShipmentService.php:449
-#: src/Services/OrderShipmentService.php:623
-#, php-format
-msgid "Pickup point: %s."
-msgstr "Пункт за вземане: %s."
-
-#: src/Services/OrderShipmentService.php:476
+#: src/Services/OrderShipmentService.php:400
 msgid "Rate calculation timed out. The carrier API may be slow — try again."
 msgstr ""
 "Изчислението на цената изтече. API-то на куриера може да е бавно — опитайте "
 "отново."
 
-#: src/Services/OrderShipmentService.php:488
+#: src/Services/OrderShipmentService.php:412
 msgid "Unexpected error during rate calculation."
 msgstr "Неочаквана грешка по време на изчисление на цената."
 
-#: src/Services/OrderShipmentService.php:513
+#: src/Services/OrderShipmentService.php:437
 msgid "Invalid financial action"
 msgstr "Невалидно финансово действие"
 
-#: src/Services/OrderShipmentService.php:523
+#: src/Services/OrderShipmentService.php:452
 msgid "Rate expired, please recalculate again"
 msgstr "Цената е изтекла, моля преизчислете отново"
 
-#: src/Services/OrderShipmentService.php:544
+#: src/Services/OrderShipmentService.php:474
 msgid "Stored rate data is invalid. Please recalculate again."
 msgstr "Запазените данни за цената са невалидни. Моля, преизчислете отново."
 
-#: src/Services/OrderShipmentService.php:629
+#: src/Services/OrderShipmentService.php:491
 msgid "Order totals were updated."
 msgstr "Общите суми на поръчката са обновени."
 
-#: src/Services/OrderShipmentService.php:630
+#: src/Services/OrderShipmentService.php:492
 msgid "Merchant absorbed the shipping difference (order totals unchanged)."
 msgstr ""
 "Търговецът пое разликата в доставката (общите суми на поръчката не са "
 "променени)."
 
 #. translators: %s: refund amount with currency.
-#: src/Services/OrderShipmentService.php:632
+#: src/Services/OrderShipmentService.php:494
 #, php-format
 msgid "Automatic refund attempt for %s was triggered."
 msgstr "Задействан е автоматичен опит за възстановяване на %s."
 
 #. translators: %s: credit amount with currency.
-#: src/Services/OrderShipmentService.php:634
+#: src/Services/OrderShipmentService.php:496
 #, php-format
 msgid "Store credit coupon flow was triggered for %s."
 msgstr "Процесът за купон за store credit беше задействан за %s."
 
-#: src/Services/OrderShipmentService.php:676
+#: src/Services/OrderShipmentService.php:581
+msgid ""
+"This order already has a shipment. Cancel it first, then recalculate the "
+"shipping rate."
+msgstr ""
+"Тази поръчка вече има пратка. Първо я анулирайте, след това преизчислете "
+"цената за доставка."
+
+#: src/Services/OrderShipmentService.php:616
+msgid "ShipBG — To Pickup Point"
+msgstr "ShipBG — До пункт за вземане"
+
+#: src/Services/OrderShipmentService.php:617
+msgid "ShipBG — To Address"
+msgstr "ShipBG — До адрес"
+
+#. translators: 1: carrier name. 2: service type. 3: price with currency.
+#: src/Services/OrderShipmentService.php:681
+#, php-format
+msgid "ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s)."
+msgstr "ShipBG: Преизчислена и приложена цена за доставка — %1$s %2$s (%3$s)."
+
+#. translators: %s: pickup point display name.
+#: src/Services/OrderShipmentService.php:691
+#, php-format
+msgid "Pickup point: %s."
+msgstr "Пункт за вземане: %s."
+
+#: src/Services/OrderShipmentService.php:728
 msgid "Shipping rate adjustment"
 msgstr "Корекция на цената за доставка"
 
 #. translators: 1: refund amount with currency. 2: error message returned by the gateway.
-#: src/Services/OrderShipmentService.php:686
+#: src/Services/OrderShipmentService.php:738
 #, php-format
 msgid "ShipBG: Automatic refund of %1$s failed: %2$s. Please process manually."
 msgstr ""
@@ -4228,40 +4260,54 @@ msgstr ""
 "обработете ръчно."
 
 #. translators: 1: generated coupon code. 2: coupon amount with currency.
-#: src/Services/OrderShipmentService.php:715
+#: src/Services/OrderShipmentService.php:767
 #, php-format
 msgid "ShipBG: Store credit coupon %1$s created for %2$s."
 msgstr "ShipBG: Създаден е купон за store credit %1$s за %2$s."
 
-#: src/Services/OrderShipmentService.php:753
+#: src/Services/OrderShipmentService.php:805
 msgid "Carrier and service type must be set before creating a shipment"
 msgstr ""
 "Куриерът и типът услуга трябва да са зададени преди създаване на пратка"
 
 #. translators: 1: carrier name. 2: service type.
-#: src/Services/OrderShipmentService.php:832
+#: src/Services/OrderShipmentService.php:881
 #, php-format
 msgid "ShipBG: Shipment created — %1$s %2$s."
 msgstr "ShipBG: Пратката е създадена — %1$s %2$s."
 
 #. translators: %s: carrier tracking code.
-#: src/Services/OrderShipmentService.php:840
+#: src/Services/OrderShipmentService.php:889
 #, php-format
 msgid "Tracking: %s."
 msgstr "Проследяване: %s."
 
-#: src/Services/OrderShipmentService.php:927
+#: src/Services/OrderShipmentService.php:973
 msgid "No shipment to cancel"
 msgstr "Няма пратка за анулиране"
 
+#. translators: %s: shipment status reported by the ShipBG backend.
+#: src/Services/OrderShipmentService.php:1003
+#, php-format
+msgid ""
+"ShipBG did not confirm the cancellation (shipment status: %s). The shipment "
+"is still active."
+msgstr ""
+"ShipBG не потвърди анулирането (статус на пратката: %s). Пратката все още е "
+"активна."
+
+#: src/Services/OrderShipmentService.php:1004
+msgid "unknown"
+msgstr "неизвестен"
+
 #. translators: %s: ShipBG shipment identifier.
-#: src/Services/OrderShipmentService.php:973
+#: src/Services/OrderShipmentService.php:1029
 #, php-format
 msgid "ShipBG: Shipment %s cancelled."
 msgstr "ShipBG: Пратката %s е анулирана."
 
 #. translators: %1$s: missing field key, %2$s: option group key
-#: src/Services/RateService.php:480
+#: src/Services/RateService.php:496
 #, php-format
 msgid ""
 "ShipBG API returned invalid delivery option: missing or empty %1$s in %2$s."
@@ -4284,36 +4330,36 @@ msgstr ""
 "се създаде връщане."
 
 #. translators: %s: Return tracking code.
-#: src/Services/ReturnService.php:241
+#: src/Services/ReturnService.php:242
 #, php-format
 msgid "Return shipment created. Return tracking: %s"
 msgstr "Пратката за връщане е създадена. Проследяване на връщането: %s"
 
 #. translators: %s: carrier name
-#: src/Services/ShipmentService.php:122
+#: src/Services/ShipmentService.php:123
 #, php-format
 msgid "%s is coming soon and cannot be used for shipments yet."
 msgstr ""
 "%s предстои да бъде наличен и все още не може да се използва за пратки."
 
-#: src/Services/ShipmentService.php:505
+#: src/Services/ShipmentService.php:510
 msgid "Shipment payload must be an array."
 msgstr "Shipment payload трябва да е масив."
 
 #. translators: %s: missing shipment payload field key.
-#: src/Services/ShipmentService.php:515
+#: src/Services/ShipmentService.php:520
 #, php-format
 msgid "Missing shipment field: %s."
 msgstr "Липсва поле за пратка: %s."
 
 #. translators: %s: WooCommerce order number.
-#: src/Services/ShipmentService.php:613
+#: src/Services/ShipmentService.php:644
 #, php-format
 msgid "No carrier found for order #%s."
 msgstr "Не е намерен куриер за поръчка #%s."
 
 #. translators: %s: WooCommerce order number.
-#: src/Services/ShipmentService.php:652
+#: src/Services/ShipmentService.php:683
 #, php-format
 msgid "No service type found for order #%s."
 msgstr "Не е намерен тип услуга за поръчка #%s."
@@ -4396,7 +4442,7 @@ msgid "Select a pickup point"
 msgstr "Изберете пункт за вземане"
 
 #: src/Shipping/ClassicCheckoutHandler.php:1058
-#: src/Shipping/OptimizedAssetsLoader.php:88
+#: src/Shipping/OptimizedAssetsLoader.php:99
 msgid "Search for a pickup point"
 msgstr "Търсене на пункт за вземане"
 
@@ -4489,45 +4535,41 @@ msgstr "Препоръчан"
 msgid "Your pick"
 msgstr "Вашият избор"
 
-#: src/Shipping/OptimizedAssetsLoader.php:86
+#: src/Shipping/OptimizedAssetsLoader.php:97
 #: assets/js/blocks/checkout-block.js:1114
 msgid "Searching…"
 msgstr "Търсене…"
 
-#: src/Shipping/OptimizedAssetsLoader.php:87
+#: src/Shipping/OptimizedAssetsLoader.php:98
 #: assets/js/blocks/checkout-block.js:1124
 msgid "No pickup points found."
 msgstr "Не са намерени пунктове за вземане."
+
+#: src/Shipping/OptimizedAssetsLoader.php:100
+msgid "Updating delivery prices…"
+msgstr "Обновяване на цените за доставка…"
 
 #: src/Shipping/OptimizedCheckoutPresentation.php:204
 msgid "Free"
 msgstr "Безплатно"
 
-#: src/Shipping/OptimizedCheckoutPresentation.php:222
-msgid "Your details"
-msgstr "Вашите данни"
-
-#: src/Shipping/OptimizedSubFormRenderer.php:58
-msgid "Delivery method"
-msgstr "Начин на доставка"
-
-#: src/Shipping/OptimizedSubFormRenderer.php:97
+#: src/Shipping/OptimizedSubFormRenderer.php:111
 #: templates/checkout/pickup-point-selector.php:120
 #: assets/js/blocks/checkout-block.js:1041
 msgid "Preferred pickup office"
 msgstr "Предпочитан офис за вземане"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:99
+#: src/Shipping/OptimizedSubFormRenderer.php:113
 #: templates/checkout/pickup-point-selector.php:129
 #: assets/js/blocks/checkout-block.js:1047
 msgid "e.g. Sofia, Econt office ul. Ivan Vazov 5"
 msgstr "напр. София, офис на Econt ул. Иван Вазов 5"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:102
+#: src/Shipping/OptimizedSubFormRenderer.php:116
 msgid "Choose a pickup point"
 msgstr "Изберете точка за вземане"
 
-#: src/Shipping/OptimizedSubFormRenderer.php:105
+#: src/Shipping/OptimizedSubFormRenderer.php:119
 msgid "Search by city, office name or address..."
 msgstr "Търсете по град, име на офис или адрес..."
 
@@ -4599,16 +4641,16 @@ msgstr "Заглавие на метода"
 msgid "Title displayed to customers at checkout."
 msgstr "Заглавие, показвано на клиентите при приключване на поръчката."
 
-#: src/Shipping/ShipBGShippingMethod.php:282
-#: src/Shipping/ShipBGShippingMethod.php:319
+#: src/Shipping/ShipBGShippingMethod.php:284
+#: src/Shipping/ShipBGShippingMethod.php:321
 msgid "Flat rate"
 msgstr "Фиксирана тарифа"
 
-#: src/Shipping/ShipBGShippingMethod.php:283
+#: src/Shipping/ShipBGShippingMethod.php:285
 msgid "Flat-rate delivery"
 msgstr "Доставка с фиксирана тарифа"
 
-#: src/Shipping/ShipBGShippingMethod.php:320
+#: src/Shipping/ShipBGShippingMethod.php:322
 msgid "Flat-rate pickup"
 msgstr "Вземане на фиксирана цена"
 
@@ -4699,7 +4741,7 @@ msgid "Cancel Shipments"
 msgstr "Анулиране на пратки"
 
 #: templates/admin/bulk-operations.php:106
-#: templates/admin/bulk-operations.php:221
+#: templates/admin/bulk-operations.php:226
 msgid "Order"
 msgstr "Поръчка"
 
@@ -4719,24 +4761,24 @@ msgstr "Статус на пратката"
 msgid "No orders found matching the selected filters."
 msgstr "Не са намерени поръчки, съответстващи на избраните филтри."
 
-#: templates/admin/bulk-operations.php:166
+#: templates/admin/bulk-operations.php:171
 msgid "No shipment"
 msgstr "Няма пратка"
 
-#: templates/admin/bulk-operations.php:199
+#: templates/admin/bulk-operations.php:204
 msgid "Batch Progress"
 msgstr "Прогрес на партидата"
 
-#: templates/admin/bulk-operations.php:222
-#: templates/admin/order-metabox.php:989 templates/admin/order-metabox.php:1181
+#: templates/admin/bulk-operations.php:227
+#: templates/admin/order-metabox.php:977 templates/admin/order-metabox.php:1169
 msgid "Shipment ID"
 msgstr "ID на пратката"
 
-#: templates/admin/bulk-operations.php:225
+#: templates/admin/bulk-operations.php:230
 msgid "Error"
 msgstr "Грешка"
 
-#: templates/admin/bulk-operations.php:233
+#: templates/admin/bulk-operations.php:238
 msgid "Download All Labels (Merged PDF)"
 msgstr "Изтегляне на всички етикети (обединен PDF)"
 
@@ -4768,85 +4810,89 @@ msgstr "От офис до врата"
 msgid "Office to Office"
 msgstr "От офис до офис"
 
-#: templates/admin/order-metabox.php:98
+#: templates/admin/order-metabox.php:100
 msgid "Fallback pickup — office not resolved"
 msgstr "Резервно вземане — офисът не е установен"
 
-#: templates/admin/order-metabox.php:99
+#: templates/admin/order-metabox.php:101
 msgid "Select the matching carrier office below before creating the shipment."
 msgstr ""
 "Изберете съответния офис на куриера по-долу, преди да създадете пратката."
 
-#: templates/admin/order-metabox.php:113
+#: templates/admin/order-metabox.php:115
 msgid "Carrier Options"
 msgstr "Опции за куриер"
 
-#: templates/admin/order-metabox.php:117
+#: templates/admin/order-metabox.php:119
 msgid "Shipping & Tracking"
 msgstr "Доставка и проследяване"
 
-#: templates/admin/order-metabox.php:128
+#: templates/admin/order-metabox.php:130
 msgid "Select carrier..."
 msgstr "Изберете куриер..."
 
-#: templates/admin/order-metabox.php:137
+#: templates/admin/order-metabox.php:139
 msgid "Not configured"
 msgstr "Не е конфигуриран"
 
-#: templates/admin/order-metabox.php:181
+#: templates/admin/order-metabox.php:183
 msgid "Customer's requested office"
 msgstr "Заявен от клиента офис"
 
-#: templates/admin/order-metabox.php:190
+#: templates/admin/order-metabox.php:192
 msgid "Search pickup points…"
 msgstr "Търсене на пунктове за вземане…"
 
 #. translators: %s: weight unit
-#: templates/admin/order-metabox.php:220
+#: templates/admin/order-metabox.php:222
 #, php-format
 msgid "Weight (%s)"
 msgstr "Тегло (%s)"
 
-#: templates/admin/order-metabox.php:240
+#: templates/admin/order-metabox.php:242
 msgid "Count"
 msgstr "Брой"
 
 #. translators: %s: dimension unit
-#: templates/admin/order-metabox.php:260
+#: templates/admin/order-metabox.php:262
 #, php-format
 msgid "Length (%s)"
 msgstr "Дължина (%s)"
 
 #. translators: %s: dimension unit
-#: templates/admin/order-metabox.php:280
+#: templates/admin/order-metabox.php:282
 #, php-format
 msgid "Width (%s)"
 msgstr "Ширина (%s)"
 
 #. translators: %s: dimension unit
-#: templates/admin/order-metabox.php:300
+#: templates/admin/order-metabox.php:302
 #, php-format
 msgid "Height (%s)"
 msgstr "Височина (%s)"
 
-#: templates/admin/order-metabox.php:318
+#: templates/admin/order-metabox.php:320
 msgid "Shipment contents"
 msgstr "Съдържание на пратката"
 
-#: templates/admin/order-metabox.php:335
-msgid "COD Amount"
-msgstr "Сума на наложения платеж"
+#: templates/admin/order-metabox.php:333
+msgid ""
+"Cash on delivery is calculated automatically from the WooCommerce order "
+"totals and carrier payer settings."
+msgstr ""
+"Наложеният платеж се изчислява автоматично от сумите в WooCommerce поръчката "
+"и настройките за платец на куриерската услуга."
 
-#: templates/admin/order-metabox.php:354
+#: templates/admin/order-metabox.php:342
 msgid "Declared Value"
 msgstr "Обявена стойност"
 
-#: templates/admin/order-metabox.php:382
+#: templates/admin/order-metabox.php:370
 msgid "Note"
 msgstr "Бележка"
 
 #. translators: %s: URL to edit the order shipping address
-#: templates/admin/order-metabox.php:402
+#: templates/admin/order-metabox.php:390
 #, php-format
 msgid ""
 "These fields mirror the order's shipping address. To change the recipient, "
@@ -4856,190 +4902,190 @@ msgstr ""
 "получателя, <a href=\"%s\">редактирайте адреса за доставка</a> и презаредете "
 "тази страница."
 
-#: templates/admin/order-metabox.php:439
+#: templates/admin/order-metabox.php:427
 msgid "Address"
 msgstr "Адрес"
 
-#: templates/admin/order-metabox.php:629 templates/admin/order-metabox.php:757
+#: templates/admin/order-metabox.php:617 templates/admin/order-metabox.php:745
 msgid "Shipment Content Description"
 msgstr "Описание на съдържанието на пратката"
 
-#: templates/admin/order-metabox.php:646 templates/admin/order-metabox.php:774
+#: templates/admin/order-metabox.php:634 templates/admin/order-metabox.php:762
 msgid "Insurance"
 msgstr "Застраховка"
 
-#: templates/admin/order-metabox.php:689 templates/admin/order-metabox.php:823
+#: templates/admin/order-metabox.php:677 templates/admin/order-metabox.php:811
 msgid "Unit Value"
 msgstr "Единична стойност"
 
-#: templates/admin/order-metabox.php:708 templates/admin/order-metabox.php:842
+#: templates/admin/order-metabox.php:696 templates/admin/order-metabox.php:830
 msgid "Quantity"
 msgstr "Количество"
 
-#: templates/admin/order-metabox.php:727 templates/admin/order-metabox.php:861
+#: templates/admin/order-metabox.php:715 templates/admin/order-metabox.php:849
 msgid "External Shipping Cost"
 msgstr "Външна цена за доставка"
 
-#: templates/admin/order-metabox.php:782
+#: templates/admin/order-metabox.php:770
 msgid "No COD method"
 msgstr "Без метод за НП"
 
-#: templates/admin/order-metabox.php:897
+#: templates/admin/order-metabox.php:885
 msgid "Driver Observation"
 msgstr "Бележка за шофьора"
 
-#: templates/admin/order-metabox.php:906
+#: templates/admin/order-metabox.php:894
 msgid "Internal Reference"
 msgstr "Вътрешен референтен номер"
 
-#: templates/admin/order-metabox.php:916
+#: templates/admin/order-metabox.php:904
 msgid "COD on Returns"
 msgstr "Наложен платеж при връщания"
 
-#: templates/admin/order-metabox.php:934
+#: templates/admin/order-metabox.php:922
 msgid "Insured Value"
 msgstr "Застрахована стойност"
 
-#: templates/admin/order-metabox.php:952
+#: templates/admin/order-metabox.php:940
 msgid "Third-party Pickup"
 msgstr "Вземане от трета страна"
 
-#: templates/admin/order-metabox.php:970
+#: templates/admin/order-metabox.php:958
 msgid "Last-mile Locker ID"
 msgstr "ID на автомат за последна миля"
 
-#: templates/admin/order-metabox.php:1019
+#: templates/admin/order-metabox.php:1007
 msgid "Service"
 msgstr "Услуга"
 
-#: templates/admin/order-metabox.php:1029
+#: templates/admin/order-metabox.php:1017
 msgid "Rate"
 msgstr "Цена"
 
-#: templates/admin/order-metabox.php:1045
+#: templates/admin/order-metabox.php:1033
 msgid "Tracking"
 msgstr "Проследяване"
 
-#: templates/admin/order-metabox.php:1047
-#: templates/admin/order-metabox.php:1049
+#: templates/admin/order-metabox.php:1035
+#: templates/admin/order-metabox.php:1037
 #: templates/myaccount/tracking-timeline.php:41
 msgid "Refresh"
 msgstr "Опресни"
 
 #. translators: %d: number of hidden tracking events.
-#: templates/admin/order-metabox.php:1117
+#: templates/admin/order-metabox.php:1105
 #, php-format
 msgid "Show all events (%d)"
 msgstr "Показване на всички събития (%d)"
 
-#: templates/admin/order-metabox.php:1129
+#: templates/admin/order-metabox.php:1117
 msgid "Create Return"
 msgstr "Създаване на връщане"
 
-#: templates/admin/order-metabox.php:1133
+#: templates/admin/order-metabox.php:1121
 msgid "Return Reason"
 msgstr "Причина за връщане"
 
-#: templates/admin/order-metabox.php:1134
+#: templates/admin/order-metabox.php:1122
 msgid "Why is this being returned?"
 msgstr "Защо се връща?"
 
-#: templates/admin/order-metabox.php:1137
+#: templates/admin/order-metabox.php:1125
 msgid "Notes"
 msgstr "Бележки"
 
-#: templates/admin/order-metabox.php:1138
+#: templates/admin/order-metabox.php:1126
 msgid "Optional notes"
 msgstr "Незадължителни бележки"
 
-#: templates/admin/order-metabox.php:1141
+#: templates/admin/order-metabox.php:1129
 msgid "Submit Return"
 msgstr "Изпрати връщане"
 
-#: templates/admin/order-metabox.php:1147
-#: templates/admin/order-metabox.php:1160
+#: templates/admin/order-metabox.php:1135
+#: templates/admin/order-metabox.php:1148
 msgid "Return Tracking"
 msgstr "Проследяване на връщането"
 
-#: templates/admin/order-metabox.php:1151
-#: templates/admin/order-metabox.php:1172
+#: templates/admin/order-metabox.php:1139
+#: templates/admin/order-metabox.php:1160
 msgid "Download Return Label"
 msgstr "Изтегляне на етикет за връщане"
 
-#: templates/admin/order-metabox.php:1164
+#: templates/admin/order-metabox.php:1152
 msgid "Copy"
 msgstr "Копирай"
 
-#: templates/admin/order-metabox.php:1168
+#: templates/admin/order-metabox.php:1156
 msgid "Return Created"
 msgstr "Връщането е създадено"
 
-#: templates/admin/order-metabox.php:1210
+#: templates/admin/order-metabox.php:1198
 msgid "View plans"
 msgstr "Виж плановете"
 
-#: templates/admin/order-metabox.php:1225
+#: templates/admin/order-metabox.php:1213
 msgid "Pricing rule:"
 msgstr "Правило за ценообразуване:"
 
-#: templates/admin/order-metabox.php:1241
+#: templates/admin/order-metabox.php:1229
 msgid "Create Shipment"
 msgstr "Създаване на пратка"
 
-#: templates/admin/order-metabox.php:1245
+#: templates/admin/order-metabox.php:1233
 msgid "Recalculate"
 msgstr "Преизчисли"
 
+#: templates/admin/order-metabox.php:1239
 #: templates/admin/order-metabox.php:1251
-#: templates/admin/order-metabox.php:1263
 msgid "Cancel Shipment"
 msgstr "Анулиране на пратка"
 
-#: templates/admin/order-metabox.php:1256
+#: templates/admin/order-metabox.php:1244
 msgid "Generate Label"
 msgstr "Генериране на етикет"
 
-#: templates/admin/order-metabox.php:1279
+#: templates/admin/order-metabox.php:1267
 msgid "Download Label"
 msgstr "Изтегляне на етикет"
 
-#: templates/admin/order-metabox.php:1288
+#: templates/admin/order-metabox.php:1276
 msgid "View in Carrier Admin"
 msgstr "Виж в администрацията на куриера"
 
-#: templates/admin/order-metabox.php:1294
+#: templates/admin/order-metabox.php:1282
 msgid "Create New Shipment"
 msgstr "Създаване на нова пратка"
 
-#: templates/admin/order-metabox.php:1310
+#: templates/admin/order-metabox.php:1298
 msgid "Shipping Price Changed"
 msgstr "Цената за доставка е променена"
 
-#: templates/admin/order-metabox.php:1320
+#: templates/admin/order-metabox.php:1308
 msgid "Current"
 msgstr "Текуща"
 
-#: templates/admin/order-metabox.php:1324
+#: templates/admin/order-metabox.php:1312
 msgid "New"
 msgstr "Нова"
 
-#: templates/admin/order-metabox.php:1328
+#: templates/admin/order-metabox.php:1316
 msgid "Difference"
 msgstr "Разлика"
 
-#: templates/admin/order-metabox.php:1336
+#: templates/admin/order-metabox.php:1324
 msgid "How to handle the price difference:"
 msgstr "Как да се обработи разликата в цената:"
 
-#: templates/admin/order-metabox.php:1338
+#: templates/admin/order-metabox.php:1326
 msgid "Update order total"
 msgstr "Актуализиране на общата сума на поръчката"
 
-#: templates/admin/order-metabox.php:1343
+#: templates/admin/order-metabox.php:1331
 msgid "Absorb (merchant keeps difference)"
 msgstr "Поемане (търговецът запазва разликата)"
 
-#: templates/admin/order-metabox.php:1354
+#: templates/admin/order-metabox.php:1342
 msgid "Apply Change"
 msgstr "Приложи промяната"
 
@@ -5151,6 +5197,30 @@ msgstr "Свързване с ShipBG"
 #: templates/admin/partials/connection-panel.php:131
 msgid "Re-run setup wizard"
 msgstr "Повторно стартиране на съветника за настройка"
+
+#: templates/admin/partials/deactivation-modal.php:20
+msgid "Deactivate ShipBG"
+msgstr "Деактивиране на ShipBG"
+
+#: templates/admin/partials/deactivation-modal.php:27
+msgid "What should happen to the local ShipBG data on this WordPress site?"
+msgstr "Какво да се случи с локалните данни на ShipBG в този WordPress сайт?"
+
+#: templates/admin/partials/deactivation-modal.php:29
+msgid ""
+"Deleting removes local settings and ShipBG metadata. It does not delete your "
+"ShipBG account or carrier accounts."
+msgstr ""
+"Изтриването премахва локалните настройки и ShipBG метаданните. То не изтрива "
+"ShipBG акаунта или куриерските ви акаунти."
+
+#: templates/admin/partials/deactivation-modal.php:37
+msgid "Keep data and deactivate"
+msgstr "Запази данните и деактивирай"
+
+#: templates/admin/partials/deactivation-modal.php:40
+msgid "Delete local data and deactivate"
+msgstr "Изтрий локалните данни и деактивирай"
 
 #: templates/admin/partials/pigeon-service-codes.php:30
 msgid "Allow COD card payment"
@@ -5502,6 +5572,14 @@ msgstr "Проследяване на пратка"
 msgid "No tracking events available yet."
 msgstr "Все още няма налични събития за проследяване."
 
+#: uninstall.php:26
+msgid ""
+"ShipBG could not delete all local data. Uninstall stopped. Check WooCommerce "
+"logs and try again."
+msgstr ""
+"ShipBG не можа да изтрие всички локални данни. Деинсталирането е спряно. "
+"Проверете логовете на WooCommerce и опитайте отново."
+
 #: assets/js/blocks/checkout-block.js:745
 msgid "Could not load pickup points. Please try again."
 msgstr "Не можаха да се заредят пунктовете за вземане. Моля, опитайте отново."
@@ -5536,6 +5614,41 @@ msgid "Search an office or type your address to see nearby pickup points."
 msgstr ""
 "Потърсете офис или въведете адреса си, за да видите близките пунктове за "
 "вземане."
+
+#~ msgid "Shipment cancelled successfully."
+#~ msgstr "Пратката е анулирана успешно."
+
+#~ msgid "Carrier account UUID."
+#~ msgstr "UUID на акаунта за куриер."
+
+#~ msgid ""
+#~ "Could not determine carrier account. Please select a carrier account."
+#~ msgstr ""
+#~ "Не може да се определи акаунтът за куриер. Моля, изберете акаунт за "
+#~ "куриер."
+
+#, php-format
+#~ msgid "Previous shipment (%s) cancelled for shipping recalculation."
+#~ msgstr "Предишната пратка (%s) е анулирана за преизчисление на доставката."
+
+#~ msgid "Cash on delivery amount."
+#~ msgstr "Сума на наложения платеж."
+
+#~ msgid "COD Amount"
+#~ msgstr "Сума на наложения платеж"
+
+#~ msgid "Include shipping price in COD"
+#~ msgstr "Включване на цената за доставка в наложения платеж"
+
+#~ msgid ""
+#~ "Add the shipping charge on top of the COD amount collected from the "
+#~ "recipient."
+#~ msgstr ""
+#~ "Добавя цената на доставката към сумата на наложения платеж, събрана от "
+#~ "получателя."
+
+#~ msgid "Econt include shipping cost in COD amount."
+#~ msgstr "Econt включване на цена за доставка в сумата на наложения платеж."
 
 #~ msgid "ShipBG is active in your shipping zones"
 #~ msgstr "ShipBG е активен в зоните за доставка"

@@ -31,6 +31,7 @@ class PrivacyHandler extends \WC_Abstract_Privacy {
 		'_shipbg_carrier',
 		'_shipbg_tracking_code',
 		'_shipbg_label_url',
+		'_shipbg_label_ready',
 		'_shipbg_status',
 		'_shipbg_service_type',
 		'_shipbg_pickup_point_id',

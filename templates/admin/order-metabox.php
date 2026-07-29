@@ -41,7 +41,9 @@ $status_colors = array(
 	'pending'          => 'yellow',
 	'draft'            => 'yellow',
 	'rated'            => 'yellow',
+	'persisted'        => 'yellow',
 	'label_generated'  => 'yellow',
+	'labelled'         => 'yellow',
 	'failed'           => 'red',
 	'cancelled'        => 'red',
 	'returned'         => 'red',
@@ -326,26 +328,12 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 			</div>
 
 			<div class="options_group">
+				<p class="form-field shipbg-cod-managed-automatically">
+					<span class="description">
+						<?php esc_html_e( 'Cash on delivery is calculated automatically from the WooCommerce order totals and carrier payer settings.', 'shipbg-for-woocommerce' ); ?>
+					</span>
+				</p>
 				<?php
-				woocommerce_wp_text_input(
-					array(
-						'id'                => 'shipbg-cod-amount',
-						'name'              => 'shipbg_cod_amount',
-						'type'              => 'number',
-						'label'             => esc_html__( 'COD Amount', 'shipbg-for-woocommerce' ),
-						'value'             => (string) $defaults['cod_amount'],
-						'class'             => 'short',
-						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
-							'options',
-							'cod_amount',
-							$is_create,
-							array(
-								'step' => '0.01',
-								'min'  => '0',
-							)
-						),
-					)
-				);
 				woocommerce_wp_text_input(
 					array(
 						'id'                => 'shipbg-declared-value',

@@ -76,16 +76,28 @@ class OptimizedAssetsLoader {
 			true
 		);
 
+		/**
+		 * Filters additive checkout-presentation compatibility adapters.
+		 *
+		 * @param array<int, array<string, mixed>> $adapters Adapter selector configurations.
+		 *
+		 * @since 1.8.3
+		 */
+		$compatibility_adapters = \apply_filters( 'shipbg_enhanced_checkout_compatibility_adapters', array() );
+		$compatibility_adapters = is_array( $compatibility_adapters ) ? array_values( $compatibility_adapters ) : array();
+
 		\wp_localize_script(
 			'shipbg-checkout-optimized',
 			'shipbg_checkout_params',
 			array(
-				'pickup_points_url' => \get_rest_url( null, 'shipbg/v1/pickup-points' ),
-				'rest_nonce'        => \wp_create_nonce( 'wp_rest' ),
-				'labels'            => array(
-					'searching'    => \__( 'Searching…', 'shipbg-for-woocommerce' ),
-					'no_results'   => \__( 'No pickup points found.', 'shipbg-for-woocommerce' ),
-					'search_point' => \__( 'Search for a pickup point', 'shipbg-for-woocommerce' ),
+				'pickup_points_url'      => \get_rest_url( null, 'shipbg/v1/pickup-points' ),
+				'rest_nonce'             => \wp_create_nonce( 'wp_rest' ),
+				'compatibility_adapters' => $compatibility_adapters,
+				'labels'                 => array(
+					'searching'      => \__( 'Searching…', 'shipbg-for-woocommerce' ),
+					'no_results'     => \__( 'No pickup points found.', 'shipbg-for-woocommerce' ),
+					'search_point'   => \__( 'Search for a pickup point', 'shipbg-for-woocommerce' ),
+					'updating_rates' => \__( 'Updating delivery prices…', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);

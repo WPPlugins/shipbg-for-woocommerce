@@ -219,18 +219,20 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$base_amount = (int) $option['price']['base_amount'];
 		}
 
-		$snapshot = array(
-			'rate_source'    => isset( $option['rate_source'] ) ? (string) $option['rate_source'] : 'carrier',
-			'applied_rules'  => isset( $option['applied_rules'] ) && is_array( $option['applied_rules'] ) ? $option['applied_rules'] : array(),
-			'base_amount'    => $base_amount,
-			'final_amount'   => (int) $final_amount,
-			'currency'       => $currency,
-			'snapshotted_at' => gmdate( 'Y-m-d\TH:i:s\Z' ),
-			'carrier'        => isset( $option['carrier'] ) ? (string) $option['carrier'] : '',
-			'service_code'   => isset( $option['service_code'] ) ? (string) $option['service_code'] : '',
+		return \ShipBG\WooCommerce\Services\RateSnapshot::build(
+			array(
+				'carrier'            => isset( $option['carrier'] ) ? (string) $option['carrier'] : '',
+				'carrier_account_id' => isset( $option['carrier_account_id'] ) ? (string) $option['carrier_account_id'] : '',
+				'service_code'       => isset( $option['service_code'] ) ? (string) $option['service_code'] : '',
+				'final_amount'       => (int) $final_amount,
+				'currency'           => $currency,
+				'applied_rules'      => isset( $option['applied_rules'] ) && is_array( $option['applied_rules'] ) ? $option['applied_rules'] : array(),
+				'base_amount'        => $base_amount,
+				// Checkout options carry the backend's own provenance flag; keep
+				// honouring it verbatim rather than re-deriving it here.
+				'rate_source'        => isset( $option['rate_source'] ) ? (string) $option['rate_source'] : 'carrier',
+			)
 		);
-
-		return (string) wp_json_encode( $snapshot );
 	}
 
 	/**
@@ -1137,10 +1139,12 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$payment_method = (string) $wc->session->get( 'chosen_payment_method', '' );
 
 			if ( 'cod' === $payment_method && isset( $wc->cart ) ) {
-				// Use subtotal (cart contents) rather than get_total() because the
-				// grand total is zero during calculate_shipping() — shipping cost
-				// has not been determined yet (circular dependency).
-				$cod_amount = (float) $wc->cart->get_subtotal();
+				// Shipping has not been determined yet, so derive the payable
+				// non-shipping amount from WooCommerce's calculated totals.
+				$cod_amount = (float) $wc->cart->get_cart_contents_total()
+					+ (float) $wc->cart->get_cart_contents_tax()
+					+ (float) $wc->cart->get_fee_total()
+					+ (float) $wc->cart->get_fee_tax();
 				if ( $cod_amount > 0 ) {
 					$options['cod_amount'] = $cod_amount;
 				}
@@ -1258,7 +1262,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	/**
 	 * Build order context for pricing rule evaluation.
 	 *
-	 * Reads order_total (cents) and product_categories from the WooCommerce package.
+	 * Reads order_total, product categories, and shipping classes from the WooCommerce package.
 	 *
 	 * @param  array<string, mixed> $package  WooCommerce shipping package.
 	 * @return array<string, mixed>
@@ -1306,12 +1310,26 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
+		$shipping_classes = array();
+		foreach ( $contents as $item ) {
+			$product = is_array( $item ) ? ( $item['data'] ?? null ) : null;
+			if ( ! $product instanceof \WC_Product ) {
+				continue;
+			}
+
+			$shipping_class = $product->get_shipping_class();
+			if ( '' !== $shipping_class ) {
+				$shipping_classes[] = $shipping_class;
+			}
+		}
+
 		$enhanced_classic_checkout = \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() && ! $this->is_block_checkout_request();
 		$context                   = array(
-			'order_total'        => $order_total_cents,
-			'product_categories' => array_values( array_unique( $categories ) ),
-			'display_currency'   => self::wp_get_woocommerce_currency(),
-			'geocode_recipient'  => ! $enhanced_classic_checkout,
+			'order_total'              => $order_total_cents,
+			'product_categories'       => array_values( array_unique( $categories ) ),
+			'product_shipping_classes' => array_values( array_unique( $shipping_classes ) ),
+			'display_currency'         => self::wp_get_woocommerce_currency(),
+			'geocode_recipient'        => ! $enhanced_classic_checkout,
 		);
 
 		$carrier_options = $this->build_checkout_carrier_options();
@@ -1551,9 +1569,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				}
 				if ( ! empty( $defaults['pay_after'] ) ) {
 					$econt['pay_after'] = $defaults['pay_after'];
-				}
-				if ( ! empty( $defaults['include_shipping_in_cod'] ) ) {
-					$econt['include_shipping_in_cod'] = true;
 				}
 				if ( ! empty( $defaults['cod_agreement_num'] ) ) {
 					$econt['cod_agreement_num'] = $defaults['cod_agreement_num'];

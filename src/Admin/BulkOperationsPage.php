@@ -546,19 +546,13 @@ class BulkOperationsPage {
 		// Sanitize IDs.
 		$shipment_ids = array_map( 'sanitize_text_field', $shipment_ids );
 
-		// Get first available courier account from the API.
-		$carrier_service    = new CarrierService( $this->client );
-		$carrier_accounts   = $carrier_service->list_accounts();
-		$courier_account_id = ! empty( $carrier_accounts[0]['id'] ) ? (string) $carrier_accounts[0]['id'] : '';
-
 		try {
+			// Each shipment is labelled under its own persisted courier account
+			// on the backend. Picking "the first available account" here would
+			// have handed one arbitrary contract to a whole mixed batch.
 			$payload = array(
 				'shipment_ids' => $shipment_ids,
 			);
-
-			if ( ! empty( $courier_account_id ) ) {
-				$payload['courier_account_id'] = $courier_account_id;
-			}
 
 			$response = $client->post( '/shipments:bulk-generate-labels', $payload, array( 'idempotent' => true ) );
 			$data     = isset( $response['data'] ) ? $response['data'] : $response;
@@ -745,6 +739,7 @@ class BulkOperationsPage {
 				ShipmentService::META_CARRIER,
 				'_shipbg_tracking_code',
 				'_shipbg_label_url',
+				'_shipbg_label_ready',
 				'_shipbg_status',
 				'_shipbg_rate_amount',
 				'_shipbg_rate_currency',

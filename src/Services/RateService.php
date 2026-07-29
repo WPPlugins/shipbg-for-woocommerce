@@ -285,14 +285,11 @@ class RateService {
 	private function normalize_options( array $options ): array {
 		$normalized = array();
 
-		// COD amount must be in cents (integer) for the ShipBG API.
+		// WooCommerce supplies COD amounts in the store currency's major unit.
+		// Convert once at the API boundary; guessing from the numeric value makes
+		// whole amounts such as 155.00 look like 155 cents.
 		if ( isset( $options['cod_amount'] ) && is_numeric( $options['cod_amount'] ) ) {
-			$amount = (float) $options['cod_amount'];
-			// If value looks like dollars/leva (has decimals or is small), convert to cents.
-			// Values already in cents (integers >= 100) are passed through.
-			$normalized['cod_amount'] = floor( $amount ) === $amount && 100 <= $amount
-				? (int) $amount
-				: (int) round( $amount * 100 );
+			$normalized['cod_amount'] = (int) round( (float) $options['cod_amount'] * 100 );
 		} elseif ( isset( $options['cod'] ) && is_numeric( $options['cod'] ) ) {
 			$normalized['cod_amount'] = (int) round( (float) $options['cod'] * 100 );
 		}
@@ -336,6 +333,18 @@ class RateService {
 				continue;
 			}
 
+			$applied_rules = isset( $rate['applied_rules'] ) && is_array( $rate['applied_rules'] )
+				? array_values( $rate['applied_rules'] )
+				: array();
+
+			$estimated_days = 0;
+			foreach ( array( 'estimated_days', 'estimated_delivery_days' ) as $days_key ) {
+				if ( isset( $rate[ $days_key ] ) && is_numeric( $rate[ $days_key ] ) ) {
+					$estimated_days = (int) $rate[ $days_key ];
+					break;
+				}
+			}
+
 			$normalized[] = array(
 				'carrier'            => isset( $rate['carrier'] ) ? (string) $rate['carrier'] : '',
 				'delivery_type'      => isset( $rate['delivery_type'] ) ? (string) $rate['delivery_type'] : '',
@@ -343,9 +352,16 @@ class RateService {
 				'service_code'       => isset( $rate['service_code'] ) ? (string) $rate['service_code'] : '',
 				'rate_amount'        => isset( $rate['rate_amount'] ) ? (float) $rate['rate_amount'] / 100 : ( isset( $rate['amount'] ) ? (float) $rate['amount'] / 100 : 0.0 ),
 				'rate_currency'      => isset( $rate['rate_currency'] ) ? (string) $rate['rate_currency'] : ( isset( $rate['currency'] ) ? (string) $rate['currency'] : '' ),
-				'estimated_days'     => isset( $rate['estimated_days'] ) ? (int) $rate['estimated_days'] : 0,
+				'estimated_days'     => $estimated_days,
 				'name'               => isset( $rate['name'] ) ? (string) $rate['name'] : ( isset( $rate['service_name'] ) ? (string) $rate['service_name'] : '' ),
+				// The account the quote was priced against and the pricing
+				// decision behind the amount. Dropping either produced orders
+				// whose carrier, account and stored pricing rule disagreed.
 				'carrier_account_id' => isset( $rate['carrier_account_id'] ) ? (string) $rate['carrier_account_id'] : '',
+				'applied_rules'      => $applied_rules,
+				'rate_source'        => isset( $rate['rate_source'] ) && is_string( $rate['rate_source'] ) && '' !== $rate['rate_source']
+					? (string) $rate['rate_source']
+					: RateSnapshot::derive_rate_source( $applied_rules ),
 			);
 		}
 

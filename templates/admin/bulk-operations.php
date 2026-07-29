@@ -150,10 +150,15 @@ defined( 'ABSPATH' ) || exit;
 
 					$carrier_label = isset( $carriers[ $order_carrier ] ) ? $carriers[ $order_carrier ] : $order_carrier;
 
-					// Status display.
+					// Status display. Label readiness is the backend's explicit
+					// fact (issue #276) — a tracking code never implies one.
+					// `label_generated` is the pre-1.8.3 legacy marker.
+					$label_ready = ! empty( $wc_order->get_meta( '_shipbg_label_ready' ) )
+						|| 'label_generated' === (string) $shipment_stat;
+
 					$status_label = '';
 					$status_class = 'none';
-					if ( ! empty( $tracking_code ) ) {
+					if ( $label_ready && ! empty( $tracking_code ) ) {
 						$status_label = $tracking_code;
 						$status_class = 'label_generated';
 					} elseif ( ! empty( $shipment_id ) ) {

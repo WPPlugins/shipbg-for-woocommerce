@@ -21,11 +21,31 @@ defined( 'ABSPATH' ) || exit;
 class Deactivator {
 
 	/**
+	 * Whether the current explicit deactivation request should delete local data.
+	 *
+	 * @var bool
+	 */
+	private static $delete_data = false;
+
+	/**
+	 * Set the cleanup policy for the current deactivation request.
+	 *
+	 * @param bool $delete_data Whether local plugin data should be deleted.
+	 */
+	public static function set_delete_data( bool $delete_data ): void {
+		self::$delete_data = $delete_data;
+	}
+
+	/**
 	 * Deactivate plugin
 	 *
 	 * @return void
 	 */
 	public static function deactivate() {
+		if ( self::$delete_data ) {
+			PluginDataCleaner::delete_all();
+		}
+
 		// Clear scheduled cron events.
 		wp_clear_scheduled_hook( 'shipbg_hourly_health_check' );
 
@@ -36,9 +56,6 @@ class Deactivator {
 		if ( $deregister_webhooks ) {
 			self::deregister_webhooks();
 		}
-
-		// Note: We do NOT delete plugin data on deactivation
-		// Data deletion happens only on uninstall.
 	}
 
 	/**

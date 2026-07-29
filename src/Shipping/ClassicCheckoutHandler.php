@@ -969,7 +969,7 @@ class ClassicCheckoutHandler {
 		$posted = is_scalar( $_POST['shipping_method'][0] ) ? sanitize_text_field( wp_unslash( (string) $_POST['shipping_method'][0] ) ) : '';
 		$base   = (string) preg_replace( '/:\d+$/', '', $posted );
 
-		return in_array( $base, array( 'shipbg_to_address', 'shipbg_pickup_point' ), true ) ? $base : '';
+		return 0 === strpos( $base, 'shipbg_' ) ? $base : '';
 	}
 
 	/**

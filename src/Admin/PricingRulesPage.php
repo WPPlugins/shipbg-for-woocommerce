@@ -128,12 +128,13 @@ class PricingRulesPage {
 			'shipbg-pricing-rules',
 			'ShipBGPricingRules',
 			array(
-				'restUrl'        => esc_url_raw( rest_url( 'shipbg/v1/pricing-rules' ) ),
-				'nonce'          => wp_create_nonce( 'wp_rest' ),
-				'i18n'           => $this->get_i18n_strings(),
-				'carriers'       => $this->get_carriers_for_js(),
-				'currency'       => get_woocommerce_currency(),
-				'currencySymbol' => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES, 'UTF-8' ),
+				'restUrl'         => esc_url_raw( rest_url( 'shipbg/v1/pricing-rules' ) ),
+				'nonce'           => wp_create_nonce( 'wp_rest' ),
+				'i18n'            => $this->get_i18n_strings(),
+				'carriers'        => $this->get_carriers_for_js(),
+				'shippingClasses' => $this->get_shipping_classes_for_js(),
+				'currency'        => get_woocommerce_currency(),
+				'currencySymbol'  => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES, 'UTF-8' ),
 			)
 		);
 	}
@@ -544,6 +545,38 @@ class PricingRulesPage {
 		}
 
 		return $carriers;
+	}
+
+	/**
+	 * Get WooCommerce shipping classes for the condition builder.
+	 *
+	 * @return array<int, array{slug: string, name: string}>
+	 */
+	private function get_shipping_classes_for_js(): array {
+		if ( ! function_exists( 'WC' ) ) {
+			return array();
+		}
+
+		$woocommerce = WC();
+		if ( ! $woocommerce instanceof \WooCommerce ) {
+			return array();
+		}
+
+		$terms = $woocommerce->shipping()->get_shipping_classes();
+
+		$shipping_classes = array();
+		foreach ( $terms as $term ) {
+			if ( ! $term instanceof \WP_Term || '' === $term->slug ) {
+				continue;
+			}
+
+			$shipping_classes[] = array(
+				'slug' => $term->slug,
+				'name' => $term->name,
+			);
+		}
+
+		return $shipping_classes;
 	}
 
 	/**

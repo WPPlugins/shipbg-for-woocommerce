@@ -108,12 +108,13 @@ class ShipmentService {
 	 * @param string                           $rate_currency      Currency of the pre-computed rate amount.
 	 * @param array<string, mixed>|null        $rate_snapshot      Rate snapshot payload.
 	 * @param array<int, array<string, mixed>> $goods       Canonical order-item customs data.
+	 * @param array<string, mixed>|null        $cod         Raw WooCommerce COD order facts.
 	 *
 	 * @return array<string, mixed> Created shipment data from the API.
 	 *
 	 * @throws ApiException If the API request fails.
 	 */
-	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $courier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array() ) {
+	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $courier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array(), $cod = null ) {
 		$carrier = (string) $carrier;
 		if ( CarrierService::is_carrier_unavailable( $carrier ) ) {
 			throw new ApiException(
@@ -167,6 +168,10 @@ class ShipmentService {
 
 		if ( ! empty( $goods ) ) {
 			$data['goods'] = $goods;
+		}
+
+		if ( is_array( $cod ) ) {
+			$data['cod'] = $cod;
 		}
 
 		/**
@@ -534,7 +539,8 @@ class ShipmentService {
 			isset( $shipment_data['rate_amount'] ) ? $shipment_data['rate_amount'] : null,
 			isset( $shipment_data['rate_currency'] ) ? (string) $shipment_data['rate_currency'] : '',
 			isset( $shipment_data['rate_snapshot'] ) ? $shipment_data['rate_snapshot'] : null,
-			isset( $shipment_data['goods'] ) && is_array( $shipment_data['goods'] ) ? $shipment_data['goods'] : array()
+			isset( $shipment_data['goods'] ) && is_array( $shipment_data['goods'] ) ? $shipment_data['goods'] : array(),
+			isset( $shipment_data['cod'] ) && is_array( $shipment_data['cod'] ) ? $shipment_data['cod'] : null
 		);
 
 		// Store shipment ID and carrier in order meta.
@@ -549,9 +555,7 @@ class ShipmentService {
 					$order->update_meta_data( '_shipbg_tracking_code', (string) $shipment['tracking_code'] );
 				}
 
-				if ( ! empty( $shipment['label_url'] ) ) {
-					$order->update_meta_data( '_shipbg_label_url', (string) $shipment['label_url'] );
-				}
+				self::project_lifecycle_meta( $order, $shipment );
 
 				if ( ! empty( $shipment['carrier_shipment_id'] ) ) {
 					$order->update_meta_data( '_shipbg_carrier_shipment_id', (string) $shipment['carrier_shipment_id'] );
@@ -573,6 +577,33 @@ class ShipmentService {
 		}
 
 		return $shipment;
+	}
+
+	/**
+	 * Project backend lifecycle facts onto order meta, verbatim.
+	 *
+	 * The backend is the single authority on shipment status and label
+	 * readiness; the plugin stores exactly what the API said and never
+	 * computes lifecycle state itself. Readiness absence is stored as an
+	 * absent key so empty() checks stay correct.
+	 *
+	 * @since 1.8.3
+	 *
+	 * @param \WC_Order            $order    WooCommerce order to stamp.
+	 * @param array<string, mixed> $shipment Shipment payload from the ShipBG API.
+	 *
+	 * @return void
+	 */
+	public static function project_lifecycle_meta( \WC_Order $order, array $shipment ): void {
+		if ( ! empty( $shipment['status'] ) && is_string( $shipment['status'] ) ) {
+			$order->update_meta_data( '_shipbg_status', sanitize_text_field( $shipment['status'] ) );
+		}
+
+		if ( ! empty( $shipment['label_ready'] ) ) {
+			$order->update_meta_data( '_shipbg_label_ready', '1' );
+		} else {
+			$order->delete_meta_data( '_shipbg_label_ready' );
+		}
 	}
 
 	/**
@@ -925,10 +956,6 @@ class ShipmentService {
 			if ( isset( $overrides['econt_sms_notification'] ) ) {
 				$econt_override['sms_notification'] = $overrides['econt_sms_notification'];
 			}
-			if ( isset( $overrides['econt_include_shipping_in_cod'] ) ) {
-				$econt_override['include_shipping_in_cod'] = $overrides['econt_include_shipping_in_cod'];
-			}
-
 			if ( ! empty( $econt_override ) ) {
 				$options['econt'] = array_merge( $options['econt'] ?? array(), $econt_override );
 			}

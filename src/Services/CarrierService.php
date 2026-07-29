@@ -456,7 +456,7 @@ class CarrierService {
 	 * @since 1.0.0
 	 *
 	 * @param  string $account_id  Carrier account UUID.
-	 * @return array<int, array{service_id: int, name: string, name_en: string}> List of services.
+	 * @return array<int, array{service_id: int, name: string, name_en: string|null}> List of services.
 	 *
 	 * @throws ApiException If the API request fails.
 	 */
@@ -464,14 +464,20 @@ class CarrierService {
 		$capabilities = $this->get_capabilities( $account_id );
 		$services     = $capabilities['services'] ?? array();
 		$services     = is_array( $services ) ? $services : array();
+		$services     = array_filter(
+			$services,
+			static fn( $service ): bool => is_array( $service )
+				&& is_int( $service['id'] ?? null )
+				&& is_string( $service['name'] ?? null )
+		);
 
 		return array_values(
 			array_map(
 				static function ( array $s ): array {
 					return array(
-						'service_id' => (int) ( $s['service_id'] ?? 0 ),
-						'name'       => is_string( $s['name'] ?? null ) ? $s['name'] : '',
-						'name_en'    => is_string( $s['name_en'] ?? null ) ? $s['name_en'] : '',
+						'service_id' => $s['id'],
+						'name'       => $s['name'],
+						'name_en'    => is_string( $s['nameEn'] ?? null ) ? $s['nameEn'] : null,
 					);
 				},
 				$services

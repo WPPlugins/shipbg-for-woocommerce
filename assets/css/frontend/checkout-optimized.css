@@ -228,8 +228,18 @@ body.shipbg-checkout-enhanced .shipbg-rate-extras__icon {
 body.shipbg-checkout-enhanced .shipbg-optimized-subform {
 	border: 1px solid;
 	border-radius: 6px;
+	box-sizing: border-box;
 	margin-top: 14px;
+	max-width: 100%;
+	min-width: 0;
 	padding: 16px;
+	width: 100%;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-subform__pickup {
+	max-width: 100%;
+	min-width: 0;
+	width: 100%;
 }
 
 body.shipbg-checkout-enhanced .shipbg-optimized-subform__label {
@@ -253,11 +263,17 @@ body.shipbg-checkout-enhanced .shipbg-optimized-subform .select2-container {
 
 body.shipbg-checkout-enhanced .shipbg-optimized-subform .select2-selection--single {
 	box-sizing: border-box;
+	max-width: 100%;
 	min-height: 46px;
+	min-width: 0;
+	width: 100%;
 }
 
 body.shipbg-checkout-enhanced .shipbg-optimized-subform .select2-selection--single .select2-selection__rendered {
+	display: block;
 	line-height: 44px;
+	max-width: 100%;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -280,8 +296,53 @@ body.shipbg-checkout-enhanced #billing_address_2_field {
 }
 
 body.shipbg-checkout-enhanced.shipbg-pickup-active .shipbg-address-after-picker,
+body.shipbg-checkout-enhanced.shipbg-pickup-active #wfacp-sec-wrapper #wfacp_checkout_form .shipbg-funnelkit-delivery-section .wfacp_divider_field.wfacp_divider_shipping,
 body.shipbg-checkout-enhanced:not(.shipbg-pickup-active) .shipbg-optimized-subform {
 	display: none;
+}
+
+body.shipbg-checkout-enhanced #wfacp-sec-wrapper #wfacp_checkout_form .shipbg-funnelkit-delivery-section label.label_shiping {
+	display: none;
+}
+
+body.shipbg-checkout-enhanced .shipbg-shipping-methods-loading-target {
+	position: relative;
+}
+
+body.shipbg-checkout-enhanced .shipbg-shipping-methods-loading {
+	align-items: center;
+	background: rgb(255 255 255 / 78%);
+	display: flex;
+	inset: 0;
+	justify-content: center;
+	pointer-events: none;
+	position: absolute;
+	z-index: 1001;
+}
+
+body.shipbg-checkout-enhanced .shipbg-shipping-methods-loading__spinner {
+	animation: shipbg-shipping-methods-spin 700ms linear infinite;
+	border: 3px solid currentcolor;
+	border-radius: 50%;
+	border-right-color: transparent;
+	box-sizing: border-box;
+	display: block;
+	height: 30px;
+	width: 30px;
+}
+
+@keyframes shipbg-shipping-methods-spin {
+
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+
+	body.shipbg-checkout-enhanced .shipbg-shipping-methods-loading__spinner {
+		animation: none;
+	}
 }
 
 body.shipbg-checkout-enhanced #order_review {
