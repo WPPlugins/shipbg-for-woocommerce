@@ -11,6 +11,7 @@ namespace ShipBG\WooCommerce\Services;
 
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\WebhookService;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -39,6 +40,8 @@ class ConnectionPanelData {
 			? __( 'Connected', 'shipbg-for-woocommerce' )
 			: __( 'Not connected', 'shipbg-for-woocommerce' );
 		$account_data = null;
+
+		$integration_pilot_badge = null;
 
 		if ( $is_connected ) {
 			$api_url = \ShipBG\WooCommerce\Core\Plugin::get_api_url();
@@ -73,6 +76,11 @@ class ConnectionPanelData {
 			$domain_block       = isset( $account_data['domain'] ) && is_array( $account_data['domain'] ) ? $account_data['domain'] : array();
 			$subscription_block = isset( $account_data['subscription'] ) && is_array( $account_data['subscription'] ) ? $account_data['subscription'] : array();
 			$usage_block        = isset( $account_data['usage'] ) && is_array( $account_data['usage'] ) ? $account_data['usage'] : array();
+			$integration_block  = isset( $account_data['integration'] ) && is_array( $account_data['integration'] ) ? $account_data['integration'] : array();
+			$features_block     = isset( $integration_block['features'] ) && is_array( $integration_block['features'] ) ? $integration_block['features'] : array();
+			$api_contract       = isset( $integration_block['api_contract'] ) && is_string( $integration_block['api_contract'] )
+				? $integration_block['api_contract']
+				: '';
 
 			$account_email      = isset( $user_block['email'] ) ? (string) $user_block['email'] : $account_email;
 			$domain_value       = isset( $domain_block['name'] ) ? (string) $domain_block['name'] : $domain_value;
@@ -80,6 +88,15 @@ class ConnectionPanelData {
 			$monthly_shipments  = isset( $usage_block['monthly_shipments'] ) ? (int) $usage_block['monthly_shipments'] : 0;
 			$shipment_limit_raw = isset( $usage_block['shipment_limit'] ) ? (int) $usage_block['shipment_limit'] : 0;
 			$manage_url         = isset( $subscription_block['manage_url'] ) ? (string) $subscription_block['manage_url'] : '';
+
+			if (
+				'2026-08-06' === $api_contract
+				&& isset( $features_block['integration_pilot_badge'] )
+				&& is_string( $features_block['integration_pilot_badge'] )
+				&& in_array( $features_block['integration_pilot_badge'], array( 'enabled', 'hotfix' ), true )
+			) {
+				$integration_pilot_badge = $features_block['integration_pilot_badge'];
+			}
 
 			if ( '' !== $plan_slug ) {
 				$plan_label = ucfirst( $plan_slug );
@@ -132,6 +149,14 @@ class ConnectionPanelData {
 			}
 		}
 
+		// A panel reading "Connected" while ShipBG cannot call the store back is
+		// misleading — tracking and status updates silently never arrive (#213).
+		$webhook_failure      = WebhookService::describe_registration_failure();
+		$show_webhook_warning = null !== $webhook_failure;
+		$webhook_warning_text = $show_webhook_warning
+			? $webhook_failure['title'] . ' ' . $webhook_failure['impact']
+			: '';
+
 		return compact(
 			'is_connected',
 			'status_class',
@@ -146,7 +171,10 @@ class ConnectionPanelData {
 			'show_usage',
 			'manage_url',
 			'show_upgrade_notice',
-			'upgrade_notice_text'
+			'upgrade_notice_text',
+			'integration_pilot_badge',
+			'show_webhook_warning',
+			'webhook_warning_text'
 		);
 	}
 }

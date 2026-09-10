@@ -473,7 +473,7 @@ class BulkOperationsPage {
 		}
 
 		try {
-			$shipment = $shipment_service->create_from_order( $order );
+			$shipment = $shipment_service->create_from_order( $order, array(), array( 'creation_source' => 'bulk' ) );
 
 			return new \WP_REST_Response(
 				array(

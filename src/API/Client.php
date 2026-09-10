@@ -29,6 +29,21 @@ defined( 'ABSPATH' ) || exit;
 class Client {
 
 	/**
+	 * Ecommerce platform identifier advertised to the backend.
+	 */
+	private const CLIENT_PLATFORM = 'woocommerce';
+
+	/**
+	 * API contracts this plugin can consume.
+	 */
+	private const SUPPORTED_CONTRACTS = '2026-07,2026-08-06,2026-08-25';
+
+	/**
+	 * Backend-controlled features this plugin can render.
+	 */
+	private const SUPPORTED_FEATURES = 'integration_pilot_badge';
+
+	/**
 	 * Base API URL.
 	 *
 	 * @var string
@@ -83,18 +98,30 @@ class Client {
 	 *
 	 * @param string $url     Full URL.
 	 * @param int    $timeout Timeout in seconds.
-	 * @return array|\WP_Error Raw WP HTTP response.
+	 * @return array<string, mixed>|\WP_Error Raw WP HTTP response.
 	 */
 	public function raw_get( string $url, int $timeout = 30 ) {
 		return wp_remote_get(
 			$url,
 			array(
 				'timeout' => max( 1, $timeout ),
-				'headers' => array(
-					'Authorization' => 'Bearer ' . $this->token,
-					'Accept'        => 'application/pdf',
-				),
+				'headers' => $this->build_client_headers( 'application/pdf' ),
 			)
+		);
+	}
+
+	/**
+	 * Return the capability declaration shared by every authenticated backend request.
+	 *
+	 * @param string $client_version Installed plugin version.
+	 * @return array<string, string>
+	 */
+	public static function capability_headers( $client_version ) {
+		return array(
+			'ShipBG-Client-Platform'     => self::CLIENT_PLATFORM,
+			'ShipBG-Client-Version'      => (string) $client_version,
+			'ShipBG-Supported-Contracts' => self::SUPPORTED_CONTRACTS,
+			'ShipBG-Supported-Features'  => self::SUPPORTED_FEATURES,
 		);
 	}
 
@@ -194,11 +221,7 @@ class Client {
 			)
 		);
 
-		$headers = array(
-			'Authorization' => 'Bearer ' . $this->token,
-			'Accept'        => 'application/json',
-			'User-Agent'    => 'ShipBG-WooCommerce/' . $this->get_plugin_version(),
-		);
+		$headers = $this->build_client_headers( 'application/json' );
 
 		// Only advertise a JSON body when we actually have one. Some
 		// Laravel middleware pipelines treat `Content-Type: application/json`
@@ -583,6 +606,25 @@ class Client {
 		}
 
 		return call_user_func_array( $callable_name, $arguments );
+	}
+
+	/**
+	 * Build the headers that identify this plugin and its supported API capabilities.
+	 *
+	 * @param string $accept Accepted response media type.
+	 * @return array<string, string>
+	 */
+	private function build_client_headers( $accept ) {
+		$plugin_version = $this->get_plugin_version();
+
+		return array_merge(
+			array(
+				'Authorization' => 'Bearer ' . $this->token,
+				'Accept'        => (string) $accept,
+				'User-Agent'    => 'ShipBG-WooCommerce/' . $plugin_version,
+			),
+			self::capability_headers( $plugin_version )
+		);
 	}
 
 	/**

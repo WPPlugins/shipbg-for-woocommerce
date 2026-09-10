@@ -62,6 +62,7 @@
 			this.loadPostOneInsurances();
 			this.loadDirexInsurances();
 			this.loadDirexCodMethods();
+			this.loadSamedayPickupPoints();
 			this.loadTrackingOnOpen();
 		},
 
@@ -192,6 +193,105 @@
 					}
 				} );
 			} );
+		},
+		/**
+		 * Enrich the server-rendered Sameday warehouse select with discovery.
+		 *
+		 * An empty select means "use the account default", so an unconfirmed
+		 * saved override is never cleared — that would ship from a different
+		 * warehouse than the price was quoted for.
+		 *
+		 * @return {void}
+		 */
+		loadSamedayPickupPoints() {
+			const self = this;
+
+			$( '.shipbg-sameday-pickup-point-select' ).each( function () {
+				const $select = $( this );
+				const accountId = shipbgMetabox.samedayAccountId || '';
+				const savedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
+
+				if ( ! accountId ) {
+					if ( savedValue ) {
+						self.blockUnconfirmedSamedayWarehouse( $select );
+					}
+					return;
+				}
+
+				$.ajax( {
+					url: shipbgMetabox.restUrl + 'carriers/' + encodeURIComponent( accountId ) + '/discovery',
+					method: 'GET',
+					dataType: 'json',
+					headers: { 'X-WP-Nonce': shipbgMetabox.nonce },
+				} ).done( function ( response ) {
+					let payload = response || {};
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					if ( payload.data && typeof payload.data === 'object' ) {
+						payload = payload.data;
+					}
+					const points = Array.isArray( payload.pickup_points ) ? payload.pickup_points : [];
+
+					let savedIsKnown = false;
+					const rendered = [];
+
+					$.each( points, function ( index, item ) {
+						const id = String( item.id );
+						let label = item.alias || item.name || ( 'Pickup Point ' + id );
+						if ( item.address ) {
+							label += ' — ' + item.address;
+						}
+						const cityName = item.city && typeof item.city === 'object' ? item.city.name : item.city;
+						if ( cityName ) {
+							label += ' (' + cityName + ')';
+						}
+						if ( id === savedValue ) {
+							savedIsKnown = true;
+						}
+						rendered.push( { id: id, label: label } );
+					} );
+
+					// Unknown to this account = the account-mismatch case.
+					if ( savedValue && ! savedIsKnown ) {
+						self.blockUnconfirmedSamedayWarehouse( $select );
+						return;
+					}
+
+					$select.find( 'option:not([value=""])' ).remove();
+					$.each( rendered, function ( index, option ) {
+						$select.append( $( '<option>' ).val( option.id ).text( option.label ) );
+					} );
+
+					if ( savedValue ) {
+						$select.val( savedValue );
+					}
+
+					self.clearUnconfirmedSamedayWarehouse( $select );
+				} ).fail( function () {
+					if ( savedValue ) {
+						self.blockUnconfirmedSamedayWarehouse( $select );
+					}
+				} );
+			} );
+		},
+
+		/**
+		 * @param {jQuery} $select The warehouse select.
+		 * @return {void}
+		 */
+		blockUnconfirmedSamedayWarehouse( $select ) {
+			$select.attr( 'data-shipbg-warehouse-unconfirmed', '1' );
+			$( '#shipbg-create-shipment' ).prop( 'disabled', true );
+			this.showNotice( 'error', shipbgMetabox.i18n.samedayWarehouseUnverified );
+		},
+
+		/**
+		 * @param {jQuery} $select The warehouse select.
+		 * @return {void}
+		 */
+		clearUnconfirmedSamedayWarehouse( $select ) {
+			$select.removeAttr( 'data-shipbg-warehouse-unconfirmed' );
 		},
 		loadDirexCodMethods() {
 			$( '.shipbg-direx-cod-method-select' ).each( function () {
@@ -1004,6 +1104,21 @@
 			$spinner.addClass( 'is-active' );
 			this.clearNotices();
 
+			// The order's "Label size" lives in Carrier Options like every other
+			// carrier field; the backend manifest tells us which key holds it
+			// for this carrier, so nothing carrier-specific is hardcoded here.
+			// Carriers that bake the size into the shipment body declare none.
+			const labelSize = shipbgMetabox.labelSize || {};
+			const labelFormat = labelSize.key
+				? $(
+						'[data-shipbg-scope="carrier:' +
+							labelSize.carrier +
+							'"][data-shipbg-key="' +
+							labelSize.key +
+							'"]'
+				  ).val() || ''
+				: '';
+
 			$.ajax( {
 				url:
 					shipbgMetabox.restUrl +
@@ -1012,7 +1127,9 @@
 					'/generate-label',
 				method: 'POST',
 				contentType: 'application/json',
-				data: JSON.stringify( {} ),
+				data: JSON.stringify(
+					labelFormat ? { label_format: labelFormat } : {}
+				),
 				beforeSend( xhr ) {
 					xhr.setRequestHeader( 'X-WP-Nonce', shipbgMetabox.nonce );
 				},
@@ -1203,42 +1320,7 @@
 				events = response.events;
 			}
 
-			// Update the status badge from the newest event. Events arrive
-			// oldest-first, so the last entry is the current status. (The
-			// tracking-events endpoint returns only events, not a shipment
-			// envelope, so derive the badge from the timeline itself.)
-			let shipmentStatus = '';
-			if ( events.length > 0 && events[ events.length - 1 ].status ) {
-				shipmentStatus = events[ events.length - 1 ].status;
-			}
-
-			if ( shipmentStatus ) {
-				const colorMap = {
-					delivered: 'green',
-					completed: 'green',
-					in_transit: 'blue',
-					out_for_delivery: 'blue',
-					picked_up: 'blue',
-					pending: 'yellow',
-					draft: 'yellow',
-					rated: 'yellow',
-					label_generated: 'yellow',
-					failed: 'red',
-					cancelled: 'red',
-					returned: 'red',
-					failed_delivery: 'red',
-				};
-				const color = colorMap[ shipmentStatus ] || 'yellow';
-				const label = shipmentStatus
-					.replace( /_/g, ' ' )
-					.replace( /\b\w/g, function ( c ) {
-						return c.toUpperCase();
-					} );
-
-				$( '#shipbg-status-badge' )
-					.attr( 'class', 'shipbg-status shipbg-status--' + color )
-					.text( label );
-			}
+			const statusLabels = shipbgMetabox.trackingStatusLabels || {};
 
 			// Render events list (newest first).
 			const $list = $( '#shipbg-tracking-events' );
@@ -1275,30 +1357,40 @@
 				return;
 			}
 
-			// Reverse to show newest first.
-			const reversed = events.slice().reverse();
-			const total = reversed.length;
+			const total = events.length;
+			$list.removeClass( 'is-expanded' );
 
 			for ( let i = 0; i < total; i++ ) {
-				const ev = reversed[ i ];
+				const ev = events[ i ];
 				const evStatus = ev.status || '';
 				const icon = dashicon( evStatus );
-				const desc =
-					ev.description ||
-					evStatus
-						.replace( /_/g, ' ' )
-						.replace( /\b\w/g, function ( c ) {
-							return c.toUpperCase();
-						} );
-				let meta = '';
+				const desc = ev.description || '';
+				const statusLabel = statusLabels[ evStatus ] || '';
+				const metaParts = [];
 				const hideClass = i >= 3 ? ' shipbg-tracking-hidden' : '';
 
 				if ( ev.location ) {
-					meta += ev.location + ' &middot; ';
+					metaParts.push( ev.location );
 				}
 				if ( ev.occurred_at ) {
-					meta += new Date( ev.occurred_at ).toLocaleString();
+					const timeOptions = shipbgMetabox.timeZone
+						? { timeZone: shipbgMetabox.timeZone }
+						: {};
+					metaParts.push(
+						new Date( ev.occurred_at ).toLocaleString(
+							undefined,
+							timeOptions
+						)
+					);
 				}
+				const statusHtml = statusLabel
+					? '<div class="shipbg-tracking-status">' +
+					  $( '<span>' ).text( statusLabel ).html() +
+					  '</div>'
+					: '';
+				const meta = $( '<span>' )
+					.text( metaParts.join( ' · ' ) )
+					.html();
 
 				$list.append(
 					'<li class="shipbg-tracking-event' +
@@ -1310,6 +1402,7 @@
 						evStatus +
 						'" aria-hidden="true"></span>' +
 						'<div class="shipbg-tracking-detail">' +
+						statusHtml +
 						'<div class="shipbg-tracking-desc">' +
 						$( '<span>' ).text( desc ).html() +
 						'</div>' +
@@ -1331,7 +1424,10 @@
 				}
 				$toggle
 					.text(
-						shipbgMetabox.i18n.showAllEvents + ' (' + total + ')'
+						shipbgMetabox.i18n.showAllEvents +
+							' (' +
+							( total - 3 ) +
+							')'
 					)
 					.show()
 					.data( 'expanded', false );
@@ -1353,21 +1449,17 @@
 
 			const $btn = $( e.currentTarget );
 			const expanded = $btn.data( 'expanded' );
-			const $hidden = $(
-				'#shipbg-tracking-events .shipbg-tracking-hidden'
-			);
-			const total = $(
-				'#shipbg-tracking-events .shipbg-tracking-event'
-			).length;
+			const $list = $( '#shipbg-tracking-events' );
+			const hiddenCount = $list.find( '.shipbg-tracking-hidden' ).length;
 
 			if ( expanded ) {
-				$hidden.hide();
+				$list.removeClass( 'is-expanded' );
 				$btn.text(
-					shipbgMetabox.i18n.showAllEvents + ' (' + total + ')'
+					shipbgMetabox.i18n.showAllEvents + ' (' + hiddenCount + ')'
 				);
 				$btn.data( 'expanded', false );
 			} else {
-				$hidden.show();
+				$list.addClass( 'is-expanded' );
 				$btn.text( shipbgMetabox.i18n.hideEvents );
 				$btn.data( 'expanded', true );
 			}

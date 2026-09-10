@@ -566,8 +566,9 @@ class Settings extends \WC_Settings_Page {
 		// phpcs:ignore WordPress.PHP.DontExtract.extract_extract
 		extract( $data, EXTR_SKIP );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$show_rerun_cta = ! isset( $_GET['page'] ) || 'shipbg-setup-wizard' !== $_GET['page'];
-		$plugin_dir     = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
+		$show_rerun_cta         = ! isset( $_GET['page'] ) || 'shipbg-setup-wizard' !== $_GET['page'];
+		$show_api_rollout_badge = true;
+		$plugin_dir             = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
 		require $plugin_dir . 'templates/admin/partials/connection-panel.php';
 	}
 

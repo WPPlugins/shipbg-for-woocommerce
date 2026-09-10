@@ -197,7 +197,7 @@ class TrackingDisplay {
 
 		try {
 			$events = $this->tracking_service->get_events( $shipment_id );
-			$this->tracking_service->update_order_from_tracking( $order, $events );
+			unset( $events );
 
 			ob_start();
 			$this->render_tracking_timeline( $order );

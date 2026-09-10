@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\API\Exceptions\ValidationException;
 
 /**
  * Webhook lifecycle management service.
@@ -69,6 +70,35 @@ class WebhookService {
 	 * @var string
 	 */
 	const OPTION_SITE_URL = 'shipbg_webhook_site_url';
+
+	/**
+	 * Option key holding the last webhook registration failure.
+	 *
+	 * Registration runs unattended after connecting, so a failure would
+	 * otherwise be invisible: the store keeps working while tracking and
+	 * shipment-status callbacks never arrive. The recorded state is what admin
+	 * surfaces read to explain that to the merchant (#213).
+	 *
+	 * @since 1.9.0
+	 * @var string
+	 */
+	const OPTION_REGISTRATION_FAILURE = 'shipbg_webhook_registration_failure';
+
+	/**
+	 * Failure reason: the store URL is not an HTTPS URL ShipBG can call.
+	 *
+	 * @since 1.9.0
+	 * @var string
+	 */
+	const FAILURE_INSECURE_SITE_URL = 'insecure_site_url';
+
+	/**
+	 * Failure reason: registration failed for any other reason.
+	 *
+	 * @since 1.9.0
+	 * @var string
+	 */
+	const FAILURE_GENERIC = 'registration_failed';
 
 	/**
 	 * OpenSSL cipher algorithm for webhook secret encryption.
@@ -192,6 +222,9 @@ class WebhookService {
 		update_option( self::OPTION_WEBHOOK_ID, $webhook_id, false );
 		update_option( self::OPTION_WEBHOOK_SECRET, $this->encrypt_secret( $secret ), false );
 		update_option( self::OPTION_SITE_URL, get_site_url(), false );
+
+		// Delivery is configured again — any recorded failure is now stale (#213).
+		delete_option( self::OPTION_REGISTRATION_FAILURE );
 
 		/**
 		 * Fires after a webhook is successfully registered with the ShipBG API.
@@ -409,9 +442,128 @@ class WebhookService {
 		try {
 			$this->register();
 		} catch ( \Exception $e ) {
-			// Silently fail — webhook can be registered manually later.
-			unset( $e );
+			// Connection itself succeeded, so this must not abort it — but the
+			// merchant has to learn that tracking and status callbacks will not
+			// arrive. Record the reason for the admin surfaces (#213).
+			$this->record_registration_failure( $e );
 		}
+	}
+
+	/**
+	 * Persist why webhook registration failed, for merchant-facing surfaces.
+	 *
+	 * A 422 on the `url` field is the backend refusing a store URL it cannot
+	 * call back — a local hostname or a plain-HTTP site. That is a merchant
+	 * configuration problem with a concrete fix, so it is separated from every
+	 * other failure (backend down, auth, network), which is transient and
+	 * resolves on the next connect.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @param \Exception $e The exception raised by register().
+	 * @return void
+	 */
+	private function record_registration_failure( \Exception $e ): void {
+		$reason = self::FAILURE_GENERIC;
+
+		if ( $e instanceof ValidationException ) {
+			$errors = $e->get_errors();
+			if ( array_key_exists( 'url', $errors ) ) {
+				$reason = self::FAILURE_INSECURE_SITE_URL;
+			}
+		}
+
+		update_option(
+			self::OPTION_REGISTRATION_FAILURE,
+			array(
+				'reason'  => $reason,
+				'message' => $e->getMessage(),
+				'url'     => $this->get_webhook_url(),
+				'time'    => time(),
+			),
+			false
+		);
+	}
+
+	/**
+	 * Describe the current failure in merchant-facing terms.
+	 *
+	 * The copy lives beside the state it describes so the admin notice and the
+	 * connection panel read it from one place instead of one surface reaching
+	 * into the other's rendering class (#213). Returns null while webhook
+	 * delivery is configured, which is the normal state.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @return array{reason:string,title:string,impact:string,detail:string,url:string,steps:array<int,string>,signature:string}|null
+	 */
+	public static function describe_registration_failure(): ?array {
+		$failure = self::get_registration_failure();
+
+		if ( null === $failure ) {
+			return null;
+		}
+
+		$impact = __( 'Tracking events and shipment status updates will not reach this store until this is fixed. Shipments and labels are unaffected.', 'shipbg-for-woocommerce' );
+
+		// Dismissal is bound to this signature, so a different reason or a
+		// different store URL re-surfaces instead of staying hidden.
+		$signature = md5( $failure['reason'] . '|' . $failure['url'] );
+
+		if ( self::FAILURE_INSECURE_SITE_URL === $failure['reason'] ) {
+			return array(
+				'reason'    => $failure['reason'],
+				'title'     => __( 'ShipBG cannot send tracking updates to this store', 'shipbg-for-woocommerce' ),
+				'impact'    => $impact,
+				'detail'    => __( 'ShipBG delivers webhooks only to a publicly reachable HTTPS address, so a local or HTTP-only store URL is refused.', 'shipbg-for-woocommerce' ),
+				'url'       => $failure['url'],
+				'steps'     => array(
+					__( 'Serve the store over HTTPS on a public domain, then update the WordPress Site Address.', 'shipbg-for-woocommerce' ),
+					__( 'Reconnect ShipBG afterwards — the webhook is registered again automatically with the new address.', 'shipbg-for-woocommerce' ),
+					__( 'On a local development site this is expected; tracking updates arrive once the store is live.', 'shipbg-for-woocommerce' ),
+				),
+				'signature' => $signature,
+			);
+		}
+
+		return array(
+			'reason'    => $failure['reason'],
+			'title'     => __( 'ShipBG could not set up tracking updates for this store', 'shipbg-for-woocommerce' ),
+			'impact'    => $impact,
+			/* translators: %s: error message returned by the ShipBG API. */
+			'detail'    => sprintf( __( 'The ShipBG API refused the webhook registration: %s', 'shipbg-for-woocommerce' ), $failure['message'] ),
+			'url'       => $failure['url'],
+			'steps'     => array(
+				__( 'Reconnect ShipBG from the connection settings to retry the registration.', 'shipbg-for-woocommerce' ),
+				__( 'If it keeps failing, contact ShipBG support with the message above.', 'shipbg-for-woocommerce' ),
+			),
+			'signature' => $signature,
+		);
+	}
+
+	/**
+	 * The last recorded webhook registration failure, if any.
+	 *
+	 * Static so admin notices can read it without constructing a client the
+	 * merchant may not be able to authenticate yet.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @return array{reason:string,message:string,url:string,time:int}|null Null when registration is healthy.
+	 */
+	public static function get_registration_failure(): ?array {
+		$stored = get_option( self::OPTION_REGISTRATION_FAILURE, null );
+
+		if ( ! is_array( $stored ) || ! isset( $stored['reason'] ) ) {
+			return null;
+		}
+
+		return array(
+			'reason'  => (string) $stored['reason'],
+			'message' => isset( $stored['message'] ) ? (string) $stored['message'] : '',
+			'url'     => isset( $stored['url'] ) ? (string) $stored['url'] : '',
+			'time'    => isset( $stored['time'] ) ? (int) $stored['time'] : 0,
+		);
 	}
 
 	/**
@@ -449,9 +601,6 @@ class WebhookService {
 		try {
 			$this->unregister();
 		} catch ( \Exception $e ) {
-			// Always clear local data even if API call fails.
-			$this->clear_stored_data();
-
 			/**
 			 * Fires after a webhook is unregistered.
 			 *
@@ -459,6 +608,12 @@ class WebhookService {
 			 */
 			do_action( 'shipbg_webhook_unregistered' );
 		}
+
+		// Unconditionally, because unregister() returns early without clearing
+		// when no subscription was ever registered — which is precisely the
+		// insecure-URL case the failure record describes. Disconnecting takes
+		// local state with it on every path (#213).
+		$this->clear_stored_data();
 	}
 
 	/**
@@ -733,5 +888,9 @@ class WebhookService {
 		delete_option( self::OPTION_WEBHOOK_ID );
 		delete_option( self::OPTION_WEBHOOK_SECRET );
 		delete_option( self::OPTION_SITE_URL );
+		// The recorded failure describes a connection that no longer exists,
+		// and a merchant whose site URL is still unreachable cannot clear it by
+		// re-registering successfully — so it goes with the rest (#213).
+		delete_option( self::OPTION_REGISTRATION_FAILURE );
 	}
 }

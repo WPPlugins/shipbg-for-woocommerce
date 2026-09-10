@@ -432,7 +432,7 @@ class ShipmentsEndpoint extends RestController {
 			$client          = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$sender_settings = new SenderSettings();
 			$shipment_svc    = new ShipmentService( $client, $sender_settings );
-			$shipment        = $shipment_svc->create_from_order( $order, $params );
+			$shipment        = $shipment_svc->create_from_order( $order, $params, array( 'creation_source' => 'legacy_rest' ) );
 
 			// Note: shipbg_shipment_created action is already fired inside
 			// ShipmentService::create() with ($shipment, $data). Do NOT fire

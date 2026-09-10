@@ -21,6 +21,8 @@
  * @var array|null $upgrade_notice Upgrade notice data (level, text, manage_url) or null.
  */
 
+use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
+
 defined( 'ABSPATH' ) || exit;
 
 $service_types = array(
@@ -28,26 +30,6 @@ $service_types = array(
 	'door_to_office'   => __( 'Door to Office', 'shipbg-for-woocommerce' ),
 	'office_to_door'   => __( 'Office to Door', 'shipbg-for-woocommerce' ),
 	'office_to_office' => __( 'Office to Office', 'shipbg-for-woocommerce' ),
-);
-
-// Status badge colour map.
-$status_colors = array(
-	'delivered'        => 'green',
-	'completed'        => 'green',
-	'in_transit'       => 'blue',
-	'out_for_delivery' => 'blue',
-	'picked_up'        => 'blue',
-	'registered'       => 'yellow',
-	'pending'          => 'yellow',
-	'draft'            => 'yellow',
-	'rated'            => 'yellow',
-	'persisted'        => 'yellow',
-	'label_generated'  => 'yellow',
-	'labelled'         => 'yellow',
-	'failed'           => 'red',
-	'cancelled'        => 'red',
-	'returned'         => 'red',
-	'failed_delivery'  => 'red',
 );
 
 /*
@@ -58,17 +40,14 @@ $status_colors = array(
  * boundary. The cancel link is already gated to the draft/label_generated
  * states below, so a shipment must exist; 'cancelled' is its own state.
  */
-$non_cancellable_statuses = array( 'delivered', 'returned_to_sender', 'failed' );
+$non_cancellable_statuses = array( 'delivered', 'returned', 'returned_to_sender', 'failed_delivery', 'failed', 'cancelled' );
 
 // Effective tracking status.
-$effective_status = ! empty( $tracking['status'] ) ? $tracking['status'] : ( ! empty( $shipment['status'] ) ? $shipment['status'] : '' );
-$status_color     = isset( $status_colors[ $effective_status ] ) ? $status_colors[ $effective_status ] : 'yellow';
-$is_cancellable   = ! in_array( $effective_status, $non_cancellable_statuses, true );
-$is_delivered     = 'delivered' === $effective_status;
-$has_return       = ! empty( $return['id'] );
-$current_shipping = 0;
-$has_return       = ! empty( $return['id'] );
-$current_shipping = 0;
+$effective_status       = ! empty( $tracking['status'] ) ? $tracking['status'] : ( ! empty( $shipment['status'] ) ? $shipment['status'] : '' );
+$tracking_status_labels = isset( $tracking['labels'] ) && is_array( $tracking['labels'] ) ? $tracking['labels'] : array();
+$is_cancellable         = ! in_array( $effective_status, $non_cancellable_statuses, true );
+$has_return             = ! empty( $return['id'] );
+$current_shipping       = 0;
 foreach ( $order->get_shipping_methods() as $item ) {
 	$method_id = (string) $item->get_method_id();
 	if ( 'shipbg' === $method_id || 0 === strpos( $method_id, 'shipbg_' ) ) {
@@ -870,15 +849,46 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 
 		<!--
 			Sameday Options — BESPOKE (deliberately hand-rendered).
-			All six inputs are nested per-shipment `order.*` fields that the
+			All seven inputs are nested per-shipment `order.*` fields that the
 			backend schema marks `internal` (the Sameday manifest exposes no
 			rendered metabox fields), so there is no manifest duplication to
 			replace. Do NOT delete or fold into the manifest loop — that would
-			drop six real merchant inputs.
+			drop seven real merchant inputs.
 		-->
 		<?php $sameday_defaults = isset( $defaults['sameday_defaults'] ) && is_array( $defaults['sameday_defaults'] ) ? $defaults['sameday_defaults'] : array(); ?>
 		<div id="shipbg-sameday-section" class="options_group shipbg-carrier-section" data-carrier="sameday" style="display:none;">
 			<?php
+			// Empty is load-bearing: it means "no override", which is exactly
+			// what older plugin versions send, so the backend falls through to
+			// settings.sender_config.pickup_point_id as before.
+			//
+			// A saved override is rendered here as a real selected option rather
+			// than being introduced later by discovery. If that call fails or
+			// answers from the wrong account, an empty select would be
+			// indistinguishable from a deliberate "use the account default" and
+			// the parcel would leave from a different warehouse than the one the
+			// price was quoted for.
+			$sameday_saved_warehouse = (string) ( $sameday_defaults['pickup_point'] ?? '' );
+			woocommerce_wp_select(
+				array(
+					'id'                => 'shipbg-sameday-pickup-point',
+					'label'             => esc_html__( 'Sender Warehouse', 'shipbg-for-woocommerce' ),
+					'description'       => esc_html__( 'Leave empty to use the warehouse configured in Sameday settings.', 'shipbg-for-woocommerce' ),
+					'desc_tip'          => true,
+					'class'             => 'short shipbg-sameday-pickup-point-select',
+					'options'           => \ShipBG\WooCommerce\Admin\SamedayWarehouseAccount::initial_options(
+						$sameday_saved_warehouse,
+						esc_html__( 'Use account default', 'shipbg-for-woocommerce' )
+					),
+					'value'             => $sameday_saved_warehouse,
+					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+						'carrier:sameday',
+						'order.pickup_point',
+						$is_create,
+						array( 'data-shipbg-saved-value' => $sameday_saved_warehouse )
+					),
+				)
+			);
 			woocommerce_wp_text_input(
 				array(
 					'id'                => 'shipbg-sameday-observation',
@@ -1039,9 +1049,10 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						</button>
 					</div>
 					<?php
-					$events      = ! empty( $tracking['events'] ) ? $tracking['events'] : array();
-					$event_count = count( $events );
-					$events      = array_reverse( $events );
+					$events        = ! empty( $tracking['events'] ) ? $tracking['events'] : array();
+					$event_count   = count( $events );
+					$hidden_count  = max( 0, $event_count - 3 );
+					$status_labels = $tracking_status_labels;
 					/**
 					 * Map a tracking status to a Dashicon name for native WP styling.
 					 *
@@ -1069,20 +1080,24 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							<?php foreach ( $events as $index => $event ) : ?>
 								<?php
 								$event_status = isset( $event['status'] ) ? (string) $event['status'] : '';
+								$status_label = isset( $status_labels[ $event_status ] ) ? $status_labels[ $event_status ] : '';
 								$hidden_class = $index >= 3 ? ' shipbg-tracking-hidden' : '';
 								?>
 								<li class="shipbg-tracking-event<?php echo esc_attr( $hidden_class ); ?>">
 									<span class="dashicons dashicons-<?php echo esc_attr( $shipbg_track_icon( $event_status ) ); ?> shipbg-tracking-icon shipbg-tracking-icon--<?php echo esc_attr( $event_status ); ?>" aria-hidden="true"></span>
 									<div class="shipbg-tracking-detail">
+										<?php if ( '' !== $status_label ) : ?>
+											<div class="shipbg-tracking-status"><?php echo esc_html( $status_label ); ?></div>
+										<?php endif; ?>
 										<div class="shipbg-tracking-desc">
-											<?php echo esc_html( isset( $event['description'] ) ? $event['description'] : ucwords( str_replace( '_', ' ', $event_status ) ) ); ?>
+											<?php echo esc_html( isset( $event['description'] ) ? $event['description'] : '' ); ?>
 										</div>
 										<div class="shipbg-tracking-meta">
 											<?php if ( ! empty( $event['location'] ) ) : ?>
 												<?php echo esc_html( $event['location'] ); ?> &middot;
 											<?php endif; ?>
 											<?php if ( ! empty( $event['occurred_at'] ) ) : ?>
-												<?php echo esc_html( date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $event['occurred_at'] ) ) ); ?>
+												<?php echo esc_html( TrackingDateFormatter::format( (string) $event['occurred_at'] ) ); ?>
 											<?php endif; ?>
 										</div>
 									</div>
@@ -1092,7 +1107,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							<li class="shipbg-tracking-event shipbg-tracking-event--empty">
 								<span class="dashicons dashicons-clock shipbg-tracking-icon" aria-hidden="true"></span>
 								<div class="shipbg-tracking-detail">
-									<div class="shipbg-tracking-desc"><?php esc_html_e( 'No tracking events yet.', 'shipbg-for-woocommerce' ); ?></div>
+									<div class="shipbg-tracking-desc"><?php esc_html_e( 'No carrier update yet', 'shipbg-for-woocommerce' ); ?></div>
 								</div>
 							</li>
 						<?php endif; ?>
@@ -1103,44 +1118,12 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							printf(
 								/* translators: %d: number of hidden tracking events. */
 								esc_html__( 'Show all events (%d)', 'shipbg-for-woocommerce' ),
-								(int) $event_count
+								(int) $hidden_count
 							);
 							?>
 						</button>
 					<?php endif; ?>
 				</div>
-
-				<!-- Return section -->
-				<?php if ( $is_delivered && ! $has_return ) : ?>
-				<div class="options_group">
-					<button type="button" class="shipbg-action-link shipbg-action-link--return" id="shipbg-show-return-form">
-						<?php esc_html_e( 'Create Return', 'shipbg-for-woocommerce' ); ?>
-					</button>
-					<div class="shipbg-return-form" id="shipbg-return-form">
-						<p class="form-field">
-							<label for="shipbg-return-reason"><?php esc_html_e( 'Return Reason', 'shipbg-for-woocommerce' ); ?> <span class="required">*</span></label>
-							<textarea id="shipbg-return-reason" class="short" rows="2" data-shipbg-scope="return" data-shipbg-key="reason" placeholder="<?php esc_attr_e( 'Why is this being returned?', 'shipbg-for-woocommerce' ); ?>" required></textarea>
-						</p>
-						<p class="form-field">
-							<label for="shipbg-return-notes"><?php esc_html_e( 'Notes', 'shipbg-for-woocommerce' ); ?></label>
-							<textarea id="shipbg-return-notes" class="short" rows="1" data-shipbg-scope="return" data-shipbg-key="notes" placeholder="<?php esc_attr_e( 'Optional notes', 'shipbg-for-woocommerce' ); ?>"></textarea>
-						</p>
-						<button type="button" class="button button-primary" id="shipbg-submit-return" style="width: 100%;">
-							<?php esc_html_e( 'Submit Return', 'shipbg-for-woocommerce' ); ?>
-							<span class="spinner shipbg-spinner"></span>
-						</button>
-					</div>
-					<div class="shipbg-return-info" id="shipbg-return-info">
-						<dl class="shipbg-shipment-info">
-							<dt><?php esc_html_e( 'Return Tracking', 'shipbg-for-woocommerce' ); ?></dt>
-							<dd><code id="shipbg-return-tracking"></code></dd>
-						</dl>
-						<a href="#" class="button" id="shipbg-return-label-download" target="_blank" rel="noopener noreferrer" style="margin-top: 6px; display: inline-block;">
-							<?php esc_html_e( 'Download Return Label', 'shipbg-for-woocommerce' ); ?>
-						</a>
-					</div>
-				</div>
-				<?php endif; ?>
 
 				<?php if ( $has_return ) : ?>
 				<div class="options_group">

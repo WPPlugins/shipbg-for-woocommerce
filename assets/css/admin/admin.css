@@ -21,9 +21,33 @@
 .shipbg-connection-panel__status {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 8px;
 	margin-bottom: 12px;
 	font-size: 13px;
+}
+
+.shipbg-api-rollout-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border: 1px solid;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+
+.shipbg-api-rollout-badge--enabled {
+	border-color: #bfdbfe;
+	background: #eff6ff;
+	color: #1d4ed8;
+}
+
+.shipbg-api-rollout-badge--hotfix {
+	border-color: #fde68a;
+	background: #fffbeb;
+	color: #b45309;
 }
 
 /* Status indicator dot */

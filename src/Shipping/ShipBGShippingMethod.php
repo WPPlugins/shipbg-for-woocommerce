@@ -1151,22 +1151,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		// Speedy declared-value (insurance) toggle: when the merchant enables
-		// it, checkout quotes must carry the same goods value the order
-		// metabox auto-seeds (order subtotal), so the customer-facing price
-		// already includes the insurance premium the label will be priced
-		// with. With the toggle off no declared value is sent and the backend
-		// gates the insurance service off on both paths.
+		// Cart value is an order fact, not a carrier-account default. Send it
+		// once and let the backend's effective-options resolver decide whether
+		// the selected carrier account enables declared-value insurance.
 		if ( null !== $wc && isset( $wc->cart ) ) {
-			$carrier_defaults = $this->build_checkout_carrier_options();
-			if ( ! empty( $carrier_defaults['speedy']['declared_value_enabled'] ) || ! empty( $carrier_defaults['sameday']['declared_value_enabled'] ) ) {
-				$declared_value = (float) $wc->cart->get_subtotal();
-				if ( $declared_value > 0 ) {
-					// Backend reads options.declared_value as integer cents (rate
-					// + create both divide by 100). Send cents so a whole-BGN cart
-					// (e.g. 150.00) isn't mis-read as 150 cents by the normalizer.
-					$options['declared_value'] = (int) round( $declared_value * 100 );
-				}
+			$declared_value = (float) $wc->cart->get_subtotal();
+			if ( $declared_value > 0 ) {
+				// Backend reads options.declared_value as integer cents (rate
+				// + create both divide by 100). Send cents so a whole-BGN cart
+				// (e.g. 150.00) isn't mis-read as 150 cents by the normalizer.
+				$options['declared_value'] = (int) round( $declared_value * 100 );
 			}
 		}
 
@@ -1341,36 +1335,23 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	}
 
 	/**
-	 * Build carrier-specific options from carrier account default settings.
-	 *
-	 * Reads saved defaults (SMS notification, payment side, payer, etc.) from
-	 * the carrier accounts API so that checkout rate calculations match the
-	 * rates a merchant would see when creating a shipment from the admin.
-	 *
-	 * Results are cached for the duration of the request via static variable.
+	 * Build explicit per-order carrier choices.
 	 *
 	 * @return array<string, array<string, mixed>>
 	 */
 	private function build_checkout_carrier_options(): array {
-		static $cached_defaults = null;
-
-		if ( null === $cached_defaults ) {
-			$cached_defaults = $this->build_carrier_defaults();
-		}
-
-		$options          = $cached_defaults;
 		$selected_carrier = $this->resolve_selected_carrier();
 		$carrier_point_id = $this->resolve_carrier_point_id();
 
 		if ( '' !== $selected_carrier && '' !== $carrier_point_id ) {
-			$existing                     = isset( $options[ $selected_carrier ] ) && is_array( $options[ $selected_carrier ] )
-				? $options[ $selected_carrier ]
-				: array();
-			$existing['pickup_point_id']  = $carrier_point_id;
-			$options[ $selected_carrier ] = $existing;
+			return array(
+				$selected_carrier => array(
+					'pickup_point_id' => $carrier_point_id,
+				),
+			);
 		}
 
-		return $options;
+		return array();
 	}
 
 	/**
@@ -1522,211 +1503,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 		return ServiceType::is_pickup( $delivery_type );
 	}
-
-	/**
-	 * Load per-account defaults that don't change within a request.
-	 *
-	 * @return array<string, array<string, mixed>>
-	 */
-	private function build_carrier_defaults(): array {
-		$cached   = array();
-		$accounts = array();
-
-		try {
-			$client   = self::build_api_client();
-			$service  = new CarrierService( $client );
-			$accounts = $service->list_accounts();
-		} catch ( \Throwable $e ) {
-			// Never let our plugin crash the checkout. If the ShipBG API is
-			// down or returns an unexpected error, we simply offer no rates
-			// so other shipping methods can still render.
-			Logger::error( 'calculate_shipping failed: ' . $e->getMessage() );
-			return $cached;
-		}
-
-		foreach ( $accounts as $account ) {
-			if ( empty( $account['is_active'] ) ) {
-				continue;
-			}
-
-			$carrier  = $account['carrier'] ?? '';
-			$settings = isset( $account['settings'] ) && is_array( $account['settings'] ) ? $account['settings'] : array();
-
-			if ( 'econt' === $carrier ) {
-				$defaults = isset( $settings['econt_defaults'] ) && is_array( $settings['econt_defaults'] )
-					? $settings['econt_defaults']
-					: array();
-
-				$econt = array();
-				if ( ! empty( $defaults['payment_side'] ) ) {
-					$econt['payment_side'] = $defaults['payment_side'];
-				}
-				if ( ! empty( $defaults['payment_method'] ) ) {
-					$econt['payment_method'] = $defaults['payment_method'];
-				}
-				if ( ! empty( $defaults['sms_notification'] ) ) {
-					$econt['sms_notification'] = true;
-				}
-				if ( ! empty( $defaults['pay_after'] ) ) {
-					$econt['pay_after'] = $defaults['pay_after'];
-				}
-				if ( ! empty( $defaults['cod_agreement_num'] ) ) {
-					$econt['cod_agreement_num'] = $defaults['cod_agreement_num'];
-				}
-				if ( ! empty( $defaults['saturday_delivery'] ) ) {
-					$econt['saturday_delivery'] = true;
-				}
-				if ( ! empty( $defaults['label_type'] ) ) {
-					$econt['label_type'] = $defaults['label_type'];
-				}
-				if ( ! empty( $defaults['delivery_to_floor'] ) ) {
-					$econt['delivery_to_floor'] = true;
-				}
-				if ( ! empty( $defaults['holiday_delivery_day'] ) ) {
-					$econt['holiday_delivery_day'] = $defaults['holiday_delivery_day'];
-				}
-				$econt_send_from = $defaults['send_from'] ?? '';
-				if ( 'office' === $econt_send_from && ! empty( $defaults['sender_office_code'] ) ) {
-					$econt['send_from']          = 'office';
-					$econt['sender_office_code'] = (string) $defaults['sender_office_code'];
-				}
-
-				if ( ! empty( $econt ) ) {
-					$cached['econt'] = $econt;
-				}
-			} elseif ( 'speedy' === $carrier ) {
-				$defaults = isset( $settings['speedy_defaults'] ) && is_array( $settings['speedy_defaults'] )
-					? $settings['speedy_defaults']
-					: array();
-
-				$speedy    = array();
-				$send_from = $defaults['send_from'] ?? '';
-				if ( 'office' === $send_from && ! empty( $defaults['sender_office_id'] ) ) {
-					$speedy['send_from']        = 'office';
-					$speedy['sender_office_id'] = $defaults['sender_office_id'];
-				}
-				if ( ! empty( $defaults['payer'] ) ) {
-					$speedy['payer'] = $defaults['payer'];
-				}
-				if ( ! empty( $defaults['cod_payer'] ) ) {
-					$speedy['cod_payer'] = $defaults['cod_payer'];
-				}
-				if ( ! empty( $defaults['declared_value_payer'] ) ) {
-					$speedy['declared_value_payer'] = $defaults['declared_value_payer'];
-				}
-				if ( ! empty( $defaults['saturday_delivery'] ) ) {
-					$speedy['saturday_delivery'] = true;
-				}
-				if ( ! empty( $defaults['declared_value_enabled'] ) ) {
-					$speedy['declared_value_enabled'] = true;
-				}
-
-				if ( ! empty( $speedy ) ) {
-					$cached['speedy'] = $speedy;
-				}
-			} elseif ( 'boxnow' === $carrier ) {
-				$defaults = isset( $settings['boxnow_defaults'] ) && is_array( $settings['boxnow_defaults'] )
-					? $settings['boxnow_defaults']
-					: array();
-
-				$boxnow = array();
-				// COD requires a BoxNow contract with COD enabled (API error
-				// P411 otherwise). The `cod_enabled` setting is that gate: only
-				// honour a `cod` payment mode when the merchant has switched it
-				// on, otherwise force `prepaid` so we never attempt an
-				// ineligible COD delivery.
-				$cod_enabled = ! empty( $defaults['cod_enabled'] );
-				if ( ! empty( $defaults['payment_mode'] ) ) {
-					$boxnow['payment_mode'] = ( 'cod' === $defaults['payment_mode'] && ! $cod_enabled )
-						? 'prepaid'
-						: $defaults['payment_mode'];
-				}
-				if ( ! empty( $defaults['parcel_size'] ) ) {
-					$boxnow['parcel_size'] = (int) $defaults['parcel_size'];
-				}
-				if ( ! empty( $defaults['allow_return'] ) ) {
-					$boxnow['allow_return'] = true;
-				}
-				if ( ! empty( $defaults['notify_on_accepted'] ) ) {
-					$boxnow['notify_on_accepted'] = $defaults['notify_on_accepted'];
-				}
-				if ( ! empty( $defaults['notify_sms_on_accepted'] ) ) {
-					$boxnow['notify_sms_on_accepted'] = $defaults['notify_sms_on_accepted'];
-				}
-				if ( ! empty( $defaults['notify_customer_on_accepted_email'] ) ) {
-					$boxnow['notify_on_accepted_email'] = true;
-				}
-				if ( ! empty( $defaults['notify_customer_on_accepted_sms'] ) ) {
-					$boxnow['notify_on_accepted_sms'] = true;
-				}
-
-				if ( ! empty( $boxnow ) ) {
-					$cached['boxnow'] = $boxnow;
-				}
-			} elseif ( 'sameday' === $carrier ) {
-				$defaults = isset( $settings['sameday_defaults'] ) && is_array( $settings['sameday_defaults'] )
-					? $settings['sameday_defaults']
-					: array();
-
-				// Insurance toggle: mirrors the Speedy declared-value gate so
-				// checkout quotes and metabox recalculations price identically.
-				if ( ! empty( $defaults['declared_value_enabled'] ) ) {
-					$cached['sameday'] = array( 'declared_value_enabled' => true );
-				}
-			} elseif ( 'postone' === $carrier ) {
-				$defaults = isset( $settings['postone_defaults'] ) && is_array( $settings['postone_defaults'] )
-					? $settings['postone_defaults']
-					: array();
-
-				$postone = array();
-				if ( ! empty( $defaults['receiver_vat_number'] ) ) {
-					$postone['receiver_vat_number'] = $defaults['receiver_vat_number'];
-				}
-
-				// Insurance is a rate-affecting PostOne getPrice field. Forward the
-				// merchant default so checkout quotes match the price the
-				// metabox-created shipment is billed at; otherwise an insured order
-				// is under-quoted at checkout and the merchant absorbs the delta.
-				// Empty string is the "none" sentinel for the insurance select.
-				if ( isset( $defaults['insurance'] ) && '' !== $defaults['insurance'] ) {
-					$postone['insurance'] = $defaults['insurance'];
-				}
-
-				if ( ! empty( $postone ) ) {
-					$cached['postone'] = $postone;
-				}
-			} elseif ( 'direx' === $carrier ) {
-				$defaults = isset( $settings['direx_defaults'] ) && is_array( $settings['direx_defaults'] )
-					? $settings['direx_defaults']
-					: array();
-
-				$direx = array();
-				if ( ! empty( $defaults['receiver_vat_number'] ) ) {
-					$direx['receiver_vat_number'] = $defaults['receiver_vat_number'];
-				}
-
-				// Insurance + COD method are rate-affecting Direx getPrice fields.
-				// Forward the merchant defaults so checkout quotes match the price
-				// the metabox-created shipment is billed at (otherwise an insured
-				// or COD order is under-quoted at checkout and the merchant absorbs
-				// the delta). Empty string is the "none" sentinel for both selects.
-				if ( isset( $defaults['insurance'] ) && '' !== $defaults['insurance'] ) {
-					$direx['insurance'] = $defaults['insurance'];
-				}
-
-				if ( isset( $defaults['cod_method'] ) && '' !== $defaults['cod_method'] ) {
-					$direx['cod_method'] = $defaults['cod_method'];
-				}
-
-				if ( ! empty( $direx ) ) {
-					$cached['direx'] = $direx;
-				}
-			}
-		}
-
-		return $cached;
-	}
-
 	/**
 	 * Build deterministic package hash.
 	 *

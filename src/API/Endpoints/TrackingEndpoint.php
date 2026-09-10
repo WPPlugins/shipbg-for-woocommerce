@@ -122,6 +122,15 @@ class TrackingEndpoint extends RestController {
 				? $tracking_service->refresh_events( $shipment_id )
 				: $tracking_service->get_events( $shipment_id );
 
+			// Persist the projection whenever the timeline is read from the
+			// metabox, so the admin order list stays correct on stores where
+			// webhook delivery is not configured (local or HTTP-only site
+			// URLs) — otherwise the webhook handler is the only writer.
+			$order = $this->find_order_by_shipment_id( $shipment_id );
+			if ( $order instanceof \WC_Order ) {
+				$tracking_service->project_latest_from_events( $order, $events );
+			}
+
 			$tracking = array(
 				'tracking_code' => $shipment_id,
 				'events'        => $events,
@@ -142,5 +151,30 @@ class TrackingEndpoint extends RestController {
 		} catch ( ApiException $e ) {
 			return $this->handle_api_exception( $e );
 		}
+	}
+
+	/**
+	 * Find the WooCommerce order that owns a ShipBG shipment.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param string $shipment_id ShipBG shipment UUID.
+	 *
+	 * @return \WC_Order|null Order instance, or null when no order carries the shipment.
+	 */
+	private function find_order_by_shipment_id( string $shipment_id ) {
+		$orders = wc_get_orders(
+			array(
+				'limit'      => 1,
+				'meta_key'   => '_shipbg_shipment_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => $shipment_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			)
+		);
+
+		if ( ! empty( $orders ) && is_array( $orders ) ) {
+			return $orders[0];
+		}
+
+		return null;
 	}
 }

@@ -38,12 +38,21 @@ class OrderShipmentService {
 	private $sender_settings;
 
 	/**
+	 * Order address service instance.
+	 *
+	 * @var OrderAddressService
+	 */
+	private $order_address_service;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param SenderSettings $sender_settings Sender settings instance.
+	 * @param SenderSettings      $sender_settings       Sender settings instance.
+	 * @param OrderAddressService $order_address_service Order address service instance.
 	 */
-	public function __construct( SenderSettings $sender_settings ) {
-		$this->sender_settings = $sender_settings;
+	public function __construct( SenderSettings $sender_settings, OrderAddressService $order_address_service ) {
+		$this->sender_settings       = $sender_settings;
+		$this->order_address_service = $order_address_service;
 	}
 
 	/**
@@ -69,7 +78,8 @@ class OrderShipmentService {
 			);
 		}
 
-		if ( empty( $order->get_shipping_city() ) ) {
+		$delivery_address = $this->order_address_service->read_delivery_address( $order );
+		if ( '' === trim( $delivery_address['city'] ) ) {
 			return array(
 				'success' => false,
 				'error'   => __( 'Set a shipping address first', 'shipbg-for-woocommerce' ),
@@ -120,15 +130,14 @@ class OrderShipmentService {
 		}
 
 		try {
-			$shipping_country = $order->get_shipping_country();
-			$recipient_name   = trim( $order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name() );
-			$recipient        = array(
+			$recipient_name = trim( $order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name() );
+			$recipient      = array(
 				'name'         => '' !== $recipient_name ? $recipient_name : trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
 				'phone'        => $order->get_shipping_phone() ? $order->get_shipping_phone() : $order->get_billing_phone(),
-				'city'         => $order->get_shipping_city(),
-				'postal_code'  => $order->get_shipping_postcode(),
-				'country_code' => ! empty( $shipping_country ) ? $shipping_country : 'BG',
-				'street'       => $order->get_shipping_address_1(),
+				'city'         => $delivery_address['city'],
+				'postal_code'  => $delivery_address['postcode'],
+				'country_code' => $delivery_address['country'],
+				'street'       => $delivery_address['address_1'],
 			);
 
 			$sender = array();
@@ -826,7 +835,7 @@ class OrderShipmentService {
 
 		$carrier_account_id = sanitize_text_field( (string) $order->get_meta( '_shipbg_carrier_account_id' ) );
 		if ( '' !== $carrier_account_id ) {
-			$overrides['courier_account_id'] = $carrier_account_id;
+			$overrides['carrier_account_id'] = $carrier_account_id;
 		}
 
 		if ( isset( $parcel['weight'] ) && is_numeric( $parcel['weight'] ) ) {
@@ -872,7 +881,7 @@ class OrderShipmentService {
 		try {
 			$client       = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$shipment_svc = new ShipmentService( $client, $this->sender_settings );
-			$shipment     = $shipment_svc->create_from_order( $order, $overrides );
+			$shipment     = $shipment_svc->create_from_order( $order, $overrides, array( 'creation_source' => 'metabox' ) );
 
 			$shipment_id = isset( $shipment['id'] ) ? (string) $shipment['id'] : '';
 			$note_parts  = array(

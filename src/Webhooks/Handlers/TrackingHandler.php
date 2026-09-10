@@ -8,13 +8,8 @@
 
 namespace ShipBG\WooCommerce\Webhooks\Handlers;
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
-}
-
-
-use ShipBG\WooCommerce\Services\TrackingService;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\Services\TrackingService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -67,10 +62,12 @@ class TrackingHandler {
 		}
 
 		$shipment_id = isset( $data['shipment_id'] ) ? (string) $data['shipment_id'] : '';
+		$event       = isset( $data['event'] ) && is_array( $data['event'] ) ? $data['event'] : array();
+		$status      = isset( $event['status'] ) && is_string( $event['status'] ) ? $event['status'] : '';
 
-		if ( '' === $shipment_id ) {
+		if ( '' === $shipment_id || '' === $status ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'ShipBG Webhook: tracking.updated event missing shipment_id.' );
+			error_log( 'ShipBG Webhook: tracking.updated event missing shipment_id or event.status.' );
 			return;
 		}
 
@@ -82,7 +79,7 @@ class TrackingHandler {
 			return;
 		}
 
-		$this->fetch_and_update_tracking( $order, $shipment_id );
+		$this->fetch_and_update_tracking( $order, $shipment_id, $status );
 	}
 
 	/**
@@ -90,12 +87,13 @@ class TrackingHandler {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param \WC_Order $order       WooCommerce order.
-	 * @param string    $shipment_id ShipBG shipment UUID.
+	 * @param \WC_Order $order         WooCommerce order.
+	 * @param string    $shipment_id   ShipBG shipment UUID.
+	 * @param string    $latest_status Authoritative tracking status from the webhook.
 	 *
 	 * @return void
 	 */
-	private function fetch_and_update_tracking( $order, $shipment_id ) {
+	private function fetch_and_update_tracking( $order, $shipment_id, $latest_status ) {
 		if ( null === $this->tracking_service ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			error_log( 'ShipBG Webhook: TrackingService unavailable, cannot fetch events.' );
@@ -104,7 +102,7 @@ class TrackingHandler {
 
 		try {
 			$events = $this->tracking_service->get_events( $shipment_id );
-			$this->tracking_service->update_order_from_tracking( $order, $events );
+			$this->tracking_service->update_order_from_tracking( $order, $events, $latest_status );
 		} catch ( ApiException $exception ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			error_log( 'ShipBG Webhook: Failed to fetch tracking for ' . $shipment_id . ': ' . $exception->getMessage() );

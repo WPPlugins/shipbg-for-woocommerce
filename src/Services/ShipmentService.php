@@ -102,7 +102,7 @@ class ShipmentService {
 	 * @param string                           $order_ref       WooCommerce order reference number.
 	 * @param array<string, mixed>             $carrier_options Carrier-specific options keyed by carrier slug.
 	 * @param string                           $service_code    Carrier-specific service code.
-	 * @param string                           $courier_account_id Carrier account UUID.
+	 * @param string                           $carrier_account_id Carrier account UUID.
 	 * @param string                           $display_currency   Currency to display rates in.
 	 * @param float|null                       $rate_amount        Pre-computed rate amount, or null to let the backend price the shipment.
 	 * @param string                           $rate_currency      Currency of the pre-computed rate amount.
@@ -114,7 +114,7 @@ class ShipmentService {
 	 *
 	 * @throws ApiException If the API request fails.
 	 */
-	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $courier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array(), $cod = null ) {
+	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $carrier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array(), $cod = null ) {
 		$carrier = (string) $carrier;
 		if ( CarrierService::is_carrier_unavailable( $carrier ) ) {
 			throw new ApiException(
@@ -146,8 +146,8 @@ class ShipmentService {
 			$data['carrier_options'] = $carrier_options;
 		}
 
-		if ( '' !== $courier_account_id ) {
-			$data['courier_account_id'] = $courier_account_id;
+		if ( '' !== $carrier_account_id ) {
+			$data['carrier_account_id'] = $carrier_account_id;
 		}
 
 		if ( '' !== $display_currency ) {
@@ -310,14 +310,15 @@ class ShipmentService {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param \WC_Order            $order     WooCommerce order instance.
-	 * @param array<string, mixed> $overrides Optional overrides from explicit user input.
+	 * @param \WC_Order            $order            WooCommerce order instance.
+	 * @param array<string, mixed> $overrides        Optional overrides from explicit user input.
+	 * @param array<string, mixed> $creation_context Shipment creation context.
 	 *
 	 * @return array<string, mixed> Created shipment data from the API.
 	 *
 	 * @throws \InvalidArgumentException If required order data is missing.
 	 */
-	public function create_from_order( \WC_Order $order, array $overrides = array() ) {
+	public function create_from_order( \WC_Order $order, array $overrides = array(), array $creation_context = array() ) {
 		$carrier = '';
 
 		if ( isset( $overrides['courier'] ) && '' !== (string) $overrides['courier'] ) {
@@ -327,6 +328,20 @@ class ShipmentService {
 		if ( '' === $carrier ) {
 			$carrier = $this->extract_carrier( $order );
 		}
+
+		$carrier = sanitize_key( $carrier );
+
+		if ( ! array_key_exists( $carrier, CarrierService::CARRIERS ) ) {
+			throw new \InvalidArgumentException(
+				sprintf(
+					/* translators: %s: unsupported carrier slug. */
+					esc_html__( 'Unknown ShipBG carrier: %s.', 'shipbg-for-woocommerce' ),
+					esc_html( $carrier )
+				)
+			);
+		}
+
+		$creation_source = $this->resolve_creation_source( $creation_context );
 
 		$service_type = '';
 
@@ -348,10 +363,12 @@ class ShipmentService {
 			$service_code = $this->extract_service_code( $order );
 		}
 
-		$sender    = array();
-		$recipient = $this->build_recipient( $order );
-		$parcel    = $this->build_parcel( $order );
-		$goods     = $this->build_goods( $order );
+		$sender           = array();
+		$recipient        = $this->build_recipient( $order );
+		$parcel           = $this->build_parcel( $order );
+		$goods            = $this->build_goods( $order );
+		$original_content = isset( $parcel['description'] ) ? (string) $parcel['description'] : '';
+		$content_origin   = 'order_items';
 
 		if ( isset( $overrides['weight'] ) && is_numeric( $overrides['weight'] ) ) {
 			$override_weight = (float) $overrides['weight'];
@@ -363,6 +380,7 @@ class ShipmentService {
 
 		if ( isset( $overrides['description'] ) && '' !== (string) $overrides['description'] ) {
 			$parcel['description'] = sanitize_textarea_field( (string) $overrides['description'] );
+			$content_origin        = 'manual_override';
 		}
 
 		foreach ( array( 'length', 'width', 'height' ) as $dim ) {
@@ -374,6 +392,71 @@ class ShipmentService {
 		if ( isset( $overrides['count'] ) && is_numeric( $overrides['count'] ) && (int) $overrides['count'] >= 1 ) {
 			$parcel['count'] = (int) $overrides['count'];
 		}
+
+		$canonical_content = isset( $parcel['description'] ) ? (string) $parcel['description'] : '';
+		$canonical_input   = $this->normalize_shipment_content( $canonical_content );
+
+		if ( '' === $canonical_input ) {
+			throw new \InvalidArgumentException(
+				esc_html__( 'Shipment content requires order items or a manual description.', 'shipbg-for-woocommerce' )
+			);
+		}
+
+		$content_context = array(
+			'carrier_slug'     => $carrier,
+			'service_type'     => $service_type,
+			'service_code'     => $service_code,
+			'creation_source'  => $creation_source,
+			'content_origin'   => $content_origin,
+			'original_content' => $original_content,
+		);
+
+		/**
+		 * Filters the canonical shipment content for every ShipBG carrier.
+		 *
+		 * @since 1.8.5
+		 *
+		 * @param string               $canonical_content Current canonical shipment content.
+		 * @param \WC_Order            $order             Source WooCommerce order.
+		 * @param array<string, string> $content_context   Carrier-neutral shipment context.
+		 *
+		 * @return string Filtered shipment content.
+		 */
+		$filtered_content = apply_filters( 'shipbg_shipment_content', $canonical_content, $order, $content_context );
+
+		/**
+		 * Filters the canonical shipment content for a specific ShipBG carrier.
+		 *
+		 * The dynamic portion of the hook name is a validated carrier slug, for
+		 * example `shipbg_shipment_content_speedy` or
+		 * `shipbg_shipment_content_econt`.
+		 *
+		 * @since 1.8.5
+		 *
+		 * @param string               $filtered_content Current canonical shipment content.
+		 * @param \WC_Order            $order            Source WooCommerce order.
+		 * @param array<string, string> $content_context  Carrier-neutral shipment context.
+		 *
+		 * @return string Filtered shipment content.
+		 */
+		$filtered_content = apply_filters( 'shipbg_shipment_content_' . $carrier, $filtered_content, $order, $content_context );
+
+		if ( ! is_string( $filtered_content ) ) {
+			throw new \InvalidArgumentException(
+				esc_html__( 'Shipment content filter must return a string.', 'shipbg-for-woocommerce' )
+			);
+		}
+
+		$final_content = $this->normalize_shipment_content( $filtered_content );
+
+		if ( '' === $final_content ) {
+			throw new \InvalidArgumentException(
+				esc_html__( 'Shipment content cannot be empty.', 'shipbg-for-woocommerce' )
+			);
+		}
+
+		$parcel['description'] = $final_content;
+		$final_content_changed = $final_content !== $canonical_input;
 
 		$parcel = ( new UnitConverter() )->convert_parcel( $parcel );
 
@@ -405,6 +488,10 @@ class ShipmentService {
 
 		$order_ref       = $order->get_order_number();
 		$carrier_options = $this->build_carrier_options( $order, $carrier, $overrides );
+
+		if ( $final_content_changed ) {
+			$carrier_options = $this->project_legacy_content( $carrier_options, $carrier, $final_content );
+		}
 
 		if ( isset( $overrides['note'] ) && '' !== (string) $overrides['note'] ) {
 			$carrier_options[ $carrier ]         = isset( $carrier_options[ $carrier ] ) && is_array( $carrier_options[ $carrier ] ) ? $carrier_options[ $carrier ] : array();
@@ -439,13 +526,13 @@ class ShipmentService {
 			$carrier_options[ $carrier ]['pickup_point_id'] = $pickup_point_id;
 		}
 
-		$courier_account_id = '';
-		if ( isset( $overrides['courier_account_id'] ) && '' !== (string) $overrides['courier_account_id'] ) {
-			$courier_account_id = sanitize_text_field( (string) $overrides['courier_account_id'] );
+		$carrier_account_id = '';
+		if ( isset( $overrides['carrier_account_id'] ) && '' !== (string) $overrides['carrier_account_id'] ) {
+			$carrier_account_id = sanitize_text_field( (string) $overrides['carrier_account_id'] );
 		}
 
-		if ( '' === $courier_account_id ) {
-			$courier_account_id = (string) $order->get_meta( '_shipbg_carrier_account_id' );
+		if ( '' === $carrier_account_id ) {
+			$carrier_account_id = (string) $order->get_meta( '_shipbg_carrier_account_id' );
 		}
 
 		$order_currency = (string) $order->get_currency();
@@ -464,8 +551,8 @@ class ShipmentService {
 			'display_currency' => '' !== $order_currency ? $order_currency : 'EUR',
 		);
 
-		if ( '' !== $courier_account_id ) {
-			$shipment_data['courier_account_id'] = $courier_account_id;
+		if ( '' !== $carrier_account_id ) {
+			$shipment_data['carrier_account_id'] = $carrier_account_id;
 		}
 
 		// Forward the rate quoted to the customer at checkout. These are
@@ -534,7 +621,7 @@ class ShipmentService {
 			$shipment_data['order_ref'],
 			isset( $shipment_data['carrier_options'] ) && is_array( $shipment_data['carrier_options'] ) ? $shipment_data['carrier_options'] : array(),
 			isset( $shipment_data['service_code'] ) ? (string) $shipment_data['service_code'] : '',
-			isset( $shipment_data['courier_account_id'] ) ? (string) $shipment_data['courier_account_id'] : '',
+			isset( $shipment_data['carrier_account_id'] ) ? (string) $shipment_data['carrier_account_id'] : '',
 			isset( $shipment_data['display_currency'] ) ? (string) $shipment_data['display_currency'] : '',
 			isset( $shipment_data['rate_amount'] ) ? $shipment_data['rate_amount'] : null,
 			isset( $shipment_data['rate_currency'] ) ? (string) $shipment_data['rate_currency'] : '',
@@ -778,13 +865,20 @@ class ShipmentService {
 		$max_height   = 0.0;
 
 		foreach ( $order->get_items() as $item ) {
+			$quantity = (int) $item->get_quantity();
+
+			if ( $quantity < 1 ) {
+				continue;
+			}
+
+			$descriptions[] = (string) $item->get_name() . ' x' . $quantity;
+
 			$product = $item->get_product();
 
 			if ( ! $product ) {
 				continue;
 			}
 
-			$quantity    = (int) $item->get_quantity();
 			$item_weight = (float) $product->get_weight();
 
 			$total_weight += ( $item_weight > 0 ? $item_weight : $default_weight ) * $quantity;
@@ -798,8 +892,6 @@ class ShipmentService {
 				$max_width  = max( $max_width, $width > 0 ? $width : $default_width );
 				$max_height = max( $max_height, $height > 0 ? $height : $default_height );
 			}
-
-			$descriptions[] = $product->get_name() . ' x' . $quantity;
 		}
 
 		if ( $total_weight <= 0 ) {
@@ -814,6 +906,74 @@ class ShipmentService {
 			'count'       => 1,
 			'description' => implode( ', ', $descriptions ),
 		);
+	}
+
+	/**
+	 * Resolve and validate the shipment creation source.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param array<string, mixed> $creation_context Shipment creation context.
+	 *
+	 * @return string Valid creation source.
+	 *
+	 * @throws \InvalidArgumentException If the source is not a public contract value.
+	 */
+	private function resolve_creation_source( array $creation_context ): string {
+		$creation_source = isset( $creation_context['creation_source'] ) ? $creation_context['creation_source'] : 'programmatic';
+
+		if ( ! is_string( $creation_source ) || ! in_array( $creation_source, array( 'metabox', 'bulk', 'legacy_rest', 'programmatic' ), true ) ) {
+			throw new \InvalidArgumentException(
+				esc_html__( 'Invalid shipment creation source.', 'shipbg-for-woocommerce' )
+			);
+		}
+
+		return $creation_source;
+	}
+
+	/**
+	 * Normalize shipment content to non-HTML plain text.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param string $content Shipment content.
+	 *
+	 * @return string Normalized shipment content.
+	 */
+	private function normalize_shipment_content( string $content ): string {
+		return trim( sanitize_textarea_field( wp_strip_all_tags( $content ) ) );
+	}
+
+	/**
+	 * Project changed canonical content onto old-contract carrier fields.
+	 *
+	 * These mirrors remain until the contracts that require them are retired.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param array<string, array<string, mixed>> $carrier_options Carrier options.
+	 * @param string                              $carrier         Valid carrier slug.
+	 * @param string                              $content         Final canonical content.
+	 *
+	 * @return array<string, array<string, mixed>> Carrier options with required legacy mirror.
+	 */
+	private function project_legacy_content( array $carrier_options, string $carrier, string $content ): array {
+		if ( in_array( $carrier, array( 'postone', 'direx' ), true ) ) {
+			$carrier_options[ $carrier ]            = isset( $carrier_options[ $carrier ] ) && is_array( $carrier_options[ $carrier ] ) ? $carrier_options[ $carrier ] : array();
+			$carrier_options[ $carrier ]['content'] = $content;
+		}
+
+		if ( 'pigeon' === $carrier ) {
+			$carrier_options['pigeon']                    = isset( $carrier_options['pigeon'] ) && is_array( $carrier_options['pigeon'] ) ? $carrier_options['pigeon'] : array();
+			$carrier_options['pigeon']['inventory_items'] = array(
+				array(
+					'description' => $content,
+					'quantity'    => 1,
+				),
+			);
+		}
+
+		return $carrier_options;
 	}
 
 	/**
@@ -867,7 +1027,7 @@ class ShipmentService {
 	 * Build shipment options from WooCommerce order data.
 	 *
 	 * Includes COD amount for applicable payment methods and
-	 * declared value from the order total.
+	 * declared value from the merchandise subtotal.
 	 *
 	 * @since 1.0.0
 	 *
@@ -877,7 +1037,7 @@ class ShipmentService {
 	 */
 	private function build_options( \WC_Order $order ) {
 		$options = array(
-			'declared_value' => (int) round( (float) $order->get_total() * 100 ),
+			'declared_value' => (int) round( (float) $order->get_subtotal() * 100 ),
 		);
 
 		// COD is handled by CODHandler via the shipbg_shipment_from_order filter.

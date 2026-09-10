@@ -107,8 +107,11 @@ class TrackingRefreshEndpoint extends RestController {
 			$token   = $auth->get_token();
 			$client  = new Client( \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$service = new TrackingService( $client );
-			$events  = $service->get_events( $shipment_id );
-			$service->update_order_from_tracking( $order, $events );
+
+			// Persist the projection alongside rendering, so the admin order
+			// list reflects the refreshed status even on stores where webhook
+			// delivery is not configured (local or HTTP-only site URLs).
+			$service->project_latest_from_events( $order, $service->get_events( $shipment_id ) );
 
 			$display = new TrackingDisplay( $service );
 			ob_start();

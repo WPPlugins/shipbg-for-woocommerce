@@ -31,6 +31,7 @@ use ShipBG\WooCommerce\Admin\ShippingZoneSetup;
 use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\Admin\Settings;
 use ShipBG\WooCommerce\Admin\SetupWizard;
+use ShipBG\WooCommerce\Admin\WebhookDeliveryNotice;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Emails\TrackingEmail;
 use ShipBG\WooCommerce\API\Endpoints\CarriersEndpoint;
@@ -446,6 +447,10 @@ class Plugin {
 		$shipping_calculation_notice = new ShippingCalculationNotice();
 		$shipping_calculation_notice->init_hooks();
 
+		// Warns when ShipBG cannot deliver webhooks to this store (local/HTTP-only
+		// site URL), which silently stops tracking and status updates.
+		( new WebhookDeliveryNotice() )->init_hooks();
+
 		// Shared persistent-dismiss handler for advisory admin notices.
 		DismissibleNotices::register_ajax();
 
@@ -517,10 +522,11 @@ class Plugin {
 		}
 
 		$sender_settings        = new SenderSettings();
-		$order_shipment_service = new OrderShipmentService( $sender_settings );
+		$order_address_service  = new OrderAddressService();
+		$order_shipment_service = new OrderShipmentService( $sender_settings, $order_address_service );
 		$endpoints[]            = new OrderShipmentsEndpoint( $order_shipment_service );
 
-		$endpoints[] = new OrderAddressEndpoint( new OrderAddressService() );
+		$endpoints[] = new OrderAddressEndpoint( $order_address_service );
 
 		foreach ( $endpoints as $endpoint ) {
 			$endpoint->register_routes();
@@ -809,6 +815,10 @@ class Plugin {
 			'shipbg_webhook_secret',
 			'shipbg_webhook_id',
 			'shipbg_webhook_site_url',
+			// Describes a connection that no longer exists; leaving it would keep
+			// warning about undelivered tracking updates for a disconnected
+			// store, and only a successful re-registration clears it (#213).
+			WebhookService::OPTION_REGISTRATION_FAILURE,
 		);
 
 		foreach ( $account_tied_options as $option ) {

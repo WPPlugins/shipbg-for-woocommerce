@@ -71,8 +71,9 @@ $wizard_steps = array(
 				$shipbg_conn_data = \ShipBG\WooCommerce\Services\ConnectionPanelData::prepare();
 				// phpcs:ignore WordPress.PHP.DontExtract.extract_extract
 				extract( $shipbg_conn_data, EXTR_SKIP );
-				$show_rerun_cta    = false;
-				$shipbg_plugin_dir = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
+				$show_rerun_cta         = false;
+				$show_api_rollout_badge = false;
+				$shipbg_plugin_dir      = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
 				require $shipbg_plugin_dir . 'templates/admin/partials/connection-panel.php';
 				?>
 			</div>

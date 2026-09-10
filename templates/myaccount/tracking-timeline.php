@@ -13,13 +13,14 @@
  * @var ShipBG\WooCommerce\Services\TrackingService $tracking_service
  */
 
+use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$events          = is_array( $events ) ? $events : array();
-$reversed_events = array_reverse( $events );
-$lang            = substr( get_locale(), 0, 2 );
+$events = is_array( $events ) ? $events : array();
+$lang   = substr( get_locale(), 0, 2 );
 
 ?>
 <div class="shipbg-tracking-timeline" id="shipbg-tracking-<?php echo esc_attr( (string) $order_id ); ?>">
@@ -48,14 +49,14 @@ $lang            = substr( get_locale(), 0, 2 );
 		<div class="shipbg-timeline">
 			<?php
 			$first = true;
-			foreach ( $reversed_events as $event ) :
+			foreach ( $events as $event ) :
 				$event_status = $event['status'] ?? '';
-				$ts           = $event['timestamp'] ?? '';
+				$ts           = $event['occurred_at'] ?? '';
 				$desc         = $event['description'] ?? '';
 				$location     = $event['location'] ?? '';
 
 				// Format date.
-				$date_formatted = $ts ? date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $ts ) ) : '';
+				$date_formatted = $ts ? TrackingDateFormatter::format( (string) $ts ) : '';
 
 				// Status Label.
 				$status_label = $event_status;
@@ -76,7 +77,9 @@ $lang            = substr( get_locale(), 0, 2 );
 				<div class="<?php echo esc_attr( implode( ' ', $classes ) ); ?>">
 					<div class="shipbg-timeline-marker"></div>
 					<div class="shipbg-timeline-content">
-						<span class="shipbg-event-status"><?php echo esc_html( $status_label ); ?></span>
+						<?php if ( '' !== $status_label ) : ?>
+							<span class="shipbg-event-status"><?php echo esc_html( $status_label ); ?></span>
+						<?php endif; ?>
 						<div class="shipbg-event-meta">
 							<?php if ( $date_formatted ) : ?>
 								<span class="shipbg-event-time">
@@ -90,7 +93,7 @@ $lang            = substr( get_locale(), 0, 2 );
 								</span>
 							<?php endif; ?>
 						</div>
-						<?php if ( $desc && $desc !== $status_label ) : ?>
+						<?php if ( $desc ) : ?>
 							<p class="shipbg-event-description"><?php echo esc_html( $desc ); ?></p>
 						<?php endif; ?>
 					</div>

@@ -354,6 +354,12 @@
 }
 
 #shipbg-shipping .shipbg-tracking-desc {
+	font-weight: 400;
+	color: #1d2327;
+	line-height: 1.4;
+}
+
+#shipbg-shipping .shipbg-tracking-status {
 	font-weight: 600;
 	color: #1d2327;
 	line-height: 1.4;
@@ -376,6 +382,10 @@
 
 #shipbg-shipping .shipbg-tracking-hidden {
 	display: none;
+}
+
+#shipbg-shipping .shipbg-tracking-events.is-expanded .shipbg-tracking-hidden {
+	display: flex;
 }
 
 #shipbg-shipping .shipbg-tracking-toggle {

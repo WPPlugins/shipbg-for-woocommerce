@@ -8,19 +8,10 @@
 
 namespace ShipBG\WooCommerce\Webhooks\Handlers;
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
-}
-
-
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Handles shipment status webhook events.
- *
- * Processes shipment.status_changed, shipment.delivered, and
- * shipment.failed events by updating order meta and adding
- * order notes.
+ * Projects backend shipment lifecycle events onto WooCommerce order meta.
  *
  * @since 1.0.0
  */
@@ -29,23 +20,18 @@ class ShipmentStatusHandler {
 	use ResolvesWebhookOrder;
 
 	/**
-	 * Order meta key for tracking status.
+	 * Order meta key for shipment lifecycle status.
 	 *
 	 * @var string
 	 */
-	const META_TRACKING_STATUS = '_shipbg_tracking_status';
+	const META_SHIPMENT_STATUS = '_shipbg_status';
 
 	/**
-	 * Handle a shipment status webhook event.
-	 *
-	 * Resolves the order from `data.shipment_id`, updates tracking status
-	 * meta, adds an order note, and fires the `shipbg_tracking_status_changed`
-	 * action. The backend sends the new status as `new_status`.
+	 * Store the backend's exact shipment lifecycle status.
 	 *
 	 * @since 1.0.0
 	 *
 	 * @param array<string, mixed> $payload Webhook payload.
-	 *
 	 * @return void
 	 */
 	public function handle( $payload ) {
@@ -65,168 +51,17 @@ class ShipmentStatusHandler {
 			return;
 		}
 
-		// Backend payload field is `new_status`; accept `status` as a fallback.
-		$new_status = '';
-		if ( isset( $data['new_status'] ) ) {
-			$new_status = sanitize_text_field( (string) $data['new_status'] );
-		} elseif ( isset( $data['status'] ) ) {
-			$new_status = sanitize_text_field( (string) $data['status'] );
+		$new_status = isset( $data['new_status'] ) && is_string( $data['new_status'] )
+			? $data['new_status']
+			: '';
+
+		if ( '' === $new_status ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( 'ShipBG Webhook: shipment.status_changed event missing new_status.' );
+			return;
 		}
 
-		$event_type = isset( $payload['event'] ) ? (string) $payload['event'] : 'shipment.status_changed';
-
-		// The backend status payload omits the carrier slug; enrich the note
-		// from the order meta written at shipment creation.
-		if ( ! isset( $data['carrier'] ) ) {
-			$carrier_meta = $order->get_meta( '_shipbg_carrier' );
-			if ( is_string( $carrier_meta ) && '' !== $carrier_meta ) {
-				$data['carrier'] = $carrier_meta;
-			}
-		}
-
-		$this->update_tracking_status( $order, $new_status, $event_type, $data );
-	}
-
-	/**
-	 * Update the tracking status on an order.
-	 *
-	 * Stores the new status in order meta, adds an order note,
-	 * fires the status changed action, and handles delivery
-	 * auto-completion.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param \WC_Order            $order      WooCommerce order.
-	 * @param string               $new_status New tracking status.
-	 * @param string               $event_type Webhook event type.
-	 * @param array<string, mixed> $data       Webhook event data.
-	 *
-	 * @return void
-	 */
-	private function update_tracking_status( $order, $new_status, $event_type, $data ) {
-		$old_status = $order->get_meta( self::META_TRACKING_STATUS );
-
-		if ( ! is_string( $old_status ) ) {
-			$old_status = '';
-		}
-
-		if ( '' !== $new_status ) {
-			$order->update_meta_data( self::META_TRACKING_STATUS, $new_status );
-			$order->save();
-		}
-
-		$message = $this->build_note_message( $new_status, $event_type, $data );
-
-		/**
-		 * Filters the order note message for webhook shipment status events.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param string               $message    The note message.
-		 * @param \WC_Order            $order      The WooCommerce order.
-		 * @param string               $event_type The webhook event type.
-		 * @param array<string, mixed> $data       The webhook event data.
-		 */
-		$message = apply_filters( 'shipbg_order_note_message', $message, $order, $event_type, $data );
-
-		$order->add_order_note( $message );
-
-		if ( '' !== $new_status && $new_status !== $old_status ) {
-			/**
-			 * Fires when the tracking status changes for an order via webhook.
-			 *
-			 * @since 1.0.0
-			 *
-			 * @param string    $old_status Previous tracking status.
-			 * @param string    $new_status New tracking status.
-			 * @param \WC_Order $order      The WooCommerce order instance.
-			 */
-			do_action( 'shipbg_tracking_status_changed', $old_status, $new_status, $order );
-		}
-
-		if ( 'delivered' === $new_status || 'shipment.delivered' === $event_type ) {
-			$this->handle_delivered( $order );
-		}
-	}
-
-	/**
-	 * Build a human-readable note message for the status event.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string               $status     New status string.
-	 * @param string               $event_type Webhook event type.
-	 * @param array<string, mixed> $data       Webhook event data.
-	 *
-	 * @return string Formatted order note.
-	 */
-	private function build_note_message( $status, $event_type, $data ) {
-		$carrier = isset( $data['carrier'] ) ? sanitize_text_field( (string) $data['carrier'] ) : '';
-
-		if ( 'shipment.delivered' === $event_type || 'delivered' === $status ) {
-			return sprintf(
-				/* translators: %s: Carrier name. */
-				__( 'ShipBG: Shipment delivered (%s).', 'shipbg-for-woocommerce' ),
-				$carrier ? $carrier : __( 'unknown carrier', 'shipbg-for-woocommerce' )
-			);
-		}
-
-		if ( 'shipment.failed' === $event_type || 'failed' === $status || 'failed_delivery' === $status ) {
-			return sprintf(
-				/* translators: %s: Carrier name. */
-				__( 'ShipBG: Shipment delivery failed (%s).', 'shipbg-for-woocommerce' ),
-				$carrier ? $carrier : __( 'unknown carrier', 'shipbg-for-woocommerce' )
-			);
-		}
-
-		if ( $status && $carrier ) {
-			return sprintf(
-				/* translators: %1$s: Status, %2$s: Carrier name. */
-				__( 'ShipBG: Shipment status changed to %1$s (%2$s).', 'shipbg-for-woocommerce' ),
-				$status,
-				$carrier
-			);
-		}
-
-		if ( $status ) {
-			return sprintf(
-				/* translators: %s: Status. */
-				__( 'ShipBG: Shipment status changed to %s.', 'shipbg-for-woocommerce' ),
-				$status
-			);
-		}
-
-		return __( 'ShipBG: Shipment status updated via webhook.', 'shipbg-for-woocommerce' );
-	}
-
-	/**
-	 * Handle delivered status with optional auto-completion.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param \WC_Order $order WooCommerce order.
-	 *
-	 * @return void
-	 */
-	private function handle_delivered( $order ) {
-		/**
-		 * Filters whether to auto-complete orders on delivery.
-		 *
-		 * Return true to automatically set the WooCommerce order status
-		 * to 'completed' when a delivery webhook is received.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param bool      $auto_complete Whether to auto-complete. Default false.
-		 * @param \WC_Order $order         The WooCommerce order instance.
-		 */
-		$auto_complete = apply_filters( 'shipbg_auto_complete_on_delivery', false, $order );
-
-		if ( $auto_complete ) {
-			$order->update_status(
-				'completed',
-				__( 'Order auto-completed: shipment delivered (ShipBG webhook).', 'shipbg-for-woocommerce' )
-			);
-		}
+		$order->update_meta_data( self::META_SHIPMENT_STATUS, $new_status );
+		$order->save();
 	}
 }

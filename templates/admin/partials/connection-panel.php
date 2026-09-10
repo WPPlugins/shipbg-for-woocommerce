@@ -8,6 +8,9 @@
  *   $account_email, $domain_value, $plan_slug, $plan_label
  *   $usage_text, $usage_percent, $usage_class, $show_usage
  *   $manage_url, $show_upgrade_notice, $upgrade_notice_text
+ *   $show_webhook_warning, $webhook_warning_text
+ *   $integration_pilot_badge (null|'enabled'|'hotfix')
+ *   $show_api_rollout_badge (bool)
  *   $show_rerun_cta (bool — hidden inside the wizard itself)
  *
  * @package ShipBG
@@ -25,6 +28,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 	<div class="shipbg-connection-panel__status">
 		<span class="shipbg-status-indicator"></span>
 		<strong id="shipbg-status-text"><?php echo esc_html( $status_label ); ?></strong>
+		<?php if ( ! empty( $show_api_rollout_badge ) && in_array( $integration_pilot_badge, array( 'enabled', 'hotfix' ), true ) ) { ?>
+			<span class="shipbg-api-rollout-badge shipbg-api-rollout-badge--<?php echo esc_attr( $integration_pilot_badge ); ?>">
+				<?php
+				if ( 'hotfix' === $integration_pilot_badge ) {
+					esc_html_e( 'API rollout hotfix active', 'shipbg-for-woocommerce' );
+				} else {
+					esc_html_e( 'API rollout pilot active', 'shipbg-for-woocommerce' );
+				}
+				?>
+			</span>
+		<?php } ?>
 	</div>
 
 	<?php if ( $is_connected ) { ?>
@@ -104,6 +118,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 								<?php esc_html_e( 'Upgrade to Growth', 'shipbg-for-woocommerce' ); ?> &rarr;
 							</a>
 						<?php } ?>
+					</div>
+				</div>
+			<?php } ?>
+			<?php if ( ! empty( $show_webhook_warning ) ) { ?>
+				<div class="shipbg-upgrade-notice">
+					<svg class="shipbg-upgrade-notice__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+						<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z" clip-rule="evenodd"/>
+					</svg>
+					<div class="shipbg-upgrade-notice__body">
+						<p class="shipbg-upgrade-notice__text"><?php echo esc_html( $webhook_warning_text ); ?></p>
 					</div>
 				</div>
 			<?php } ?>

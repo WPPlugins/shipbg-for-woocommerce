@@ -86,16 +86,30 @@ class LabelService {
 	 * this request carries no account: a WooCommerce-supplied account could
 	 * only ever disagree with the contract the shipment was booked under.
 	 *
-	 * @param string $shipment_id ShipBG shipment UUID.
+	 * A non-empty $label_format re-renders the label in that format for this
+	 * shipment — the recovery path when a merchant's label printer misbehaves
+	 * and they need the same parcel on different stock. Omit it and the backend
+	 * uses the format saved on the shipment's own courier account.
+	 *
+	 * @param string $shipment_id  ShipBG shipment UUID.
+	 * @param string $label_format Carrier-specific format (Speedy A4/A6/A4_4xA6, Pigeon default/a4, BoxNow pdf/zpl).
 	 *
 	 * @return array<string, mixed> Shipment data with tracking code and label info.
 	 *
 	 * @throws ApiException If the API request fails.
 	 */
-	public function generate( string $shipment_id ): array {
+	public function generate( string $shipment_id, string $label_format = '' ): array {
+		$body = array();
+
+		if ( '' !== $label_format ) {
+			$body['paper_size'] = $label_format;
+		}
+
 		$response = $this->client->post(
 			'/shipments/' . $shipment_id . ':generate-label',
-			array(),
+			$body,
+			// Every invocation receives a fresh key; only its transport retry
+			// reuses that key. Explicit re-renders therefore still reach the carrier.
 			array( 'idempotent' => true )
 		);
 

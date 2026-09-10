@@ -2,9 +2,9 @@
 Contributors: sksoft
 Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.8.3
+Stable tag: 1.8.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.8.4 =
+* Adds per-shipment Sameday pickup warehouses and remembers label formats for reprinting.
+* Fixes delivery recalculation, carrier-account defaults, declared values and COD handling.
+* Improves tracking timelines and compact status badges, and warns when store webhooks are blocked.
+* Improves checkout theme compatibility and adds per-carrier shipment-description customization.
+
 = 1.8.3 =
 * Fixes office delivery when recalculating an order: the chosen office now reaches the carrier.
 * Recalculation keeps the carrier account and pricing rule behind the new price.
@@ -152,9 +158,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 = 1.6.1 =
 * Fixed: the order delivery-type label now reflects your per-carrier "Send From" setting. Merchants who drop parcels at a carrier office (Send From = Office) previously saw orders labelled "Door to Office"; they now correctly show "Office to Office" (or "Office to Door"). The sender side follows your carrier configuration instead of a hardcoded "Door". This was a label-only issue — the actual sender office was already used when creating the shipment.
 
-= 1.6.0 =
-* Persistent "Close & don't show again" on advisory admin notices: the wrong-location shipping-calc banner, the checkout-fields health notice, and the sender-address-incomplete notice can now be dismissed for good instead of reappearing on every admin page.
-* Smart re-show: the checkout-fields and sender notices re-surface if a new or different issue appears, so a dismissed notice never hides a fresh problem. Live alerts (API unreachable, WooCommerce inactive) remain non-dismissable.
 
 == Upgrade Notice ==
 

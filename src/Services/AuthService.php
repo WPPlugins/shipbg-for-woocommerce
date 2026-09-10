@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Services;
 
+use ShipBG\WooCommerce\API\Client;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -240,14 +242,19 @@ class AuthService {
 		$token_id = get_option( self::TOKEN_ID_OPTION, '' );
 
 		if ( '' !== $token && is_string( $token_id ) && '' !== $token_id ) {
+			$plugin_version = $this->get_plugin_version();
+
 			wp_remote_request(
 				$this->api_url . '/auth/tokens/' . $token_id,
 				array(
 					'method'  => 'DELETE',
-					'headers' => array(
-						'Authorization' => 'Bearer ' . $token,
-						'Accept'        => 'application/json',
-						'User-Agent'    => 'ShipBG-WooCommerce/' . $this->get_plugin_version(),
+					'headers' => array_merge(
+						array(
+							'Authorization' => 'Bearer ' . $token,
+							'Accept'        => 'application/json',
+							'User-Agent'    => 'ShipBG-WooCommerce/' . $plugin_version,
+						),
+						Client::capability_headers( $plugin_version )
 					),
 					'timeout' => 30,
 				)

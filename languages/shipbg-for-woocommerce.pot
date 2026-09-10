@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: ShipBG for WooCommerce 1.8.3\n"
+"Project-Id-Version: ShipBG for WooCommerce 1.8.4\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-woocommerce\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-07-29T00:48:03+00:00\n"
+"POT-Creation-Date: 2026-08-25T13:50:26+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: shipbg-for-woocommerce\n"
@@ -171,7 +171,7 @@ msgid "Failed to cancel shipments."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:26
-#: src/Admin/CarrierFieldLabels.php:75
+#: src/Admin/CarrierFieldLabels.php:80
 #: src/Services/CarrierService.php:902
 msgid "Sender Office"
 msgstr ""
@@ -185,24 +185,24 @@ msgid "Receiver Office"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:29
-#: src/Admin/CarrierFieldLabels.php:71
-#: src/Admin/CarrierFieldLabels.php:141
-#: src/Admin/CarrierFieldLabels.php:201
+#: src/Admin/CarrierFieldLabels.php:76
+#: src/Admin/CarrierFieldLabels.php:154
+#: src/Admin/CarrierFieldLabels.php:214
 #: src/Services/CarrierService.php:888
 msgid "Send From"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:30
-#: src/Admin/CarrierFieldLabels.php:72
-#: src/Admin/CarrierFieldLabels.php:142
-#: src/Admin/CarrierFieldLabels.php:202
+#: src/Admin/CarrierFieldLabels.php:77
+#: src/Admin/CarrierFieldLabels.php:155
+#: src/Admin/CarrierFieldLabels.php:215
 msgid "Address (courier pickup)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:31
-#: src/Admin/CarrierFieldLabels.php:73
-#: src/Admin/CarrierFieldLabels.php:143
-#: src/Admin/CarrierFieldLabels.php:203
+#: src/Admin/CarrierFieldLabels.php:78
+#: src/Admin/CarrierFieldLabels.php:156
+#: src/Admin/CarrierFieldLabels.php:216
 #: src/Services/CarrierService.php:895
 msgid "Office (drop-off)"
 msgstr ""
@@ -212,29 +212,35 @@ msgid "Where Econt collects the parcel — courier pickup from your address, or 
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:33
-#: src/Admin/CarrierFieldLabels.php:84
-#: src/Admin/CarrierFieldLabels.php:251
+#: src/Admin/CarrierFieldLabels.php:93
+#: src/Admin/CarrierFieldLabels.php:264
 msgid "Shipping payer"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:34
-#: src/Admin/CarrierFieldLabels.php:85
-#: src/Admin/CarrierFieldLabels.php:89
-#: src/Admin/CarrierFieldLabels.php:93
-#: src/Admin/CarrierFieldLabels.php:252
+#: src/Admin/CarrierFieldLabels.php:49
+#: src/Admin/CarrierFieldLabels.php:90
+#: src/Admin/CarrierFieldLabels.php:94
+#: src/Admin/CarrierFieldLabels.php:98
+#: src/Admin/CarrierFieldLabels.php:102
+#: src/Admin/CarrierFieldLabels.php:265
+#: src/Admin/CarrierFieldLabels.php:276
 msgid "Sender (you pay)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:35
-#: src/Admin/CarrierFieldLabels.php:86
-#: src/Admin/CarrierFieldLabels.php:90
-#: src/Admin/CarrierFieldLabels.php:94
-#: src/Admin/CarrierFieldLabels.php:253
+#: src/Admin/CarrierFieldLabels.php:50
+#: src/Admin/CarrierFieldLabels.php:91
+#: src/Admin/CarrierFieldLabels.php:95
+#: src/Admin/CarrierFieldLabels.php:99
+#: src/Admin/CarrierFieldLabels.php:103
+#: src/Admin/CarrierFieldLabels.php:266
+#: src/Admin/CarrierFieldLabels.php:277
 msgid "Recipient (client pays)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:36
-#: src/Admin/CarrierFieldLabels.php:254
+#: src/Admin/CarrierFieldLabels.php:267
 msgid "Who pays the courier charge — you or the customer."
 msgstr ""
 
@@ -243,7 +249,7 @@ msgid "Payment Method"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:38
-#: src/Admin/CarrierFieldLabels.php:101
+#: src/Admin/CarrierFieldLabels.php:110
 msgid "Cash"
 msgstr ""
 
@@ -257,11 +263,11 @@ msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:41
 #: src/Admin/CarrierFieldLabels.php:46
-#: src/Admin/CarrierFieldLabels.php:49
-#: src/Admin/CarrierFieldLabels.php:65
-#: src/Admin/CarrierFieldLabels.php:82
-#: src/Admin/CarrierFieldLabels.php:103
-#: src/Admin/CarrierFieldLabels.php:258
+#: src/Admin/CarrierFieldLabels.php:53
+#: src/Admin/CarrierFieldLabels.php:69
+#: src/Admin/CarrierFieldLabels.php:87
+#: src/Admin/CarrierFieldLabels.php:112
+#: src/Admin/CarrierFieldLabels.php:271
 #: src/Admin/CarrierSettings.php:134
 #: src/Admin/SetupWizard.php:445
 msgid "None"
@@ -272,635 +278,656 @@ msgid "How the courier charge is paid: cash on handover, on your Econt credit ac
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:43
-#: src/Admin/CarrierFieldLabels.php:79
-#: src/Admin/CarrierFieldLabels.php:255
+#: src/Admin/CarrierFieldLabels.php:84
+#: src/Admin/CarrierFieldLabels.php:268
 msgid "Pay After"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:44
-#: src/Admin/CarrierFieldLabels.php:80
-#: src/Admin/CarrierFieldLabels.php:256
+#: src/Admin/CarrierFieldLabels.php:85
+#: src/Admin/CarrierFieldLabels.php:269
 msgid "Inspect before paying"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:45
-#: src/Admin/CarrierFieldLabels.php:81
-#: src/Admin/CarrierFieldLabels.php:257
+#: src/Admin/CarrierFieldLabels.php:86
+#: src/Admin/CarrierFieldLabels.php:270
 msgid "Test before paying"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:47
-#: src/Admin/CarrierFieldLabels.php:83
-#: src/Admin/CarrierFieldLabels.php:259
+#: src/Admin/CarrierFieldLabels.php:88
+#: src/Admin/CarrierFieldLabels.php:272
 msgid "Let the recipient open or test the contents before paying. Leave None for normal delivery."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:48
-msgid "COD Agreement Number"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:50
-msgid "Your Econt COD agreement that cash-on-delivery payouts settle against."
+#: src/Admin/CarrierFieldLabels.php:89
+#: src/Admin/CarrierFieldLabels.php:275
+msgid "Return payer on refusal"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:51
-#: src/Admin/CarrierFieldLabels.php:153
-#: src/Admin/CarrierFieldLabels.php:213
-#: src/Admin/CarrierFieldLabels.php:279
-msgid "Notify recipient by SMS"
+#: src/Admin/CarrierFieldLabels.php:92
+#: src/Admin/CarrierFieldLabels.php:278
+msgid "Who pays to return the parcel to the sender if the recipient refuses delivery."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:52
-msgid "Econt sends the recipient an SMS with delivery details."
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:53
-#: src/Admin/CarrierFieldLabels.php:114
-msgid "Delivery to floor"
+msgid "COD Agreement Number"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:54
-#: src/Admin/CarrierFieldLabels.php:115
-msgid "Ask the courier to carry the parcel to the recipient's floor (surcharge may apply)."
+msgid "Your Econt COD agreement that cash-on-delivery payouts settle against."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:55
-msgid "Delivery Time Window"
+#: src/Admin/CarrierFieldLabels.php:166
+#: src/Admin/CarrierFieldLabels.php:226
+#: src/Admin/CarrierFieldLabels.php:294
+msgid "Notify recipient by SMS"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:56
-msgid "Preferred delivery date and time for this shipment."
+msgid "Econt sends the recipient an SMS with delivery details."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:57
-msgid "Allow partial delivery"
+#: src/Admin/CarrierFieldLabels.php:123
+msgid "Delivery to floor"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:58
-msgid "Let the recipient accept only part of a multi-item shipment."
+#: src/Admin/CarrierFieldLabels.php:124
+msgid "Ask the courier to carry the parcel to the recipient's floor (surcharge may apply)."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:59
-#: src/Admin/CarrierFieldLabels.php:110
-msgid "Saturday delivery"
+msgid "Delivery Time Window"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:60
-msgid "Request Saturday delivery where Econt offers it (surcharge may apply)."
+msgid "Preferred delivery date and time for this shipment."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:61
-msgid "Holiday Delivery"
+msgid "Allow partial delivery"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:62
-msgid "Workday"
+msgid "Let the recipient accept only part of a multi-item shipment."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:63
-msgid "Half-workday"
+#: src/Admin/CarrierFieldLabels.php:119
+msgid "Saturday delivery"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:64
-msgid "Holiday"
+msgid "Request Saturday delivery where Econt offers it (surcharge may apply)."
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:65
+msgid "Holiday Delivery"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:66
-msgid "Which kind of day the recipient prefers for delivery."
+msgid "Workday"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:67
-#: src/Admin/CarrierFieldLabels.php:124
-msgid "Label size"
+msgid "Half-workday"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:68
-#: src/Admin/CarrierFieldLabels.php:125
-msgid "A4"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:69
-#: src/Admin/CarrierFieldLabels.php:126
-msgid "A6"
+msgid "Holiday"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:70
-msgid "Paper size for the printed Econt label — A4 sheet or A6 thermal."
+msgid "Which kind of day the recipient prefers for delivery."
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:71
+#: src/Admin/CarrierFieldLabels.php:133
+#: src/Admin/CarrierFieldLabels.php:137
+msgid "Label size"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:72
+#: src/Admin/CarrierFieldLabels.php:135
+#: src/Admin/CarrierFieldLabels.php:138
+msgid "A4"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:73
+msgid "10 × 9 cm (thermal)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:74
+msgid "10 × 15 cm (thermal)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:75
+msgid "Paper size for the printed Econt label — an A4 sheet or a thermal label."
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:79
 msgid "Where Speedy collects the parcel — courier pickup from your address, or you drop it at a Speedy office."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:76
+#: src/Admin/CarrierFieldLabels.php:81
 msgid "The Speedy office you drop parcels at."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:77
+#: src/Admin/CarrierFieldLabels.php:82
 msgid "Sender email for notifications"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:78
+#: src/Admin/CarrierFieldLabels.php:83
 msgid "Speedy sends shipment status notifications to this email (e.g. tracking updates). Leave empty to use your sender address email."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:87
+#: src/Admin/CarrierFieldLabels.php:96
 msgid "Who pays the courier (shipping) charge — you or the customer."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:88
+#: src/Admin/CarrierFieldLabels.php:97
 msgid "COD Fee Payer"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:91
+#: src/Admin/CarrierFieldLabels.php:100
 msgid "Who pays Speedy's cash-on-delivery handling fee — you or the customer."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:92
+#: src/Admin/CarrierFieldLabels.php:101
 msgid "Insurance Payer"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:95
+#: src/Admin/CarrierFieldLabels.php:104
 msgid "Who pays the insurance (declared value) premium — you or the customer."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:96
-#: src/Admin/CarrierFieldLabels.php:97
-#: src/Admin/CarrierFieldLabels.php:139
-#: src/Admin/CarrierFieldLabels.php:197
-#: src/Admin/CarrierFieldLabels.php:260
+#: src/Admin/CarrierFieldLabels.php:105
+#: src/Admin/CarrierFieldLabels.php:106
+#: src/Admin/CarrierFieldLabels.php:152
+#: src/Admin/CarrierFieldLabels.php:210
+#: src/Admin/CarrierFieldLabels.php:273
 msgid "Declared value (insurance)"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:98
+#: src/Admin/CarrierFieldLabels.php:107
 msgid "Include the order value as insured value in Sameday quotes and shipments. The insurance premium is priced into checkout and metabox rates alike."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:99
+#: src/Admin/CarrierFieldLabels.php:108
 msgid "Include the order goods value as Speedy declared value (insurance). The insurance premium is added to both checkout quotes and shipment prices."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:100
+#: src/Admin/CarrierFieldLabels.php:109
 msgid "COD Processing"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:102
+#: src/Admin/CarrierFieldLabels.php:111
 msgid "Postal money transfer"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:104
+#: src/Admin/CarrierFieldLabels.php:113
 msgid "How Speedy pays the collected COD out to you: cash or postal money transfer. Leave None for your account default."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:105
+#: src/Admin/CarrierFieldLabels.php:114
 msgid "Package Type"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:106
+#: src/Admin/CarrierFieldLabels.php:115
 msgid "Box"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:107
+#: src/Admin/CarrierFieldLabels.php:116
 msgid "Envelope"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:108
+#: src/Admin/CarrierFieldLabels.php:117
 msgid "Pallet"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:109
+#: src/Admin/CarrierFieldLabels.php:118
 msgid "Packaging type declared to Speedy."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:111
+#: src/Admin/CarrierFieldLabels.php:120
 msgid "Request Saturday delivery where Speedy offers it (surcharge may apply)."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:112
+#: src/Admin/CarrierFieldLabels.php:121
 msgid "Forbid card payment"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:113
+#: src/Admin/CarrierFieldLabels.php:122
 msgid "Block the recipient from paying COD by card — cash only."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:116
+#: src/Admin/CarrierFieldLabels.php:125
 msgid "Fixed time delivery"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:117
+#: src/Admin/CarrierFieldLabels.php:126
 msgid "Request delivery within a fixed time slot (per Speedy's allowed windows)."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:118
-#: templates/admin/order-metabox.php:360
+#: src/Admin/CarrierFieldLabels.php:127
+#: templates/admin/order-metabox.php:339
 msgid "Fragile"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:119
+#: src/Admin/CarrierFieldLabels.php:128
 msgid "Mark the parcel as fragile for careful handling."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:120
+#: src/Admin/CarrierFieldLabels.php:129
 msgid "Order Reference (ref1)"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:121
+#: src/Admin/CarrierFieldLabels.php:130
 msgid "Your own reference, printed on the Speedy label and shown in tracking."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:122
+#: src/Admin/CarrierFieldLabels.php:131
 #: templates/admin/partials/speedy-parcels.php:25
 msgid "Multi-parcel breakdown"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:123
+#: src/Admin/CarrierFieldLabels.php:132
 msgid "Split the shipment into multiple parcels with individual weights and sizes."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:127
+#: src/Admin/CarrierFieldLabels.php:134
+msgid "Thermal label"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:136
+msgid "Paper size for the printed Pigeon label — compact thermal label or an A4 sheet."
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:139
+msgid "A6"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:140
 msgid "A4 (4×A6)"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:128
+#: src/Admin/CarrierFieldLabels.php:141
 msgid "Paper size for the printed Speedy label."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:129
-#: src/Admin/CarrierFieldLabels.php:187
+#: src/Admin/CarrierFieldLabels.php:142
+#: src/Admin/CarrierFieldLabels.php:200
 msgid "Shipment Content"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:130
-#: src/Admin/CarrierFieldLabels.php:188
+#: src/Admin/CarrierFieldLabels.php:143
+#: src/Admin/CarrierFieldLabels.php:201
 msgid "Free-text description of the contents for customs."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:131
-#: src/Admin/CarrierFieldLabels.php:189
-#: templates/admin/order-metabox.php:640
-#: templates/admin/order-metabox.php:774
+#: src/Admin/CarrierFieldLabels.php:144
+#: src/Admin/CarrierFieldLabels.php:202
+#: templates/admin/order-metabox.php:619
+#: templates/admin/order-metabox.php:753
 msgid "HS Tariff Code"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:132
-#: src/Admin/CarrierFieldLabels.php:190
+#: src/Admin/CarrierFieldLabels.php:145
+#: src/Admin/CarrierFieldLabels.php:203
 msgid "Default HS tariff code classifying the goods for customs."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:133
-#: src/Admin/CarrierFieldLabels.php:191
+#: src/Admin/CarrierFieldLabels.php:146
+#: src/Admin/CarrierFieldLabels.php:204
 #: templates/admin/pricing-rules.php:36
 msgid "Priority"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:134
-#: src/Admin/CarrierFieldLabels.php:192
+#: src/Admin/CarrierFieldLabels.php:147
+#: src/Admin/CarrierFieldLabels.php:205
 msgid "Express"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:135
-#: src/Admin/CarrierFieldLabels.php:193
+#: src/Admin/CarrierFieldLabels.php:148
+#: src/Admin/CarrierFieldLabels.php:206
 msgid "Economy"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:136
-#: src/Admin/CarrierFieldLabels.php:194
+#: src/Admin/CarrierFieldLabels.php:149
+#: src/Admin/CarrierFieldLabels.php:207
 msgid "Service speed — Express or Economy."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:137
-#: src/Admin/CarrierFieldLabels.php:195
-#: templates/admin/order-metabox.php:657
-#: templates/admin/order-metabox.php:791
+#: src/Admin/CarrierFieldLabels.php:150
+#: src/Admin/CarrierFieldLabels.php:208
+#: templates/admin/order-metabox.php:636
+#: templates/admin/order-metabox.php:770
 msgid "Country of Origin"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:138
-#: src/Admin/CarrierFieldLabels.php:196
+#: src/Admin/CarrierFieldLabels.php:151
+#: src/Admin/CarrierFieldLabels.php:209
 msgid "Country where the goods were produced, for customs."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:140
-#: src/Admin/CarrierFieldLabels.php:198
+#: src/Admin/CarrierFieldLabels.php:153
+#: src/Admin/CarrierFieldLabels.php:211
 msgid "Insure the shipment for its declared value."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:144
-msgid "Where PostOne collects the parcel — courier pickup from your address, or you drop it at a PostOne office."
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:145
-#: src/Admin/CarrierFieldLabels.php:205
-msgid "Regulated Goods"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:146
-#: src/Admin/CarrierFieldLabels.php:206
-msgid "LQ — Liquids & Gels (non-flammable)"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:147
-#: src/Admin/CarrierFieldLabels.php:207
-msgid "FL — Flammable liquids"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:148
-#: src/Admin/CarrierFieldLabels.php:208
-msgid "BN — Batteries (non-lithium)"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:149
-#: src/Admin/CarrierFieldLabels.php:209
-msgid "BL — Batteries (lithium)"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:150
-#: src/Admin/CarrierFieldLabels.php:210
-msgid "AE — Aerosols"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:151
-#: src/Admin/CarrierFieldLabels.php:211
-msgid "— None —"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:152
-#: src/Admin/CarrierFieldLabels.php:212
-msgid "Dangerous-goods class, if any. Leave None for normal goods."
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:154
-msgid "PostOne notifies the recipient about the shipment."
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:155
-#: src/Admin/CarrierFieldLabels.php:215
-msgid "Unit Value Currency"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:156
-#: src/Admin/CarrierFieldLabels.php:216
-msgid "BGN"
-msgstr ""
-
 #: src/Admin/CarrierFieldLabels.php:157
-#: src/Admin/CarrierFieldLabels.php:217
-msgid "EUR"
+msgid "Where PostOne collects the parcel — courier pickup from your address, or you drop it at a PostOne office."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:158
 #: src/Admin/CarrierFieldLabels.php:218
-msgid "USD"
+msgid "Regulated Goods"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:159
 #: src/Admin/CarrierFieldLabels.php:219
-msgid "GBP"
+msgid "LQ — Liquids & Gels (non-flammable)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:160
 #: src/Admin/CarrierFieldLabels.php:220
-msgid "CHF"
+msgid "FL — Flammable liquids"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:161
 #: src/Admin/CarrierFieldLabels.php:221
-msgid "JPY"
+msgid "BN — Batteries (non-lithium)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:162
 #: src/Admin/CarrierFieldLabels.php:222
-msgid "RUB"
+msgid "BL — Batteries (lithium)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:163
 #: src/Admin/CarrierFieldLabels.php:223
-msgid "Currency of the declared item value in customs data."
+msgid "AE — Aerosols"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:164
 #: src/Admin/CarrierFieldLabels.php:224
-msgid "Goods Type"
+msgid "— None —"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:165
 #: src/Admin/CarrierFieldLabels.php:225
-msgid "Goods"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:166
-#: src/Admin/CarrierFieldLabels.php:226
-msgid "Sample"
+msgid "Dangerous-goods class, if any. Leave None for normal goods."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:167
-#: src/Admin/CarrierFieldLabels.php:227
-msgid "Documents"
+msgid "PostOne notifies the recipient about the shipment."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:168
 #: src/Admin/CarrierFieldLabels.php:228
-msgid "Gift"
+msgid "Unit Value Currency"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:169
 #: src/Admin/CarrierFieldLabels.php:229
-msgid "Customs category of the shipment contents."
+msgid "BGN"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:170
 #: src/Admin/CarrierFieldLabels.php:230
-msgid "Terms of Delivery"
+msgid "EUR"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:171
 #: src/Admin/CarrierFieldLabels.php:231
-msgid "DAP (Delivered at Place)"
+msgid "USD"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:172
 #: src/Admin/CarrierFieldLabels.php:232
-msgid "DDP (Delivered Duty Paid)"
+msgid "GBP"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:173
 #: src/Admin/CarrierFieldLabels.php:233
-msgid "EXW (Ex Works)"
+msgid "CHF"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:174
 #: src/Admin/CarrierFieldLabels.php:234
-msgid "FCA (Free Carrier)"
+msgid "JPY"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:175
 #: src/Admin/CarrierFieldLabels.php:235
-msgid "FAS (Free Alongside Ship)"
+msgid "RUB"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:176
 #: src/Admin/CarrierFieldLabels.php:236
-msgid "FOB (Free on Board)"
+msgid "Currency of the declared item value in customs data."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:177
 #: src/Admin/CarrierFieldLabels.php:237
-msgid "CFR (Cost and Freight)"
+msgid "Goods Type"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:178
 #: src/Admin/CarrierFieldLabels.php:238
-msgid "CIF (Cost, Insurance & Freight)"
+msgid "Goods"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:179
 #: src/Admin/CarrierFieldLabels.php:239
-msgid "CPT (Carriage Paid To)"
+msgid "Sample"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:180
 #: src/Admin/CarrierFieldLabels.php:240
-msgid "CIP (Carriage & Insurance Paid)"
+msgid "Documents"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:181
 #: src/Admin/CarrierFieldLabels.php:241
-msgid "DAT (Delivered at Terminal)"
+msgid "Gift"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:182
 #: src/Admin/CarrierFieldLabels.php:242
-msgid "Incoterms rule for who pays duties and taxes."
+msgid "Customs category of the shipment contents."
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:183
 #: src/Admin/CarrierFieldLabels.php:243
-msgid "Local VAT Number"
+msgid "Terms of Delivery"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:184
 #: src/Admin/CarrierFieldLabels.php:244
-msgid "Your VAT number, sent in customs data for international shipments."
+msgid "DAP (Delivered at Place)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:185
 #: src/Admin/CarrierFieldLabels.php:245
-msgid "Receiver VAT Number"
+msgid "DDP (Delivered Duty Paid)"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:186
 #: src/Admin/CarrierFieldLabels.php:246
-msgid "The recipient's VAT number, when customs requires it."
+msgid "EXW (Ex Works)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:187
+#: src/Admin/CarrierFieldLabels.php:247
+msgid "FCA (Free Carrier)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:188
+#: src/Admin/CarrierFieldLabels.php:248
+msgid "FAS (Free Alongside Ship)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:189
+#: src/Admin/CarrierFieldLabels.php:249
+msgid "FOB (Free on Board)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:190
+#: src/Admin/CarrierFieldLabels.php:250
+msgid "CFR (Cost and Freight)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:191
+#: src/Admin/CarrierFieldLabels.php:251
+msgid "CIF (Cost, Insurance & Freight)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:192
+#: src/Admin/CarrierFieldLabels.php:252
+msgid "CPT (Carriage Paid To)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:193
+#: src/Admin/CarrierFieldLabels.php:253
+msgid "CIP (Carriage & Insurance Paid)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:194
+#: src/Admin/CarrierFieldLabels.php:254
+msgid "DAT (Delivered at Terminal)"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:195
+#: src/Admin/CarrierFieldLabels.php:255
+msgid "Incoterms rule for who pays duties and taxes."
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:196
+#: src/Admin/CarrierFieldLabels.php:256
+msgid "Local VAT Number"
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:197
+#: src/Admin/CarrierFieldLabels.php:257
+msgid "Your VAT number, sent in customs data for international shipments."
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:198
+#: src/Admin/CarrierFieldLabels.php:258
+msgid "Receiver VAT Number"
 msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:199
-#: templates/admin/order-metabox.php:768
+#: src/Admin/CarrierFieldLabels.php:259
+msgid "The recipient's VAT number, when customs requires it."
+msgstr ""
+
+#: src/Admin/CarrierFieldLabels.php:212
+#: templates/admin/order-metabox.php:747
 msgid "COD method"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:200
+#: src/Admin/CarrierFieldLabels.php:213
 msgid "How Direx collects the cash-on-delivery amount (Cash, POS, or Cash+POS). Required for COD shipments."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:204
+#: src/Admin/CarrierFieldLabels.php:217
 msgid "Where Direx collects the parcel — courier pickup from your address, or you drop it at a Direx office."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:214
+#: src/Admin/CarrierFieldLabels.php:227
 msgid "Direx notifies the recipient about the shipment."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:247
-#: templates/admin/order-metabox.php:157
+#: src/Admin/CarrierFieldLabels.php:260
+#: templates/admin/order-metabox.php:136
 msgid "Service Type"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:248
+#: src/Admin/CarrierFieldLabels.php:261
 msgid "Standard"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:249
+#: src/Admin/CarrierFieldLabels.php:262
 msgid "Express (requires contract)"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:250
+#: src/Admin/CarrierFieldLabels.php:263
 msgid "Pigeon service level — Express requires a contract."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:261
+#: src/Admin/CarrierFieldLabels.php:274
 msgid "Insure the shipment for the order value. Pigeon adds an insurance premium to the rate."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:262
-msgid "Return at my expense"
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:263
-msgid "If the parcel is returned, you cover the return shipping cost."
-msgstr ""
-
-#: src/Admin/CarrierFieldLabels.php:264
+#: src/Admin/CarrierFieldLabels.php:279
 msgid "Additional Services"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:265
+#: src/Admin/CarrierFieldLabels.php:280
 msgid "Extra Pigeon services to add to the shipment."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:266
+#: src/Admin/CarrierFieldLabels.php:281
 msgid "Default Payment Mode"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:267
+#: src/Admin/CarrierFieldLabels.php:282
 msgid "Prepaid (sender pays)"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:268
+#: src/Admin/CarrierFieldLabels.php:283
 msgid "Cash on delivery"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:269
+#: src/Admin/CarrierFieldLabels.php:284
 msgid "Cash on delivery tells BoxNow to collect payment at the locker. COD requires a COD-eligible BoxNow account — contact BoxNow to enable it first."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:270
+#: src/Admin/CarrierFieldLabels.php:285
 msgid "Default Parcel Size"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:271
+#: src/Admin/CarrierFieldLabels.php:286
 msgid "Small — 8×45×60 cm"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:272
+#: src/Admin/CarrierFieldLabels.php:287
 msgid "Medium — 17×45×60 cm"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:273
+#: src/Admin/CarrierFieldLabels.php:288
 msgid "Large — 36×45×60 cm"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:274
+#: src/Admin/CarrierFieldLabels.php:289
 msgid "Default locker compartment size to reserve (S/M/L)."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:275
+#: src/Admin/CarrierFieldLabels.php:290
 msgid "Allow Returns"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:276
+#: src/Admin/CarrierFieldLabels.php:291
 msgid "Allow the customer to return the parcel through the BoxNow locker network."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:277
+#: src/Admin/CarrierFieldLabels.php:292
 msgid "Notify recipient by email"
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:278
+#: src/Admin/CarrierFieldLabels.php:293
 msgid "Email the recipient when the parcel is accepted into the BoxNow network."
 msgstr ""
 
-#: src/Admin/CarrierFieldLabels.php:280
+#: src/Admin/CarrierFieldLabels.php:295
 msgid "SMS the recipient when the parcel is accepted into the BoxNow network."
 msgstr ""
 
@@ -1074,10 +1101,10 @@ msgstr ""
 #: src/Frontend/ShippingDetailsDisplay.php:123
 #: templates/admin/bulk-operations.php:55
 #: templates/admin/bulk-operations.php:109
-#: templates/admin/order-metabox.php:128
-#: templates/admin/order-metabox.php:981
-#: templates/admin/order-metabox.php:997
-#: templates/admin/order-metabox.php:1173
+#: templates/admin/order-metabox.php:107
+#: templates/admin/order-metabox.php:991
+#: templates/admin/order-metabox.php:1007
+#: templates/admin/order-metabox.php:1156
 #: templates/emails/shipbg-tracking.php:49
 msgid "Carrier"
 msgstr ""
@@ -1085,7 +1112,7 @@ msgstr ""
 #: src/Admin/CarrierSettings.php:240
 #: templates/admin/bulk-operations.php:45
 #: templates/admin/bulk-operations.php:229
-#: templates/admin/order-metabox.php:1155
+#: templates/admin/order-metabox.php:1138
 msgid "Status"
 msgstr ""
 
@@ -1096,7 +1123,7 @@ msgstr ""
 
 #: src/Admin/CarrierSettings.php:276
 #: src/Admin/CarrierSettings.php:349
-#: templates/admin/order-metabox.php:141
+#: templates/admin/order-metabox.php:120
 msgid "Sandbox"
 msgstr ""
 
@@ -1142,7 +1169,7 @@ msgid "Enable"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:483
-#: templates/admin/partials/connection-panel.php:115
+#: templates/admin/partials/connection-panel.php:139
 msgid "Disconnect"
 msgstr ""
 
@@ -1170,6 +1197,7 @@ msgstr ""
 
 #: src/Admin/CarrierSettings.php:831
 #: src/Services/CarrierService.php:760
+#: templates/admin/order-metabox.php:875
 msgid "Sender Warehouse"
 msgstr ""
 
@@ -1242,25 +1270,25 @@ msgid "ShipBG: carrier fields unavailable — check the API connection."
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1309
-#: templates/admin/order-metabox.php:403
+#: templates/admin/order-metabox.php:382
 #: templates/admin/pricing-rules.php:37
 #: templates/admin/pricing-rules.php:82
 msgid "Name"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1310
-#: templates/admin/order-metabox.php:421
+#: templates/admin/order-metabox.php:400
 msgid "Company"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1311
 #: src/Admin/SetupWizard.php:400
-#: templates/admin/order-metabox.php:409
+#: templates/admin/order-metabox.php:388
 msgid "Phone"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1312
-#: templates/admin/order-metabox.php:415
+#: templates/admin/order-metabox.php:394
 #: templates/admin/partials/concierge-offer.php:87
 msgid "Email"
 msgstr ""
@@ -1268,16 +1296,16 @@ msgstr ""
 #: src/Admin/CarrierSettings.php:1313
 #: src/Admin/CheckoutFieldsNotice.php:461
 #: src/Admin/SetupWizard.php:391
-#: templates/admin/order-metabox.php:449
+#: templates/admin/order-metabox.php:428
 msgid "Country"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1314
 #: src/Admin/CheckoutFieldsNotice.php:450
-#: src/Admin/OrderMetaBox.php:1434
-#: src/Admin/OrderMetaBox.php:1438
+#: src/Admin/OrderMetaBox.php:1520
+#: src/Admin/OrderMetaBox.php:1524
 #: src/Admin/SetupWizard.php:394
-#: templates/admin/order-metabox.php:438
+#: templates/admin/order-metabox.php:417
 msgid "City"
 msgstr ""
 
@@ -1286,7 +1314,7 @@ msgid "Postal Code"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1316
-#: src/Admin/OrderMetaBox.php:1442
+#: src/Admin/OrderMetaBox.php:1528
 #: src/Admin/SetupWizard.php:398
 msgid "Street"
 msgstr ""
@@ -1296,7 +1324,7 @@ msgid "Street Number"
 msgstr ""
 
 #: src/Admin/CarrierSettings.php:1322
-#: src/Admin/Settings.php:950
+#: src/Admin/Settings.php:951
 #: src/Admin/SetupWizard.php:703
 msgid "Bulgaria"
 msgstr ""
@@ -1322,8 +1350,8 @@ msgstr ""
 
 #: src/Admin/CarrierSettings.php:1462
 #: src/Admin/CarrierSettings.php:1468
-#: templates/admin/order-metabox.php:636
-#: templates/admin/order-metabox.php:764
+#: templates/admin/order-metabox.php:615
+#: templates/admin/order-metabox.php:743
 msgid "— No insurance —"
 msgstr ""
 
@@ -1716,113 +1744,94 @@ msgstr ""
 msgid "Shipments cancelled. Reloading..."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:174
+#: src/Admin/OrderMetaBox.php:182
 msgid "Shipment"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:284
-#: templates/admin/order-metabox.php:1271
+#: src/Admin/OrderMetaBox.php:260
+#: src/Admin/OrderMetaBox.php:391
+#: src/Admin/OrderMetaBox.php:1480
+#: templates/admin/order-metabox.php:1110
+msgid "No updates"
+msgstr ""
+
+#: src/Admin/OrderMetaBox.php:268
+msgid "No carrier update yet"
+msgstr ""
+
+#: src/Admin/OrderMetaBox.php:291
+#: templates/admin/order-metabox.php:1254
 msgid "Print Label"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:374
+#: src/Admin/OrderMetaBox.php:378
 #: src/Admin/Settings.php:217
-#: src/Admin/Settings.php:838
+#: src/Admin/Settings.php:839
 msgid "Speedy"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:375
+#: src/Admin/OrderMetaBox.php:379
 #: src/Admin/Settings.php:218
-#: src/Admin/Settings.php:839
+#: src/Admin/Settings.php:840
 msgid "Econt"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:376
+#: src/Admin/OrderMetaBox.php:380
 #: src/Admin/Settings.php:221
-#: src/Admin/Settings.php:842
+#: src/Admin/Settings.php:843
 msgid "PostOne"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:377
+#: src/Admin/OrderMetaBox.php:381
 #: src/Admin/Settings.php:222
-#: src/Admin/Settings.php:843
+#: src/Admin/Settings.php:844
 msgid "Direx"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:378
+#: src/Admin/OrderMetaBox.php:382
 msgid "BG Post"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:379
+#: src/Admin/OrderMetaBox.php:383
 #: src/Admin/Settings.php:219
-#: src/Admin/Settings.php:840
+#: src/Admin/Settings.php:841
 msgid "Sameday"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:380
+#: src/Admin/OrderMetaBox.php:384
 #: src/Admin/Settings.php:220
-#: src/Admin/Settings.php:841
+#: src/Admin/Settings.php:842
 msgid "BoxNow"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:381
+#: src/Admin/OrderMetaBox.php:385
 msgid "A1 Post"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:385
-#: templates/admin/bulk-operations.php:165
-msgid "Draft"
-msgstr ""
-
-#: src/Admin/OrderMetaBox.php:386
-msgid "Label Generated"
-msgstr ""
-
-#: src/Admin/OrderMetaBox.php:387
-msgid "In Transit"
-msgstr ""
-
-#: src/Admin/OrderMetaBox.php:388
-msgid "Delivered"
-msgstr ""
-
 #: src/Admin/OrderMetaBox.php:389
-#: templates/admin/bulk-operations.php:168
-msgid "Cancelled"
+msgid "Unknown"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:390
-msgid "Failed"
-msgstr ""
-
-#: src/Admin/OrderMetaBox.php:391
-msgid "Returned"
-msgstr ""
-
-#: src/Admin/OrderMetaBox.php:392
-msgid "No Shipment"
-msgstr ""
-
-#: src/Admin/OrderMetaBox.php:396
+#: src/Admin/OrderMetaBox.php:395
 msgid "All carriers"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:408
-msgid "All shipment statuses"
+#: src/Admin/OrderMetaBox.php:407
+msgid "All delivery statuses"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:506
+#: src/Admin/OrderMetaBox.php:490
 #: src/Shipping/ShipBGShippingMethod.php:89
 #: src/Shipping/ShipBGShippingMethod.php:112
 #: src/Shipping/ShipBGShippingMethod.php:134
 msgid "ShipBG Shipping"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:506
+#: src/Admin/OrderMetaBox.php:490
 msgid "Create and manage shipments for this order."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:531
+#: src/Admin/OrderMetaBox.php:515
 #: src/API/Endpoints/OrderAddressEndpoint.php:241
 #: src/API/Endpoints/OrderShipmentsEndpoint.php:185
 #: src/API/Endpoints/TrackingRefreshEndpoint.php:81
@@ -1830,264 +1839,263 @@ msgstr ""
 msgid "Order not found."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:545
+#: src/Admin/OrderMetaBox.php:529
 msgid "Add a ShipBG shipping method to this order to manage shipments."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1386
+#: src/Admin/OrderMetaBox.php:1471
 msgid "Creating shipment..."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1387
+#: src/Admin/OrderMetaBox.php:1472
 msgid "Shipment created successfully!"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1388
+#: src/Admin/OrderMetaBox.php:1473
 msgid "Error creating shipment."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1389
+#: src/Admin/OrderMetaBox.php:1474
 msgid "Create shipment for this order?"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1390
+#: src/Admin/OrderMetaBox.php:1475
 msgid "Generating label..."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1391
+#: src/Admin/OrderMetaBox.php:1476
 msgid "Label generated successfully!"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1392
+#: src/Admin/OrderMetaBox.php:1477
 msgid "Please fill in all required fields."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1393
+#: src/Admin/OrderMetaBox.php:1478
 msgid "Refreshing tracking..."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1394
+#: src/Admin/OrderMetaBox.php:1479
 msgid "Tracking updated."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1395
-#: templates/admin/order-metabox.php:1095
-msgid "No tracking events yet."
-msgstr ""
-
-#: src/Admin/OrderMetaBox.php:1396
+#: src/Admin/OrderMetaBox.php:1481
 msgid "Cancelling shipment..."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1397
+#: src/Admin/OrderMetaBox.php:1482
 msgid "Shipment cancelled."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1398
+#: src/Admin/OrderMetaBox.php:1483
 msgid "Are you sure you want to cancel this shipment? This action cannot be undone."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1399
+#: src/Admin/OrderMetaBox.php:1484
 msgid "Creating return..."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1400
+#: src/Admin/OrderMetaBox.php:1485
 msgid "Return shipment created successfully!"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1401
+#: src/Admin/OrderMetaBox.php:1486
 msgid "Please provide a return reason."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1402
+#: src/Admin/OrderMetaBox.php:1487
 msgid "Copied!"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1403
+#: src/Admin/OrderMetaBox.php:1488
 msgid "Error generating label."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1404
+#: src/Admin/OrderMetaBox.php:1489
 msgid "Error cancelling shipment."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1405
+#: src/Admin/OrderMetaBox.php:1490
 msgid "Error creating return."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1406
+#: src/Admin/OrderMetaBox.php:1491
 msgid "Error refreshing tracking."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1407
+#: src/Admin/OrderMetaBox.php:1492
 msgid "— Use default sender office —"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1408
+#: src/Admin/OrderMetaBox.php:1493
+msgid "The selected sender warehouse could not be confirmed with Sameday. Recalculate to try again — creating a shipment now could ship from a different warehouse than the one this price was quoted for."
+msgstr ""
+
+#: src/Admin/OrderMetaBox.php:1494
 msgid "— Search HS tariff code… —"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1409
+#: src/Admin/OrderMetaBox.php:1495
 msgid "Show all events"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1410
+#: src/Admin/OrderMetaBox.php:1496
 msgid "Hide events"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1411
+#: src/Admin/OrderMetaBox.php:1497
 msgid "COD order — the courier will collect the updated amount."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1412
+#: src/Admin/OrderMetaBox.php:1498
 msgid "The order total will be updated."
 msgstr ""
 
 #. translators: %s: shipping price delta value with currency.
-#: src/Admin/OrderMetaBox.php:1414
+#: src/Admin/OrderMetaBox.php:1500
 #, php-format
 msgid "Refund %s to customer"
 msgstr ""
 
 #. translators: %s: shipping price delta value with currency.
-#: src/Admin/OrderMetaBox.php:1416
+#: src/Admin/OrderMetaBox.php:1502
 #, php-format
 msgid "Issue %s store credit"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1417
+#: src/Admin/OrderMetaBox.php:1503
 msgid "Applying..."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1418
+#: src/Admin/OrderMetaBox.php:1504
 msgid "Settings changed — recalculate before creating a shipment."
 msgstr ""
 
 #. translators: %d: number of seconds to wait before retrying.
-#: src/Admin/OrderMetaBox.php:1420
-#: src/Services/OrderShipmentService.php:391
-#: src/Services/OrderShipmentService.php:937
-#: src/Services/OrderShipmentService.php:1042
+#: src/Admin/OrderMetaBox.php:1506
+#: src/Services/OrderShipmentService.php:400
+#: src/Services/OrderShipmentService.php:946
+#: src/Services/OrderShipmentService.php:1051
 #, php-format
 msgid "Too many requests. Please try again in %d seconds."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1421
+#: src/Admin/OrderMetaBox.php:1507
 msgid "You can retry now."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1422
+#: src/Admin/OrderMetaBox.php:1508
 msgid "Econt: address needs fixing"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1423
+#: src/Admin/OrderMetaBox.php:1509
 msgid "Econt could not resolve this delivery address."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1424
-#: templates/admin/order-metabox.php:112
+#: src/Admin/OrderMetaBox.php:1510
+#: templates/admin/order-metabox.php:91
 msgid "Recipient"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1425
+#: src/Admin/OrderMetaBox.php:1511
 msgid "Customer typed"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1426
+#: src/Admin/OrderMetaBox.php:1512
 msgid "Check address"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1427
+#: src/Admin/OrderMetaBox.php:1513
 msgid "Save & create"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1428
+#: src/Admin/OrderMetaBox.php:1514
 msgid "Close (fix later)"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1429
+#: src/Admin/OrderMetaBox.php:1515
 msgid "Valid — Econt reads this as:"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1430
+#: src/Admin/OrderMetaBox.php:1516
 msgid "Still unresolved."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1431
+#: src/Admin/OrderMetaBox.php:1517
 msgid "Address changed — press Check."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1432
+#: src/Admin/OrderMetaBox.php:1518
 msgid "Address line 1"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1433
+#: src/Admin/OrderMetaBox.php:1519
 msgid "Address line 2"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1435
+#: src/Admin/OrderMetaBox.php:1521
 msgid "Post code"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1436
+#: src/Admin/OrderMetaBox.php:1522
 msgid "Free text"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1437
+#: src/Admin/OrderMetaBox.php:1523
 msgid "Advanced — Econt directory"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1439
+#: src/Admin/OrderMetaBox.php:1525
 msgid "Search Econt cities…"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1440
+#: src/Admin/OrderMetaBox.php:1526
 msgid "Street + No."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1441
+#: src/Admin/OrderMetaBox.php:1527
 msgid "Quarter + details"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1443
+#: src/Admin/OrderMetaBox.php:1529
 msgid "Search streets…"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1444
+#: src/Admin/OrderMetaBox.php:1530
 #: src/Admin/SetupWizard.php:399
 msgid "No."
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1445
+#: src/Admin/OrderMetaBox.php:1531
 msgid "Other (floor / apt)"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1446
+#: src/Admin/OrderMetaBox.php:1532
 msgid "Quarter"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1447
+#: src/Admin/OrderMetaBox.php:1533
 msgid "Search quarters…"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1448
+#: src/Admin/OrderMetaBox.php:1534
 msgid "Other (block / entrance)"
 msgstr ""
 
-#: src/Admin/OrderMetaBox.php:1449
+#: src/Admin/OrderMetaBox.php:1535
 msgid "Pick a city first"
 msgstr ""
 
 #. translators: %d: monthly shipment limit number
-#: src/Admin/OrderMetaBox.php:1508
-#: src/Services/ConnectionPanelData.php:109
+#: src/Admin/OrderMetaBox.php:1594
+#: src/Services/ConnectionPanelData.php:126
 #, php-format
 msgid "You’ve used all %d shipments included in your plan this month. Consider upgrading for unlimited shipments and all carriers."
 msgstr ""
 
 #. translators: %1$d: remaining shipments, %2$d: total limit
-#: src/Admin/OrderMetaBox.php:1522
-#: src/Services/ConnectionPanelData.php:117
+#: src/Admin/OrderMetaBox.php:1608
+#: src/Services/ConnectionPanelData.php:134
 #, php-format
 msgid "%1$d of %2$d shipments remaining this month on your current plan. Growth plan includes unlimited shipments."
 msgstr ""
@@ -2161,6 +2169,12 @@ msgstr ""
 msgid "Optional ISO 3166-1 alpha-2 country code, for example BG."
 msgstr ""
 
+#. translators: %s: sender warehouse id saved on the order.
+#: src/Admin/SamedayWarehouseAccount.php:93
+#, php-format
+msgid "Warehouse %s"
+msgstr ""
+
 #: src/Admin/Settings.php:46
 #: templates/admin/setup-wizard.php:26
 msgid "ShipBG"
@@ -2171,13 +2185,13 @@ msgid "Connection"
 msgstr ""
 
 #: src/Admin/Settings.php:172
-#: templates/admin/order-metabox.php:109
+#: templates/admin/order-metabox.php:88
 msgid "General"
 msgstr ""
 
 #: src/Admin/Settings.php:174
 #: src/Admin/Settings.php:235
-#: src/Admin/Settings.php:848
+#: src/Admin/Settings.php:849
 msgid "Fallback Rates"
 msgstr ""
 
@@ -2196,7 +2210,7 @@ msgid "Address Normalization"
 msgstr ""
 
 #: src/Admin/Settings.php:238
-#: src/Admin/Settings.php:850
+#: src/Admin/Settings.php:851
 msgid "Guaranteed rate to offer when the live rate calculation fails for all carriers. When any fallback below is enabled AND the backend returns no rates, the plugin registers a flat shipping option per enabled carrier so the customer can still complete checkout. Prices are per-package, entered in major currency units (e.g. 5.50)."
 msgstr ""
 
@@ -2207,7 +2221,7 @@ msgid "Enable %s fallback"
 msgstr ""
 
 #: src/Admin/Settings.php:258
-#: src/Admin/Settings.php:931
+#: src/Admin/Settings.php:932
 msgid "Price"
 msgstr ""
 
@@ -2220,7 +2234,7 @@ msgid "Pickup enabled"
 msgstr ""
 
 #: src/Admin/Settings.php:286
-#: src/Admin/Settings.php:876
+#: src/Admin/Settings.php:877
 msgid "Currency"
 msgstr ""
 
@@ -2245,7 +2259,7 @@ msgid "Only used by Classic checkout. This is the address-delivery option shown 
 msgstr ""
 
 #: src/Admin/Settings.php:345
-#: src/Admin/Settings.php:893
+#: src/Admin/Settings.php:894
 #: src/Admin/SetupWizard.php:381
 #: src/Admin/SetupWizard.php:383
 #: src/Blocks/ShipBGBlocksIntegration.php:266
@@ -2263,7 +2277,7 @@ msgid "Only used by Classic checkout. This is the pickup option shown in the Shi
 msgstr ""
 
 #: src/Admin/Settings.php:353
-#: src/Admin/Settings.php:901
+#: src/Admin/Settings.php:902
 #: src/Admin/SetupWizard.php:382
 #: src/Blocks/ShipBGBlocksIntegration.php:270
 #: src/Shipping/ShipBGShippingMethod.php:531
@@ -2391,101 +2405,101 @@ msgstr ""
 msgid "Show \"Did you mean?\" address suggestions at checkout."
 msgstr ""
 
-#: src/Admin/Settings.php:690
+#: src/Admin/Settings.php:691
 #: src/Admin/SetupWizard.php:186
 msgid "Connecting…"
 msgstr ""
 
-#: src/Admin/Settings.php:691
+#: src/Admin/Settings.php:692
 msgid "Disconnecting…"
 msgstr ""
 
-#: src/Admin/Settings.php:692
+#: src/Admin/Settings.php:693
 #: src/Admin/SetupWizard.php:187
 #: src/API/Endpoints/ConnectCallbackEndpoint.php:276
-#: src/Services/ConnectionPanelData.php:39
+#: src/Services/ConnectionPanelData.php:40
 msgid "Connected"
 msgstr ""
 
-#: src/Admin/Settings.php:693
+#: src/Admin/Settings.php:694
 #: src/Admin/SetupWizard.php:188
-#: src/Services/ConnectionPanelData.php:40
+#: src/Services/ConnectionPanelData.php:41
 msgid "Not connected"
 msgstr ""
 
-#: src/Admin/Settings.php:694
+#: src/Admin/Settings.php:695
 #: src/Admin/SetupWizard.php:189
 msgid "An error occurred. Please try again."
 msgstr ""
 
-#: src/Admin/Settings.php:695
+#: src/Admin/Settings.php:696
 msgid "Email is required."
 msgstr ""
 
-#: src/Admin/Settings.php:696
+#: src/Admin/Settings.php:697
 msgid "Password is required."
 msgstr ""
 
-#: src/Admin/Settings.php:697
+#: src/Admin/Settings.php:698
 #: src/Admin/SetupWizard.php:190
 msgid "Opening authorization window…"
 msgstr ""
 
 #. translators: %s is the authorization URL.
-#: src/Admin/Settings.php:699
+#: src/Admin/Settings.php:700
 #: src/Admin/SetupWizard.php:192
 #, php-format
 msgid "Popup blocked. <a href=\"%s\" target=\"_blank\">Click here</a> to open manually."
 msgstr ""
 
-#: src/Admin/Settings.php:700
+#: src/Admin/Settings.php:701
 #: src/Admin/SetupWizard.php:193
 msgid "Connection cancelled."
 msgstr ""
 
-#: src/Admin/Settings.php:720
+#: src/Admin/Settings.php:721
 #: src/Admin/SetupWizard.php:415
 #: src/Services/CarrierService.php:955
 msgid "Coming soon"
 msgstr ""
 
-#: src/Admin/Settings.php:722
+#: src/Admin/Settings.php:723
 msgid "Address Normalization is temporarily disabled in this plugin version and will return in a future release."
 msgstr ""
 
-#: src/Admin/Settings.php:739
+#: src/Admin/Settings.php:740
 msgid "Carrier accounts will appear here after setup"
 msgstr ""
 
-#: src/Admin/Settings.php:740
+#: src/Admin/Settings.php:741
 msgid "Complete the setup wizard to connect ShipBG and add your first carrier. Once setup is complete, this screen will show each configured carrier account and its connection status."
 msgstr ""
 
-#: src/Admin/Settings.php:761
+#: src/Admin/Settings.php:762
 msgid "Pricing rules are available after setup"
 msgstr ""
 
-#: src/Admin/Settings.php:762
+#: src/Admin/Settings.php:763
 msgid "Complete the setup wizard to connect ShipBG before creating pricing rules. Your carrier-specific pricing controls will load here once the store is connected."
 msgstr ""
 
-#: src/Admin/Settings.php:784
+#: src/Admin/Settings.php:785
 msgid "Carrier routing is available after setup"
 msgstr ""
 
-#: src/Admin/Settings.php:785
+#: src/Admin/Settings.php:786
 msgid "Complete the setup wizard to connect ShipBG before configuring carrier routing. Routing controls will load here once at least one carrier can be managed."
 msgstr ""
 
-#: src/Admin/Settings.php:821
+#: src/Admin/Settings.php:822
 msgid "Continue setup wizard"
 msgstr ""
 
-#: src/Admin/Settings.php:894
+#: src/Admin/Settings.php:895
 msgid "Door-to-door delivery"
 msgstr ""
 
-#: src/Admin/Settings.php:902
+#: src/Admin/Settings.php:903
 msgid "Office or locker"
 msgstr ""
 
@@ -2547,7 +2561,7 @@ msgid "✓ Credentials saved. Choose the option above to finish setup."
 msgstr ""
 
 #: src/Admin/SetupWizard.php:380
-#: templates/admin/setup-wizard.php:141
+#: templates/admin/setup-wizard.php:142
 msgid "Calculating rates..."
 msgstr ""
 
@@ -2897,6 +2911,14 @@ msgstr[1] ""
 msgid "Automatic shipping-zone setup skipped."
 msgstr ""
 
+#: src/Admin/WebhookDeliveryNotice.php:98
+msgid "Address ShipBG tried to register:"
+msgstr ""
+
+#: src/Admin/WebhookDeliveryNotice.php:109
+msgid "Open ShipBG settings"
+msgstr ""
+
 #: src/API/Endpoints/AddressNormalizeEndpoint.php:91
 msgid "Address normalization is disabled by the merchant."
 msgstr ""
@@ -3025,8 +3047,8 @@ msgid "Token exchange failed."
 msgstr ""
 
 #: src/API/Endpoints/ConnectCallbackEndpoint.php:249
-#: src/Services/AuthService.php:191
-#: src/Services/AuthService.php:198
+#: src/Services/AuthService.php:193
+#: src/Services/AuthService.php:200
 msgid "Invalid response from ShipBG API."
 msgstr ""
 
@@ -3046,7 +3068,7 @@ msgstr ""
 #: src/API/Endpoints/ConnectCallbackEndpoint.php:307
 #: src/Shipping/ClassicCheckoutHandler.php:1068
 #: templates/admin/address-fix-modal.php:17
-#: templates/admin/order-metabox.php:1300
+#: templates/admin/order-metabox.php:1283
 #: templates/admin/partials/concierge-offer.php:78
 #: templates/admin/partials/deactivation-modal.php:22
 #: assets/js/blocks/checkout-block.js:1199
@@ -3096,30 +3118,34 @@ msgid "API is reachable and healthy."
 msgstr ""
 
 #: src/API/Endpoints/LabelEndpoint.php:62
-#: src/API/Endpoints/LabelEndpoint.php:100
+#: src/API/Endpoints/LabelEndpoint.php:106
 msgid "Shipment ID."
 msgstr ""
 
-#: src/API/Endpoints/LabelEndpoint.php:69
+#: src/API/Endpoints/LabelEndpoint.php:68
+msgid "Carrier-specific label render for this print (e.g. A4, A6, zpl). Omit to use the account default."
+msgstr ""
+
+#: src/API/Endpoints/LabelEndpoint.php:75
 msgid "Label format (pdf or zpl)."
 msgstr ""
 
 #. translators: %s: Allowed formats
-#: src/API/Endpoints/LabelEndpoint.php:77
+#: src/API/Endpoints/LabelEndpoint.php:83
 #, php-format
 msgid "Format must be one of: %s."
 msgstr ""
 
-#: src/API/Endpoints/LabelEndpoint.php:107
+#: src/API/Endpoints/LabelEndpoint.php:113
 msgid "Stream the label PDF directly instead of returning JSON."
 msgstr ""
 
-#: src/API/Endpoints/LabelEndpoint.php:113
+#: src/API/Endpoints/LabelEndpoint.php:119
 msgid "Display the label inline in the browser instead of as an attachment."
 msgstr ""
 
-#: src/API/Endpoints/LabelEndpoint.php:155
-#: src/API/Endpoints/LabelEndpoint.php:206
+#: src/API/Endpoints/LabelEndpoint.php:161
+#: src/API/Endpoints/LabelEndpoint.php:214
 #: src/API/Endpoints/RatesEndpoint.php:172
 #: src/API/Endpoints/ReturnEndpoint.php:90
 #: src/API/Endpoints/ShipmentsEndpoint.php:427
@@ -3377,20 +3403,20 @@ msgstr ""
 msgid "ShipBG for WooCommerce requires WooCommerce 8.0 or higher."
 msgstr ""
 
-#: src/Core/Plugin.php:161
+#: src/Core/Plugin.php:162
 msgid "ShipBG for WooCommerce requires WooCommerce to be installed and activated."
 msgstr ""
 
-#: src/Core/Plugin.php:936
+#: src/Core/Plugin.php:946
 msgid "ShipBG:"
 msgstr ""
 
-#: src/Core/Plugin.php:937
+#: src/Core/Plugin.php:947
 msgid "The ShipBG API is unreachable. Shipment creation and tracking refresh will fail until it recovers."
 msgstr ""
 
 #. translators: %s: human-readable time elapsed since the last health probe (e.g. "5 minutes").
-#: src/Core/Plugin.php:942
+#: src/Core/Plugin.php:952
 #, php-format
 msgid "last checked %s ago"
 msgstr ""
@@ -3471,7 +3497,7 @@ msgstr ""
 #: src/Frontend/ShippingDetailsDisplay.php:70
 #: src/Frontend/ShippingDetailsDisplay.php:112
 #: src/Frontend/ShippingDetailsDisplay.php:127
-#: templates/admin/order-metabox.php:188
+#: templates/admin/order-metabox.php:167
 msgid "Pickup Location"
 msgstr ""
 
@@ -3506,36 +3532,36 @@ msgstr ""
 msgid "WooCommerce Orders"
 msgstr ""
 
-#: src/Services/AuthService.php:153
+#: src/Services/AuthService.php:155
 msgid "Failed to encode request data."
 msgstr ""
 
 #. translators: %s: Error message from the HTTP request.
-#: src/Services/AuthService.php:175
+#: src/Services/AuthService.php:177
 #, php-format
 msgid "Could not connect to ShipBG API: %s"
 msgstr ""
 
-#: src/Services/AuthService.php:650
+#: src/Services/AuthService.php:657
 msgid "Invalid email or password. Please check your credentials."
 msgstr ""
 
-#: src/Services/AuthService.php:659
+#: src/Services/AuthService.php:666
 msgid "Too many connection attempts. Please try again later."
 msgstr ""
 
 #. translators: 1: HTTP status code, 2: Error message from the API.
-#: src/Services/AuthService.php:667
+#: src/Services/AuthService.php:674
 #, php-format
 msgid "Authentication failed (HTTP %1$d): %2$s"
 msgstr ""
 
-#: src/Services/AuthService.php:669
+#: src/Services/AuthService.php:676
 msgid "Unknown error"
 msgstr ""
 
-#: src/Services/AuthService.php:688
-#: src/Services/AuthService.php:706
+#: src/Services/AuthService.php:695
+#: src/Services/AuthService.php:713
 msgid "Invalid data provided."
 msgstr ""
 
@@ -3784,226 +3810,226 @@ msgid "Deliver to locker/APM"
 msgstr ""
 
 #. translators: %1$d: used shipments, %2$d: monthly limit
-#: src/Services/ConnectionPanelData.php:94
+#: src/Services/ConnectionPanelData.php:111
 #, php-format
 msgid "%1$d / %2$d"
 msgstr ""
 
 #. translators: %1$d: shipment count, %2$s: 'this month' label, %3$s: plan name
-#: src/Services/ConnectionPanelData.php:127
+#: src/Services/ConnectionPanelData.php:144
 #, php-format
 msgid "%1$d %2$s (%3$s)"
 msgstr ""
 
-#: src/Services/ConnectionPanelData.php:129
+#: src/Services/ConnectionPanelData.php:146
 msgid "this month"
 msgstr ""
 
-#: src/Services/ConnectionPanelData.php:130
+#: src/Services/ConnectionPanelData.php:147
 msgid "Unlimited"
 msgstr ""
 
 #. translators: %s: Tracking code from the shipping carrier.
-#: src/Services/LabelService.php:182
+#: src/Services/LabelService.php:196
 #, php-format
 msgid "Shipment label generated. Tracking: %s"
 msgstr ""
 
 #. translators: %s: Error message from the shipping API.
 #. translators: %s: error message from the label generation.
-#: src/Services/LabelService.php:208
-#: src/Services/OrderShipmentService.php:914
+#: src/Services/LabelService.php:222
+#: src/Services/OrderShipmentService.php:923
 #, php-format
 msgid "Label generation failed: %s"
 msgstr ""
 
 #. translators: %s: Error message from the HTTP request.
-#: src/Services/LabelService.php:260
+#: src/Services/LabelService.php:274
 #, php-format
 msgid "Failed to download label: %s"
 msgstr ""
 
-#: src/Services/LabelService.php:264
-#: src/Services/LabelService.php:280
-#: src/Services/LabelService.php:290
+#: src/Services/LabelService.php:278
+#: src/Services/LabelService.php:294
+#: src/Services/LabelService.php:304
 msgid "Label Download Error"
 msgstr ""
 
 #. translators: %d: HTTP status code from the label download.
-#: src/Services/LabelService.php:276
+#: src/Services/LabelService.php:290
 #, php-format
 msgid "Label download failed with HTTP status %d."
 msgstr ""
 
-#: src/Services/LabelService.php:289
+#: src/Services/LabelService.php:303
 msgid "Label content is empty."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:61
-#: src/Services/OrderShipmentService.php:429
-#: src/Services/OrderShipmentService.php:790
-#: src/Services/OrderShipmentService.php:965
+#: src/Services/OrderShipmentService.php:70
+#: src/Services/OrderShipmentService.php:438
+#: src/Services/OrderShipmentService.php:799
+#: src/Services/OrderShipmentService.php:974
 msgid "Order not found"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:68
+#: src/Services/OrderShipmentService.php:77
 msgid "Add products before recalculating shipping"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:75
+#: src/Services/OrderShipmentService.php:85
 msgid "Set a shipping address first"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:97
+#: src/Services/OrderShipmentService.php:107
 msgid "Carrier and service type are required"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:109
+#: src/Services/OrderShipmentService.php:119
 msgid "Weight is required for recalculation"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:118
-#: src/Services/OrderShipmentService.php:814
-#: src/Services/OrderShipmentService.php:982
+#: src/Services/OrderShipmentService.php:128
+#: src/Services/OrderShipmentService.php:823
+#: src/Services/OrderShipmentService.php:991
 msgid "ShipBG is not connected"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:268
+#: src/Services/OrderShipmentService.php:277
 msgid "No rates available for this destination. Check the shipping address and carrier settings."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:295
+#: src/Services/OrderShipmentService.php:304
 msgid "No matching rate found for the selected carrier and service type"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:302
+#: src/Services/OrderShipmentService.php:311
 msgid "Pickup point is required for this service type"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:315
+#: src/Services/OrderShipmentService.php:324
 msgid "Cannot recalculate to zero rate — no pricing rule applied. Check carrier account configuration."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:322
+#: src/Services/OrderShipmentService.php:331
 msgid "The quote did not identify which carrier account priced it. Reconnect the carrier in ShipBG settings and recalculate."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:382
+#: src/Services/OrderShipmentService.php:391
 msgid "Shipping rate confirmed — no price change."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:400
+#: src/Services/OrderShipmentService.php:409
 msgid "Rate calculation timed out. The carrier API may be slow — try again."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:412
+#: src/Services/OrderShipmentService.php:421
 msgid "Unexpected error during rate calculation."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:437
+#: src/Services/OrderShipmentService.php:446
 msgid "Invalid financial action"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:452
+#: src/Services/OrderShipmentService.php:461
 msgid "Rate expired, please recalculate again"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:474
+#: src/Services/OrderShipmentService.php:483
 msgid "Stored rate data is invalid. Please recalculate again."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:491
+#: src/Services/OrderShipmentService.php:500
 msgid "Order totals were updated."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:492
+#: src/Services/OrderShipmentService.php:501
 msgid "Merchant absorbed the shipping difference (order totals unchanged)."
 msgstr ""
 
 #. translators: %s: refund amount with currency.
-#: src/Services/OrderShipmentService.php:494
+#: src/Services/OrderShipmentService.php:503
 #, php-format
 msgid "Automatic refund attempt for %s was triggered."
 msgstr ""
 
 #. translators: %s: credit amount with currency.
-#: src/Services/OrderShipmentService.php:496
+#: src/Services/OrderShipmentService.php:505
 #, php-format
 msgid "Store credit coupon flow was triggered for %s."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:581
+#: src/Services/OrderShipmentService.php:590
 msgid "This order already has a shipment. Cancel it first, then recalculate the shipping rate."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:616
+#: src/Services/OrderShipmentService.php:625
 msgid "ShipBG — To Pickup Point"
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:617
+#: src/Services/OrderShipmentService.php:626
 msgid "ShipBG — To Address"
 msgstr ""
 
 #. translators: 1: carrier name. 2: service type. 3: price with currency.
-#: src/Services/OrderShipmentService.php:681
+#: src/Services/OrderShipmentService.php:690
 #, php-format
 msgid "ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s)."
 msgstr ""
 
 #. translators: %s: pickup point display name.
-#: src/Services/OrderShipmentService.php:691
+#: src/Services/OrderShipmentService.php:700
 #, php-format
 msgid "Pickup point: %s."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:728
+#: src/Services/OrderShipmentService.php:737
 msgid "Shipping rate adjustment"
 msgstr ""
 
 #. translators: 1: refund amount with currency. 2: error message returned by the gateway.
-#: src/Services/OrderShipmentService.php:738
+#: src/Services/OrderShipmentService.php:747
 #, php-format
 msgid "ShipBG: Automatic refund of %1$s failed: %2$s. Please process manually."
 msgstr ""
 
 #. translators: 1: generated coupon code. 2: coupon amount with currency.
-#: src/Services/OrderShipmentService.php:767
+#: src/Services/OrderShipmentService.php:776
 #, php-format
 msgid "ShipBG: Store credit coupon %1$s created for %2$s."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:805
+#: src/Services/OrderShipmentService.php:814
 msgid "Carrier and service type must be set before creating a shipment"
 msgstr ""
 
 #. translators: 1: carrier name. 2: service type.
-#: src/Services/OrderShipmentService.php:881
+#: src/Services/OrderShipmentService.php:890
 #, php-format
 msgid "ShipBG: Shipment created — %1$s %2$s."
 msgstr ""
 
 #. translators: %s: carrier tracking code.
-#: src/Services/OrderShipmentService.php:889
+#: src/Services/OrderShipmentService.php:898
 #, php-format
 msgid "Tracking: %s."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:973
+#: src/Services/OrderShipmentService.php:982
 msgid "No shipment to cancel"
 msgstr ""
 
 #. translators: %s: shipment status reported by the ShipBG backend.
-#: src/Services/OrderShipmentService.php:1003
+#: src/Services/OrderShipmentService.php:1012
 #, php-format
 msgid "ShipBG did not confirm the cancellation (shipment status: %s). The shipment is still active."
 msgstr ""
 
-#: src/Services/OrderShipmentService.php:1004
+#: src/Services/OrderShipmentService.php:1013
 msgid "unknown"
 msgstr ""
 
 #. translators: %s: ShipBG shipment identifier.
-#: src/Services/OrderShipmentService.php:1029
+#: src/Services/OrderShipmentService.php:1038
 #, php-format
 msgid "ShipBG: Shipment %s cancelled."
 msgstr ""
@@ -4036,42 +4062,98 @@ msgstr ""
 msgid "%s is coming soon and cannot be used for shipments yet."
 msgstr ""
 
-#: src/Services/ShipmentService.php:510
+#. translators: %s: unsupported carrier slug.
+#: src/Services/ShipmentService.php:338
+#, php-format
+msgid "Unknown ShipBG carrier: %s."
+msgstr ""
+
+#: src/Services/ShipmentService.php:401
+msgid "Shipment content requires order items or a manual description."
+msgstr ""
+
+#: src/Services/ShipmentService.php:446
+msgid "Shipment content filter must return a string."
+msgstr ""
+
+#: src/Services/ShipmentService.php:454
+msgid "Shipment content cannot be empty."
+msgstr ""
+
+#: src/Services/ShipmentService.php:597
 msgid "Shipment payload must be an array."
 msgstr ""
 
 #. translators: %s: missing shipment payload field key.
-#: src/Services/ShipmentService.php:520
+#: src/Services/ShipmentService.php:607
 #, php-format
 msgid "Missing shipment field: %s."
 msgstr ""
 
 #. translators: %s: WooCommerce order number.
-#: src/Services/ShipmentService.php:644
+#: src/Services/ShipmentService.php:731
 #, php-format
 msgid "No carrier found for order #%s."
 msgstr ""
 
 #. translators: %s: WooCommerce order number.
-#: src/Services/ShipmentService.php:683
+#: src/Services/ShipmentService.php:770
 #, php-format
 msgid "No service type found for order #%s."
 msgstr ""
 
-#: src/Services/TrackingService.php:376
-msgid "Order auto-completed: shipment delivered (ShipBG tracking)."
+#: src/Services/ShipmentService.php:927
+msgid "Invalid shipment creation source."
 msgstr ""
 
-#: src/Services/TrackingService.php:395
-msgid "ShipBG: Shipment has been returned to sender."
-msgstr ""
-
-#: src/Services/WebhookService.php:175
+#: src/Services/WebhookService.php:205
 msgid "Invalid webhook registration response: missing subscription ID."
 msgstr ""
 
-#: src/Services/WebhookService.php:184
+#: src/Services/WebhookService.php:214
 msgid "Invalid webhook registration response: missing signing secret."
+msgstr ""
+
+#: src/Services/WebhookService.php:507
+msgid "Tracking events and shipment status updates will not reach this store until this is fixed. Shipments and labels are unaffected."
+msgstr ""
+
+#: src/Services/WebhookService.php:516
+msgid "ShipBG cannot send tracking updates to this store"
+msgstr ""
+
+#: src/Services/WebhookService.php:518
+msgid "ShipBG delivers webhooks only to a publicly reachable HTTPS address, so a local or HTTP-only store URL is refused."
+msgstr ""
+
+#: src/Services/WebhookService.php:521
+msgid "Serve the store over HTTPS on a public domain, then update the WordPress Site Address."
+msgstr ""
+
+#: src/Services/WebhookService.php:522
+msgid "Reconnect ShipBG afterwards — the webhook is registered again automatically with the new address."
+msgstr ""
+
+#: src/Services/WebhookService.php:523
+msgid "On a local development site this is expected; tracking updates arrive once the store is live."
+msgstr ""
+
+#: src/Services/WebhookService.php:531
+msgid "ShipBG could not set up tracking updates for this store"
+msgstr ""
+
+#. translators: %s: error message returned by the ShipBG API.
+#: src/Services/WebhookService.php:534
+#, php-format
+msgid "The ShipBG API refused the webhook registration: %s"
+msgstr ""
+
+#: src/Services/WebhookService.php:537
+msgid "Reconnect ShipBG from the connection settings to retry the registration."
+msgstr ""
+
+#: src/Services/WebhookService.php:538
+msgid "If it keeps failing, contact ShipBG support with the message above."
 msgstr ""
 
 #: src/Settings/CheckoutModeSetting.php:111
@@ -4335,43 +4417,6 @@ msgstr ""
 msgid "ShipBG: Shipping label is ready for download."
 msgstr ""
 
-#. translators: %s: Carrier name.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:169
-#, php-format
-msgid "ShipBG: Shipment delivered (%s)."
-msgstr ""
-
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:170
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:178
-msgid "unknown carrier"
-msgstr ""
-
-#. translators: %s: Carrier name.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:177
-#, php-format
-msgid "ShipBG: Shipment delivery failed (%s)."
-msgstr ""
-
-#. translators: %1$s: Status, %2$s: Carrier name.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:185
-#, php-format
-msgid "ShipBG: Shipment status changed to %1$s (%2$s)."
-msgstr ""
-
-#. translators: %s: Status.
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:194
-#, php-format
-msgid "ShipBG: Shipment status changed to %s."
-msgstr ""
-
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:199
-msgid "ShipBG: Shipment status updated via webhook."
-msgstr ""
-
-#: src/Webhooks/Handlers/ShipmentStatusHandler.php:228
-msgid "Order auto-completed: shipment delivered (ShipBG webhook)."
-msgstr ""
-
 #: src/Webhooks/WebhookEndpoint.php:118
 msgid "Webhook endpoint is not configured."
 msgstr ""
@@ -4437,6 +4482,14 @@ msgstr ""
 msgid "No orders found matching the selected filters."
 msgstr ""
 
+#: templates/admin/bulk-operations.php:165
+msgid "Draft"
+msgstr ""
+
+#: templates/admin/bulk-operations.php:168
+msgid "Cancelled"
+msgstr ""
+
 #: templates/admin/bulk-operations.php:171
 msgid "No shipment"
 msgstr ""
@@ -4446,8 +4499,8 @@ msgid "Batch Progress"
 msgstr ""
 
 #: templates/admin/bulk-operations.php:227
-#: templates/admin/order-metabox.php:977
-#: templates/admin/order-metabox.php:1169
+#: templates/admin/order-metabox.php:987
+#: templates/admin/order-metabox.php:1152
 msgid "Shipment ID"
 msgstr ""
 
@@ -4467,293 +4520,275 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-#: templates/admin/order-metabox.php:27
+#: templates/admin/order-metabox.php:29
 msgid "Door to Door"
 msgstr ""
 
-#: templates/admin/order-metabox.php:28
+#: templates/admin/order-metabox.php:30
 msgid "Door to Office"
 msgstr ""
 
-#: templates/admin/order-metabox.php:29
+#: templates/admin/order-metabox.php:31
 msgid "Office to Door"
 msgstr ""
 
-#: templates/admin/order-metabox.php:30
+#: templates/admin/order-metabox.php:32
 msgid "Office to Office"
 msgstr ""
 
-#: templates/admin/order-metabox.php:100
+#: templates/admin/order-metabox.php:79
 msgid "Fallback pickup — office not resolved"
 msgstr ""
 
-#: templates/admin/order-metabox.php:101
+#: templates/admin/order-metabox.php:80
 msgid "Select the matching carrier office below before creating the shipment."
 msgstr ""
 
-#: templates/admin/order-metabox.php:115
+#: templates/admin/order-metabox.php:94
 msgid "Carrier Options"
 msgstr ""
 
-#: templates/admin/order-metabox.php:119
+#: templates/admin/order-metabox.php:98
 msgid "Shipping & Tracking"
 msgstr ""
 
-#: templates/admin/order-metabox.php:130
+#: templates/admin/order-metabox.php:109
 msgid "Select carrier..."
 msgstr ""
 
-#: templates/admin/order-metabox.php:139
+#: templates/admin/order-metabox.php:118
 msgid "Not configured"
 msgstr ""
 
-#: templates/admin/order-metabox.php:183
+#: templates/admin/order-metabox.php:162
 msgid "Customer's requested office"
 msgstr ""
 
-#: templates/admin/order-metabox.php:192
+#: templates/admin/order-metabox.php:171
 msgid "Search pickup points…"
 msgstr ""
 
 #. translators: %s: weight unit
-#: templates/admin/order-metabox.php:222
+#: templates/admin/order-metabox.php:201
 #, php-format
 msgid "Weight (%s)"
 msgstr ""
 
-#: templates/admin/order-metabox.php:242
+#: templates/admin/order-metabox.php:221
 msgid "Count"
 msgstr ""
 
 #. translators: %s: dimension unit
-#: templates/admin/order-metabox.php:262
+#: templates/admin/order-metabox.php:241
 #, php-format
 msgid "Length (%s)"
 msgstr ""
 
 #. translators: %s: dimension unit
-#: templates/admin/order-metabox.php:282
+#: templates/admin/order-metabox.php:261
 #, php-format
 msgid "Width (%s)"
 msgstr ""
 
 #. translators: %s: dimension unit
-#: templates/admin/order-metabox.php:302
+#: templates/admin/order-metabox.php:281
 #, php-format
 msgid "Height (%s)"
 msgstr ""
 
-#: templates/admin/order-metabox.php:320
+#: templates/admin/order-metabox.php:299
 msgid "Shipment contents"
 msgstr ""
 
-#: templates/admin/order-metabox.php:333
+#: templates/admin/order-metabox.php:312
 msgid "Cash on delivery is calculated automatically from the WooCommerce order totals and carrier payer settings."
 msgstr ""
 
-#: templates/admin/order-metabox.php:342
+#: templates/admin/order-metabox.php:321
 msgid "Declared Value"
 msgstr ""
 
-#: templates/admin/order-metabox.php:370
+#: templates/admin/order-metabox.php:349
 msgid "Note"
 msgstr ""
 
 #. translators: %s: URL to edit the order shipping address
-#: templates/admin/order-metabox.php:390
+#: templates/admin/order-metabox.php:369
 #, php-format
 msgid "These fields mirror the order's shipping address. To change the recipient, <a href=\"%s\">edit the order shipping address</a> and reload this page."
 msgstr ""
 
-#: templates/admin/order-metabox.php:427
+#: templates/admin/order-metabox.php:406
 msgid "Address"
 msgstr ""
 
-#: templates/admin/order-metabox.php:617
-#: templates/admin/order-metabox.php:745
+#: templates/admin/order-metabox.php:596
+#: templates/admin/order-metabox.php:724
 msgid "Shipment Content Description"
 msgstr ""
 
-#: templates/admin/order-metabox.php:634
-#: templates/admin/order-metabox.php:762
+#: templates/admin/order-metabox.php:613
+#: templates/admin/order-metabox.php:741
 msgid "Insurance"
 msgstr ""
 
-#: templates/admin/order-metabox.php:677
-#: templates/admin/order-metabox.php:811
+#: templates/admin/order-metabox.php:656
+#: templates/admin/order-metabox.php:790
 msgid "Unit Value"
 msgstr ""
 
-#: templates/admin/order-metabox.php:696
-#: templates/admin/order-metabox.php:830
+#: templates/admin/order-metabox.php:675
+#: templates/admin/order-metabox.php:809
 msgid "Quantity"
 msgstr ""
 
-#: templates/admin/order-metabox.php:715
-#: templates/admin/order-metabox.php:849
+#: templates/admin/order-metabox.php:694
+#: templates/admin/order-metabox.php:828
 msgid "External Shipping Cost"
 msgstr ""
 
-#: templates/admin/order-metabox.php:770
+#: templates/admin/order-metabox.php:749
 msgid "No COD method"
 msgstr ""
 
-#: templates/admin/order-metabox.php:885
+#: templates/admin/order-metabox.php:876
+msgid "Leave empty to use the warehouse configured in Sameday settings."
+msgstr ""
+
+#: templates/admin/order-metabox.php:881
+msgid "Use account default"
+msgstr ""
+
+#: templates/admin/order-metabox.php:895
 msgid "Driver Observation"
 msgstr ""
 
-#: templates/admin/order-metabox.php:894
+#: templates/admin/order-metabox.php:904
 msgid "Internal Reference"
 msgstr ""
 
-#: templates/admin/order-metabox.php:904
+#: templates/admin/order-metabox.php:914
 msgid "COD on Returns"
 msgstr ""
 
-#: templates/admin/order-metabox.php:922
+#: templates/admin/order-metabox.php:932
 msgid "Insured Value"
 msgstr ""
 
-#: templates/admin/order-metabox.php:940
+#: templates/admin/order-metabox.php:950
 msgid "Third-party Pickup"
 msgstr ""
 
-#: templates/admin/order-metabox.php:958
+#: templates/admin/order-metabox.php:968
 msgid "Last-mile Locker ID"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1007
+#: templates/admin/order-metabox.php:1017
 msgid "Service"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1017
+#: templates/admin/order-metabox.php:1027
 msgid "Rate"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1033
+#: templates/admin/order-metabox.php:1043
 msgid "Tracking"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1035
-#: templates/admin/order-metabox.php:1037
-#: templates/myaccount/tracking-timeline.php:41
+#: templates/admin/order-metabox.php:1045
+#: templates/admin/order-metabox.php:1047
+#: templates/myaccount/tracking-timeline.php:42
 msgid "Refresh"
 msgstr ""
 
 #. translators: %d: number of hidden tracking events.
-#: templates/admin/order-metabox.php:1105
+#: templates/admin/order-metabox.php:1120
 #, php-format
 msgid "Show all events (%d)"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1117
-msgid "Create Return"
-msgstr ""
-
-#: templates/admin/order-metabox.php:1121
-msgid "Return Reason"
-msgstr ""
-
-#: templates/admin/order-metabox.php:1122
-msgid "Why is this being returned?"
-msgstr ""
-
-#: templates/admin/order-metabox.php:1125
-msgid "Notes"
-msgstr ""
-
-#: templates/admin/order-metabox.php:1126
-msgid "Optional notes"
-msgstr ""
-
-#: templates/admin/order-metabox.php:1129
-msgid "Submit Return"
-msgstr ""
-
-#: templates/admin/order-metabox.php:1135
-#: templates/admin/order-metabox.php:1148
+#: templates/admin/order-metabox.php:1131
 msgid "Return Tracking"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1139
-#: templates/admin/order-metabox.php:1160
-msgid "Download Return Label"
-msgstr ""
-
-#: templates/admin/order-metabox.php:1152
+#: templates/admin/order-metabox.php:1135
 msgid "Copy"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1156
+#: templates/admin/order-metabox.php:1139
 msgid "Return Created"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1198
+#: templates/admin/order-metabox.php:1143
+msgid "Download Return Label"
+msgstr ""
+
+#: templates/admin/order-metabox.php:1181
 msgid "View plans"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1213
+#: templates/admin/order-metabox.php:1196
 msgid "Pricing rule:"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1229
+#: templates/admin/order-metabox.php:1212
 msgid "Create Shipment"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1233
+#: templates/admin/order-metabox.php:1216
 msgid "Recalculate"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1239
-#: templates/admin/order-metabox.php:1251
+#: templates/admin/order-metabox.php:1222
+#: templates/admin/order-metabox.php:1234
 msgid "Cancel Shipment"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1244
+#: templates/admin/order-metabox.php:1227
 msgid "Generate Label"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1267
+#: templates/admin/order-metabox.php:1250
 msgid "Download Label"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1276
+#: templates/admin/order-metabox.php:1259
 msgid "View in Carrier Admin"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1282
+#: templates/admin/order-metabox.php:1265
 msgid "Create New Shipment"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1298
+#: templates/admin/order-metabox.php:1281
 msgid "Shipping Price Changed"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1308
+#: templates/admin/order-metabox.php:1291
 msgid "Current"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1312
+#: templates/admin/order-metabox.php:1295
 msgid "New"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1316
+#: templates/admin/order-metabox.php:1299
 msgid "Difference"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1324
+#: templates/admin/order-metabox.php:1307
 msgid "How to handle the price difference:"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1326
+#: templates/admin/order-metabox.php:1309
 msgid "Update order total"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1331
+#: templates/admin/order-metabox.php:1314
 msgid "Absorb (merchant keeps difference)"
 msgstr ""
 
-#: templates/admin/order-metabox.php:1342
+#: templates/admin/order-metabox.php:1325
 msgid "Apply Change"
 msgstr ""
 
@@ -4805,55 +4840,63 @@ msgstr ""
 msgid "Send request"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:22
+#: templates/admin/partials/connection-panel.php:25
 msgid "Connection Status"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:33
+#: templates/admin/partials/connection-panel.php:35
+msgid "API rollout hotfix active"
+msgstr ""
+
+#: templates/admin/partials/connection-panel.php:37
+msgid "API rollout pilot active"
+msgstr ""
+
+#: templates/admin/partials/connection-panel.php:47
 msgid "Account"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:43
+#: templates/admin/partials/connection-panel.php:57
 msgid "Domain"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:53
+#: templates/admin/partials/connection-panel.php:67
 msgid "Plan"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:63
+#: templates/admin/partials/connection-panel.php:77
 msgid "Shipments"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:77
+#: templates/admin/partials/connection-panel.php:91
 msgid "API endpoint"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:84
+#: templates/admin/partials/connection-panel.php:98
 msgid "via SHIPBG_API_URL constant"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:86
+#: templates/admin/partials/connection-panel.php:100
 msgid "via shipbg_api_url filter"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:88
+#: templates/admin/partials/connection-panel.php:102
 msgid "production default"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:104
+#: templates/admin/partials/connection-panel.php:118
 msgid "Upgrade to Growth"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:112
+#: templates/admin/partials/connection-panel.php:136
 msgid "Manage Subscription"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:122
+#: templates/admin/partials/connection-panel.php:146
 msgid "Connect to ShipBG"
 msgstr ""
 
-#: templates/admin/partials/connection-panel.php:131
+#: templates/admin/partials/connection-panel.php:155
 msgid "Re-run setup wizard"
 msgstr ""
 
@@ -4986,7 +5029,7 @@ msgid "Choose carriers"
 msgstr ""
 
 #: templates/admin/setup-wizard.php:18
-#: templates/admin/setup-wizard.php:99
+#: templates/admin/setup-wizard.php:100
 msgid "Authenticate carriers"
 msgstr ""
 
@@ -5014,95 +5057,95 @@ msgstr ""
 msgid "Connect your store to ShipBG. You can review the account below and disconnect if the wrong one is linked before continuing."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:84
+#: templates/admin/setup-wizard.php:85
 msgid "Choose your carriers"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:86
+#: templates/admin/setup-wizard.php:87
 msgid "Select the carriers you plan to use. You can configure them in the next step."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:91
+#: templates/admin/setup-wizard.php:92
 msgid "Please select at least one carrier."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:101
+#: templates/admin/setup-wizard.php:102
 msgid "Enter the credentials for each carrier and press Save &amp; test. Sender addresses and carrier sender choices are configured on the next screen."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:106
+#: templates/admin/setup-wizard.php:107
 msgid "Already-configured carriers show as untested until you re-verify them. Click “Re-test” on each carrier to confirm it can fetch live rates — then you can continue. If a carrier won't verify, go back and remove it."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:114
+#: templates/admin/setup-wizard.php:115
 msgid "Configure sender information"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:116
+#: templates/admin/setup-wizard.php:117
 msgid "Add the sender contact details for each authenticated carrier account, then choose any required sender contract, profile, warehouse, or office."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:120
+#: templates/admin/setup-wizard.php:121
 msgid "Complete sender information and carrier sender selections for every selected carrier before continuing."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:128
+#: templates/admin/setup-wizard.php:129
 msgid "Almost there!"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:130
+#: templates/admin/setup-wizard.php:131
 msgid "We're running a final check to make sure your store is ready to ship."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:136
+#: templates/admin/setup-wizard.php:137
 msgid "Live rate verification"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:138
+#: templates/admin/setup-wizard.php:139
 msgid "We're running real shipping-rate calculations against every carrier you just configured to make sure your checkout will work for customers. We hit each carrier's API from its carrier-specific sender to a domestic, an EU and an international destination — the same path your checkout takes, so anything you see here is what your customers would experience."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:144
+#: templates/admin/setup-wizard.php:145
 msgid "No carrier returned a rate. Fix the errors above and click \"Run again\" before continuing."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:147
+#: templates/admin/setup-wizard.php:148
 msgid "Run again"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:150
+#: templates/admin/setup-wizard.php:151
 msgid "Debug — raw request &amp; response (for support)"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:161
+#: templates/admin/setup-wizard.php:162
 msgid "You're all set!"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:163
+#: templates/admin/setup-wizard.php:164
 msgid "Your store is ready to ship with ShipBG. Manage carriers, pricing rules, routing, defaults and credentials from the plugin settings."
 msgstr ""
 
-#: templates/admin/setup-wizard.php:167
+#: templates/admin/setup-wizard.php:168
 msgid "Go to carrier settings"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:168
+#: templates/admin/setup-wizard.php:169
 msgid "Pricing rules"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:169
+#: templates/admin/setup-wizard.php:170
 msgid "Carrier routing"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:177
+#: templates/admin/setup-wizard.php:178
 msgid "Stuck? Request a callback"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:180
+#: templates/admin/setup-wizard.php:181
 msgid "Back"
 msgstr ""
 
-#: templates/admin/setup-wizard.php:181
+#: templates/admin/setup-wizard.php:182
 msgid "Next"
 msgstr ""
 
@@ -5151,16 +5194,16 @@ msgid "Track Your Shipment"
 msgstr ""
 
 #. translators: %s: Carrier name
-#: templates/myaccount/tracking-timeline.php:31
+#: templates/myaccount/tracking-timeline.php:32
 #, php-format
 msgid "Shipment via %s"
 msgstr ""
 
-#: templates/myaccount/tracking-timeline.php:33
+#: templates/myaccount/tracking-timeline.php:34
 msgid "Shipment Tracking"
 msgstr ""
 
-#: templates/myaccount/tracking-timeline.php:46
+#: templates/myaccount/tracking-timeline.php:47
 msgid "No tracking events available yet."
 msgstr ""
 

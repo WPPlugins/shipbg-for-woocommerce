@@ -56,13 +56,19 @@ class LabelEndpoint extends RestController {
 					'callback'            => array( $this, 'generate_label' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 					'args'                => array(
-						'id'     => array(
+						'id'           => array(
 							'required'          => true,
 							'type'              => 'string',
 							'description'       => __( 'Shipment ID.', 'shipbg-for-woocommerce' ),
 							'sanitize_callback' => 'sanitize_text_field',
 						),
-						'format' => array(
+						'label_format' => array(
+							'required'          => false,
+							'type'              => 'string',
+							'description'       => __( 'Carrier-specific label render for this print (e.g. A4, A6, zpl). Omit to use the account default.', 'shipbg-for-woocommerce' ),
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'format'       => array(
 							'required'          => false,
 							'type'              => 'string',
 							'default'           => 'pdf',
@@ -161,8 +167,10 @@ class LabelEndpoint extends RestController {
 			$label_service = new LabelService( $client );
 
 			// The backend shipment owns its courier account; sending one from
-			// WooCommerce could only ever disagree with it.
-			$label = $label_service->generate( $shipment_id );
+			// WooCommerce could only ever disagree with it. The label format is
+			// different: it is a per-print merchant choice, so it travels.
+			$label_format = $this->sanitize_string( $request->get_param( 'label_format' ) );
+			$label        = $label_service->generate( $shipment_id, $label_format );
 
 			$this->project_lifecycle_meta_for_shipment( $shipment_id, $label );
 

@@ -3,7 +3,7 @@
  * Plugin Name: ShipBG for WooCommerce
  * Plugin URI: https://shipbg.com
  * Description: Shipping integration for WooCommerce with ShipBG
- * Version: 1.8.3
+ * Version: 1.8.4
  * Author: SK Software
  * Author URI: https://sk-soft.net
  * License: GPL v2 or later
@@ -11,10 +11,10 @@
  * Text Domain: shipbg-for-woocommerce
  * Domain Path: /languages
  * WC requires at least: 8.0
- * WC tested up to: 10.7
+ * WC tested up to: 10.8
  * Requires PHP: 7.4
  * Requires at least: 5.0
- * Tested up to: 7.0
+ * Tested up to: 7.1
  * Requires Plugins: woocommerce
  *
  * @package ShipBG\WooCommerce
@@ -23,7 +23,7 @@
 defined( 'ABSPATH' ) || exit;
 
 // Define plugin constants.
-define( 'SHIPBG_VERSION', '1.8.3' );
+define( 'SHIPBG_VERSION', '1.8.4' );
 define( 'SHIPBG_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SHIPBG_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SHIPBG_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );

@@ -61,8 +61,13 @@ body.shipbg-checkout-enhanced .shipbg-address-after-picker .form-row {
 	box-sizing: border-box;
 	float: none;
 	margin: 0;
+	order: 6;
 	padding: 0;
 	width: 100%;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper .form-row-wide {
+	grid-column: 1 / -1;
 }
 
 body.shipbg-checkout-enhanced #billing_email_field,
@@ -91,12 +96,30 @@ body.shipbg-checkout-enhanced #billing_country_field {
 	order: 5;
 }
 
-body.shipbg-checkout-enhanced form.woocommerce-checkout label {
+body.shipbg-checkout-enhanced form.woocommerce-checkout .form-row > label:not(.checkbox):not(.woocommerce-form__label-for-checkbox) {
 	display: block;
 	font-size: 0.9rem;
 	font-weight: 500;
 	line-height: 1.35;
 	margin: 0 0 6px;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper .form-row > label.checkbox,
+body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper .form-row > label.woocommerce-form__label-for-checkbox {
+	align-items: center;
+	display: inline-flex;
+	gap: 6px;
+	margin: 0;
+}
+
+body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper .form-row > label.checkbox > input[type="checkbox"],
+body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper .form-row > label.woocommerce-form__label-for-checkbox > input[type="checkbox"] {
+	flex: 0 0 auto;
+	height: 16px;
+	margin: 0;
+	opacity: 1;
+	position: static;
+	width: 16px;
 }
 
 body.shipbg-checkout-enhanced form.woocommerce-checkout label .required {
@@ -132,16 +155,16 @@ body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot:empty {
 	display: none;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods {
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods {
 	display: grid;
 	gap: 12px;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 	list-style: none;
 	margin: 0;
 	padding: 0;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods li {
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li {
 	align-items: center;
 	border: 1px solid;
 	border-radius: 6px;
@@ -158,45 +181,65 @@ body.shipbg-checkout-enhanced .woocommerce-shipping-methods li {
 	transition: outline-width 120ms ease, transform 120ms ease;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods li:has(input:checked) {
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:has(input:checked) {
 	outline: 2px solid currentcolor;
 	outline-offset: -2px;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods input[type="radio"] {
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods input[type="radio"] {
 	align-self: center;
+	display: block;
 	grid-column: 1;
 	grid-row: 1;
 	height: 18px;
 	margin: 0;
+	opacity: 1;
 	position: static;
 	width: 18px;
+	z-index: auto;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods input[type="radio"]:focus-visible + label {
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > :has(> input[type="radio"] + label) {
+	display: contents;
+	padding: 0;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > :has(> input[type="radio"] + label) > label::before,
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > :has(> input[type="radio"] + label) > label::after {
+	content: none;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods input[type="radio"]:focus-visible + label {
 	outline: 2px solid currentcolor;
 	outline-offset: 3px;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label {
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > label,
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > :has(> input[type="radio"] + label) > label {
 	align-self: center;
+	box-sizing: border-box;
 	cursor: pointer;
 	display: grid;
+	float: none;
 	font-size: 0.96rem;
 	font-weight: 500;
 	gap: 6px 12px;
 	grid-column: 3;
-	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-columns: minmax(0, 1fr) max-content;
 	grid-row: 1;
 	line-height: 1.25;
 	margin: 0;
 	min-width: 0;
+	width: 100%;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label .amount,
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label .woocommerce-Price-amount,
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > label .amount,
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > label .woocommerce-Price-amount,
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > :has(> input[type="radio"] + label) > label .amount,
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > :has(> input[type="radio"] + label) > label .woocommerce-Price-amount,
 body.shipbg-checkout-enhanced .shipbg-enhanced-rate-price {
 	display: inline-block;
+	float: none;
 	font-size: 0.88rem;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
@@ -205,7 +248,8 @@ body.shipbg-checkout-enhanced .shipbg-enhanced-rate-price {
 	white-space: nowrap;
 }
 
-body.shipbg-checkout-enhanced .woocommerce-shipping-methods li:not(:has(.shipbg-rate-extras)) > label {
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:not(:has(.shipbg-rate-extras)) > label,
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:not(:has(.shipbg-rate-extras)) > :has(> input[type="radio"] + label) > label {
 	grid-column: 2 / -1;
 }
 
@@ -215,12 +259,14 @@ body.shipbg-checkout-enhanced .shipbg-rate-extras {
 
 body.shipbg-checkout-enhanced .shipbg-rate-extras__icon {
 	align-self: center;
+	float: none;
 	grid-column: 2;
 	grid-row: 1;
 	height: auto;
 	justify-self: center;
 	max-height: 32px;
 	max-width: 32px;
+	margin: 0;
 	object-fit: contain;
 	width: 32px;
 }
@@ -534,6 +580,19 @@ body.shipbg-checkout-enhanced #place_order {
 		position: sticky;
 		top: 24px;
 	}
+
+	/* Some themes own both columns inside their direct #customer_details row. */
+	body.shipbg-checkout-enhanced form.woocommerce-checkout:has(> #customer_details #order_review) {
+		display: block;
+	}
+
+	body.shipbg-checkout-enhanced.woocommerce-checkout form.woocommerce-checkout > #customer_details,
+	body.shipbg-checkout-enhanced.woocommerce-checkout form.woocommerce-checkout > #order_review_heading,
+	body.shipbg-checkout-enhanced.woocommerce-checkout form.woocommerce-checkout > #order_review {
+		float: none;
+		max-width: none;
+		width: 100%;
+	}
 }
 
 @media ( max-width: 899px ) {
@@ -561,20 +620,22 @@ body.shipbg-checkout-enhanced #place_order {
 		grid-column: 1;
 	}
 
-	body.shipbg-checkout-enhanced .woocommerce-shipping-methods {
+	body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods {
 		gap: 9px;
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	body.shipbg-checkout-enhanced .woocommerce-shipping-methods li {
+	body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li {
 		align-items: center;
 		grid-template-columns: 18px 34px minmax(0, 1fr);
 		padding: 11px 12px;
 		text-align: left;
 	}
 
-	body.shipbg-checkout-enhanced .woocommerce-shipping-methods li > label,
-	body.shipbg-checkout-enhanced .woocommerce-shipping-methods li:not(:has(.shipbg-rate-extras)) > label {
+	body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > label,
+	body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li > :has(> input[type="radio"] + label) > label,
+	body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:not(:has(.shipbg-rate-extras)) > label,
+	body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:not(:has(.shipbg-rate-extras)) > :has(> input[type="radio"] + label) > label {
 		grid-column: 3;
 		grid-row: 1;
 	}
