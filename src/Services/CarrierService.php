@@ -30,24 +30,6 @@ use ShipBG\WooCommerce\API\Exceptions\ApiException;
 class CarrierService {
 
 	/**
-	 * Option name for the carrier slugs allowed to appear in checkout.
-	 *
-	 * Empty/missing means legacy behavior: all active carrier accounts may quote.
-	 *
-	 * @var string
-	 */
-	public const OPTION_CHECKOUT_CARRIERS = 'shipbg_checkout_enabled_carriers';
-
-	/**
-	 * Option name for storing carrier account UUID mappings.
-	 *
-	 * Maps carrier slug to ShipBG account UUID.
-	 * Example: ['econt' => 'uuid-here', 'speedy' => 'uuid-here']
-	 *
-	 * @var string
-	 */
-
-	/**
 	 * Supported carrier slugs mapped to display names.
 	 *
 	 * @var array<string, string>
@@ -1015,17 +997,6 @@ class CarrierService {
 		}
 
 		return array_values( array_unique( $normalized ) );
-	}
-
-	/**
-	 * Read the checkout carrier allow-list.
-	 *
-	 * @return array<int, string>
-	 */
-	public static function get_checkout_enabled_carriers(): array {
-		$stored = get_option( self::OPTION_CHECKOUT_CARRIERS, array() );
-
-		return is_array( $stored ) ? self::normalize_carrier_slugs( $stored ) : array();
 	}
 
 	/**

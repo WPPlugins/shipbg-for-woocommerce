@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Services\Money;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -50,6 +52,8 @@ class CODHandler {
 	 * @param array<string, mixed> $shipment_data The shipment data array.
 	 * @param \WC_Order            $order         The WooCommerce order instance.
 	 *
+	 * @throws \InvalidArgumentException When a manual amount is supplied for a non-COD order.
+	 *
 	 * @return array<string, mixed> Modified shipment data with COD order facts.
 	 */
 	public function add_cod_to_shipment( $shipment_data, $order ) {
@@ -59,15 +63,28 @@ class CODHandler {
 			$order
 		);
 
+		$manual_cod_amount = $shipment_data['options']['cod_amount'] ?? null;
+		$has_manual_amount = is_numeric( $manual_cod_amount ) && (int) $manual_cod_amount > 0;
+
+		if ( $is_cod && $has_manual_amount ) {
+			unset( $shipment_data['cod'] );
+
+			return $shipment_data;
+		}
+
+		if ( ! $is_cod && $has_manual_amount ) {
+			throw new \InvalidArgumentException(
+				esc_html__( 'A manual cash on delivery amount can only be used for a cash on delivery order.', 'shipbg-for-woocommerce' )
+			);
+		}
+
 		if ( $is_cod ) {
 			$paid_amount = $order->get_meta( '_paid_amount' );
 
 			$shipment_data['cod'] = array(
-				'order_total'    => $this->to_minor_units( $order->get_total() ),
-				'shipping_total' => $this->to_minor_units(
-					(float) $order->get_shipping_total() + (float) $order->get_shipping_tax()
-				),
-				'paid_amount'    => $this->to_minor_units( is_numeric( $paid_amount ) ? $paid_amount : 0 ),
+				'order_total'    => Money::from_store_amount( $order->get_total() ),
+				'shipping_total' => Money::from_store_sum( $order->get_shipping_total(), $order->get_shipping_tax() ),
+				'paid_amount'    => Money::from_store_amount( is_numeric( $paid_amount ) ? $paid_amount : 0 ),
 				'currency'       => (string) $order->get_currency(),
 			);
 		} else {
@@ -80,14 +97,27 @@ class CODHandler {
 	}
 
 	/**
-	 * Convert a WooCommerce major-unit monetary value to API minor units.
+	 * Whether the order still has an amount to collect on delivery.
 	 *
-	 * @since 1.0.0
+	 * Mirrors the facts sent in `cod` (same `shipbg_is_cod_order` filter, same
+	 * minor-unit rounding): the backend treats an order as cash on delivery
+	 * exactly when order total - paid amount is positive, so shipping that is
+	 * still owed counts. Only a fully paid order is prepaid.
 	 *
-	 * @param mixed $amount Monetary value from WooCommerce.
-	 * @return int
+	 * @since 1.9.0
+	 *
+	 * @param \WC_Order $order The WooCommerce order instance.
+	 * @return bool
 	 */
-	private function to_minor_units( $amount ) {
-		return (int) round( (float) $amount * 100 );
+	public static function has_amount_to_collect( \WC_Order $order ): bool {
+		$is_cod = apply_filters( 'shipbg_is_cod_order', $order->get_payment_method() === 'cod', $order );
+		if ( ! $is_cod ) {
+			return false;
+		}
+
+		$paid_amount = $order->get_meta( '_paid_amount' );
+
+		return Money::from_store_amount( $order->get_total() )
+			- Money::from_store_amount( is_numeric( $paid_amount ) ? $paid_amount : 0 ) > 0;
 	}
 }

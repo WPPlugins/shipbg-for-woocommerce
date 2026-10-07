@@ -84,6 +84,23 @@ class RateSnapshot {
 	}
 
 	/**
+	 * Whether the order's stored quote was priced by a pricing rule.
+	 *
+	 * Mirrors the backend rule: `rate_source` is `pricing_rule` AND at least one
+	 * rule was actually applied.
+	 *
+	 * @param WC_Order $order The WooCommerce order instance.
+	 * @return bool
+	 */
+	public static function is_pricing_rule_rate( WC_Order $order ): bool {
+		$snapshot = self::get_snapshot( $order );
+
+		return null !== $snapshot
+			&& isset( $snapshot['rate_source'] ) && 'pricing_rule' === $snapshot['rate_source']
+			&& ! empty( $snapshot['applied_rules'] ) && is_array( $snapshot['applied_rules'] );
+	}
+
+	/**
 	 * Checks if the shipping rate is intentionally zero due to a pricing rule.
 	 *
 	 * @param WC_Order $order The WooCommerce order instance.

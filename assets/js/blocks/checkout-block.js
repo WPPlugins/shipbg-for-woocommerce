@@ -174,6 +174,32 @@ const selectedShipbgRateCarrier = ( cartData ) => {
 	return '';
 };
 
+/**
+ * The carrier's reason when the selected ShipBG rate was refused for the
+ * current address (server-owned: `extensions.shipbg.unavailable_rates`).
+ *
+ * @param {Object} cartData         Cart store data.
+ * @param {Object} unavailableRates `rate_id => notice` map from the extension payload.
+ * @return {string} Empty when the selected rate is orderable.
+ */
+const selectedRateUnavailableNotice = ( cartData, unavailableRates ) => {
+	const map =
+		unavailableRates && typeof unavailableRates === 'object'
+			? unavailableRates
+			: {};
+	const packages = cartData?.shippingRates || [];
+	for ( const pkg of packages ) {
+		const rates = pkg?.shipping_rates || [];
+		const selected = rates.find( ( rate ) => rate?.selected );
+		const notice = map[ stripRateInstance( selected?.rate_id ) ];
+		if ( typeof notice === 'string' && notice ) {
+			return notice;
+		}
+	}
+
+	return '';
+};
+
 const currentCustomerAddress = () => {
 	const customer = dataSelect( 'wc/store/cart' )?.getCustomerData?.() || {};
 	return customer.shippingAddress || customer.billingAddress || {};
@@ -253,6 +279,7 @@ const LAYOUT_CSS =
 	'.wc-block-components-shipping-rates-control{display:flex;flex-direction:column;position:relative;}' +
 	'.shipbg-toggle{order:-2;margin-bottom:12px;}' +
 	'.shipbg-finder{order:-1;margin-bottom:12px;}' +
+	'.shipbg-rate-unavailable{order:1;margin-top:12px;}' +
 	'.wc-block-components-shipping-rates-control__package{order:0;}' +
 	'.shipbg-toggle .wc-block-components-radio-control{display:flex;flex-direction:row;gap:12px;}' +
 	'.shipbg-toggle .wc-block-components-radio-control__option{flex:1;margin:0;}';
@@ -331,6 +358,15 @@ const ShipBGCheckoutBlock = () => {
 	const serverDeliveryType = normalizeDeliveryType( shipbgExtension.delivery_type );
 	const savedPoint = shipbgExtension.selected_pickup_point || null;
 	const isFallback = Boolean( shipbgExtension.is_fallback );
+	const unavailableRates = shipbgExtension.unavailable_rates || {};
+	const unavailableNotice = useSelect(
+		( select ) => {
+			const cartStore = select( 'wc/store/cart' );
+			const cartData = cartStore?.getCartData?.() || {};
+			return selectedRateUnavailableNotice( cartData, unavailableRates );
+		},
+		[ unavailableRates ]
+	);
 
 	// ── native shipping-rate "busy" flag ────────────────────────────────────
 	const rateSelecting = useSelect( ( select ) => {
@@ -1031,6 +1067,20 @@ const ShipBGCheckoutBlock = () => {
 					] }
 				/>
 			</div>
+
+			{ /* The selected rate was refused by the carrier for this address: keep it
+			     selected (server keeps the rate id), explain why, block "Place order". */ }
+			{ unavailableNotice && (
+				<div
+					className="shipbg-rate-unavailable wc-block-components-notice-banner is-error"
+					data-testid="shipbg-rate-unavailable"
+					role="alert"
+				>
+					<div className="wc-block-components-notice-banner__content">
+						{ unavailableNotice }
+					</div>
+				</div>
+			) }
 
 			{ /* Office finder — only while "to pickup point" is active. */ }
 			{ 'pickup_point' === deliveryType && (

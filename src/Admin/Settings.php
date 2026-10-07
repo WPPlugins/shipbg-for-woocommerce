@@ -49,6 +49,7 @@ class Settings extends \WC_Settings_Page {
 		parent::__construct();
 
 		add_action( 'woocommerce_admin_field_shipbg_connection', array( $this, 'render_connection_field' ) );
+		add_filter( 'woocommerce_admin_settings_sanitize_option', array( FallbackRateAmountSanitizer::class, 'sanitize' ), 10, 3 );
 		add_action( 'admin_init', array( $this, 'maybe_redirect_to_wizard' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
 
@@ -222,14 +223,6 @@ class Settings extends \WC_Settings_Page {
 			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
 		);
 
-		$currency_options = array(
-			'EUR' => 'EUR',
-			'BGN' => 'BGN',
-			'GBP' => 'GBP',
-			'USD' => 'USD',
-			'RON' => 'RON',
-		);
-
 		$fields = array(
 			array(
 				'title' => __( 'Fallback Rates', 'shipbg-for-woocommerce' ),
@@ -262,7 +255,7 @@ class Settings extends \WC_Settings_Page {
 				'css'               => 'width: 8em;',
 				'custom_attributes' => array(
 					'inputmode' => 'decimal',
-					'pattern'   => '[0-9]+([.][0-9]+)?',
+					'pattern'   => '[0-9]+([.][0-9]{1,2})?',
 				),
 			);
 			$fields[] = array(
@@ -273,7 +266,7 @@ class Settings extends \WC_Settings_Page {
 				'css'               => 'width: 8em;',
 				'custom_attributes' => array(
 					'inputmode' => 'decimal',
-					'pattern'   => '[0-9]+([.][0-9]+)?',
+					'pattern'   => '[0-9]+([.][0-9]{1,2})?',
 				),
 			);
 			$fields[] = array(
@@ -281,14 +274,6 @@ class Settings extends \WC_Settings_Page {
 				'type'    => 'checkbox',
 				'id'      => 'shipbg_fallback_' . $slug . '_pickup_enabled',
 				'default' => 'no',
-			);
-			$fields[] = array(
-				'title'   => __( 'Currency', 'shipbg-for-woocommerce' ),
-				'type'    => 'select',
-				'id'      => 'shipbg_fallback_' . $slug . '_currency',
-				'default' => 'EUR',
-				'options' => $currency_options,
-				'css'     => 'width: 6em;',
 			);
 		}
 
@@ -402,8 +387,8 @@ class Settings extends \WC_Settings_Page {
 					'type'              => 'number',
 					'default'           => '20',
 					'custom_attributes' => array(
-						'min'  => '1',
-						'step' => '1',
+						'min'  => '0',
+						'step' => 'any',
 					),
 					'css'               => 'width: 80px;',
 					'desc_tip'          => true,
@@ -419,8 +404,8 @@ class Settings extends \WC_Settings_Page {
 					'type'              => 'number',
 					'default'           => '15',
 					'custom_attributes' => array(
-						'min'  => '1',
-						'step' => '1',
+						'min'  => '0',
+						'step' => 'any',
 					),
 					'css'               => 'width: 80px;',
 					'desc_tip'          => true,
@@ -436,8 +421,8 @@ class Settings extends \WC_Settings_Page {
 					'type'              => 'number',
 					'default'           => '10',
 					'custom_attributes' => array(
-						'min'  => '1',
-						'step' => '1',
+						'min'  => '0',
+						'step' => 'any',
 					),
 					'css'               => 'width: 80px;',
 					'desc_tip'          => true,
@@ -844,7 +829,23 @@ class Settings extends \WC_Settings_Page {
 			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
 		);
 
-		$currency_options = array( 'EUR', 'BGN', 'GBP', 'USD', 'RON' );
+		$shop_currency = (string) get_woocommerce_currency();
+
+		// A saved price that no longer parses is skipped at checkout, which
+		// silently removes that carrier's outage safety net: say so here.
+		$unparsable = FallbackRateAmountSanitizer::find_unparsable_saved_amounts( array_keys( $carriers ) );
+		if ( array() !== $unparsable ) {
+			// Plain styled div, NOT a WP `.notice` (see the coming-soon banner note in output()).
+			echo '<div class="shipbg-fallback-invalid-amount" role="alert" style="margin: 0 0 12px; padding: 10px 16px; border-left: 4px solid #d63638; background: #fcf0f1;"><p style="margin: 0;">';
+			echo esc_html(
+				sprintf(
+					/* translators: %s: comma-separated option ids of the invalid fallback prices. */
+					__( 'Some saved fallback prices are not valid amounts and are NOT offered at checkout: %s. Enter a non-negative number with at most two decimals.', 'shipbg-for-woocommerce' ),
+					implode( ', ', $unparsable )
+				)
+			);
+			echo '</p></div>';
+		}
 
 		echo '<h2>' . esc_html__( 'Fallback Rates', 'shipbg-for-woocommerce' ) . '</h2>';
 		echo '<p class="description" style="max-width: 780px;">';
@@ -852,36 +853,61 @@ class Settings extends \WC_Settings_Page {
 			'Guaranteed rate to offer when the live rate calculation fails for all carriers. When any fallback below is enabled AND the backend returns no rates, the plugin registers a flat shipping option per enabled carrier so the customer can still complete checkout. Prices are per-package, entered in major currency units (e.g. 5.50).',
 			'shipbg-for-woocommerce'
 		);
+		echo ' ';
+		echo esc_html(
+			sprintf(
+				/* translators: %s: store currency code, e.g. BGN. */
+				__( 'Prices are in your store currency (%s).', 'shipbg-for-woocommerce' ),
+				$shop_currency
+			)
+		);
 		echo '</p>';
 
 		foreach ( $carriers as $slug => $label ) {
-			$enabled_id  = 'shipbg_fallback_' . $slug . '_enabled';
-			$amount_id   = 'shipbg_fallback_' . $slug . '_amount';
-			$currency_id = 'shipbg_fallback_' . $slug . '_currency';
+			$enabled_id = 'shipbg_fallback_' . $slug . '_enabled';
+			$amount_id  = 'shipbg_fallback_' . $slug . '_amount';
 
-			$enabled  = 'yes' === get_option( $enabled_id, 'no' );
-			$amount   = (string) get_option( $amount_id, '' );
-			$currency = (string) get_option( $currency_id, 'EUR' );
+			$enabled         = 'yes' === get_option( $enabled_id, 'no' );
+			$amount          = (string) get_option( $amount_id, '' );
+			$legacy_currency = (string) get_option( 'shipbg_fallback_' . $slug . '_currency', '' );
 
 			$pickup_enabled_id = 'shipbg_fallback_' . $slug . '_pickup_enabled';
 			$pickup_amount_id  = 'shipbg_fallback_' . $slug . '_pickup_amount';
 			$pickup_enabled    = 'yes' === get_option( $pickup_enabled_id, 'no' );
 			$pickup_amount     = (string) get_option( $pickup_amount_id, '' );
 
-			echo '<div class="shipbg-fallback-card">';
+			echo '<div class="shipbg-fallback-card" data-carrier="' . esc_attr( $slug ) . '">';
 
 			// Card header: carrier name + the currency that applies to BOTH prices below.
 			echo '<div class="shipbg-fallback-card__head">';
 			echo '<strong class="shipbg-fallback-card__name">' . esc_html( $label ) . '</strong>';
-			echo '<label class="shipbg-fallback-card__currency">';
-			echo esc_html__( 'Currency', 'shipbg-for-woocommerce' ) . ' ';
-			echo '<select name="' . esc_attr( $currency_id ) . '">';
-			foreach ( $currency_options as $code ) {
-				echo '<option value="' . esc_attr( $code ) . '"' . selected( $currency, $code, false ) . '>' . esc_html( $code ) . '</option>';
-			}
-			echo '</select>';
-			echo '</label>';
+			echo '<span class="shipbg-fallback-card__currency">';
+			echo esc_html(
+				sprintf(
+					/* translators: %s: store currency code, e.g. BGN. */
+					__( 'Currency: %s (store currency)', 'shipbg-for-woocommerce' ),
+					$shop_currency
+				)
+			);
+			echo '</span>';
 			echo '</div>';
+
+			// Legacy per-carrier currency (no longer selectable or used): warn when
+			// it differs from the store currency so the merchant re-checks the amount.
+			if ( '' !== $legacy_currency && $legacy_currency !== $shop_currency ) {
+				// Plain styled div, NOT a WP `.notice` (see the coming-soon banner note in output()).
+				echo '<div class="shipbg-fallback-legacy-currency" role="alert" style="margin: 0; padding: 10px 16px; border-left: 4px solid #dba617; background: #fcf9e8;"><p style="margin: 0;">';
+				echo esc_html(
+					sprintf(
+						/* translators: 1: carrier name, 2: legacy currency code, 3: store currency code. */
+						__( 'The fallback price for %1$s was saved in %2$s and is now charged in the store currency %3$s. Check the amount.', 'shipbg-for-woocommerce' ),
+						$label,
+						$legacy_currency,
+						$shop_currency
+					)
+				);
+				echo '</p></div>';
+			}
 
 			// Two clearly-labelled delivery rows so the merchant knows which price
 			// is door delivery and which is pickup. Each row has its own toggle;
@@ -931,7 +957,7 @@ class Settings extends \WC_Settings_Page {
 		echo '<span class="shipbg-fallback-row__price">';
 		echo esc_html__( 'Price', 'shipbg-for-woocommerce' ) . ' ';
 		echo '<input type="text" class="shipbg-fallback-price" name="' . esc_attr( $amount_id ) . '" value="' . esc_attr( $amount ) . '" ';
-		echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="0.00"' . disabled( $enabled, false, false ) . ' />';
+		echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0.00"' . disabled( $enabled, false, false ) . ' />';
 		echo '</span>';
 
 		echo '</div>';

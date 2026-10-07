@@ -212,11 +212,19 @@ class SetupWizard {
 			)
 		);
 
+		wp_register_script(
+			'shipbg-money',
+			$plugin_url . 'assets/js/utils/money.js',
+			array(),
+			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/js/utils/money.js' ),
+			true
+		);
+
 		// Wizard orchestration JS.
 		wp_enqueue_script(
 			'shipbg-setup-wizard',
 			$plugin_url . 'assets/js/admin/setup-wizard.js',
-			array( 'jquery', 'wc-enhanced-select', 'shipbg-admin-settings', 'shipbg-rest-client' ),
+			array( 'jquery', 'wc-enhanced-select', 'shipbg-admin-settings', 'shipbg-rest-client', 'shipbg-money' ),
 			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/js/admin/setup-wizard.js' ),
 			true
 		);
@@ -340,11 +348,8 @@ class SetupWizard {
 		$preflight       = $this->run_preflight_checks();
 		$stored_selected = get_option( self::OPTION_SELECTED_CARRIERS, null );
 		$selected        = is_array( $stored_selected ) ? CarrierService::normalize_carrier_slugs( $stored_selected ) : array();
-		if ( ! is_array( $stored_selected ) ) {
-			$selected = CarrierService::get_checkout_enabled_carriers();
-			if ( empty( $selected ) && 'yes' === get_option( self::OPTION_COMPLETED ) ) {
-				$selected = $configured_carrier_slugs;
-			}
+		if ( ! is_array( $stored_selected ) && 'yes' === get_option( self::OPTION_COMPLETED ) ) {
+			$selected = $configured_carrier_slugs;
 		}
 
 		wp_localize_script(
@@ -435,9 +440,9 @@ class SetupWizard {
 					'senderAddressHelp'           => CarrierSetupSections::section_description( CarrierSetupSections::SENDER_INFORMATION ),
 					'checkoutExposureSummary'     => CarrierSetupSections::section_title( CarrierSetupSections::CHECKOUT ),
 					'checkoutExposureSummaryHelp' => CarrierSetupSections::checkout_summary_description(),
-					'checkoutExposureEnabled'     => __( 'Enabled in checkout', 'shipbg-for-woocommerce' ),
-					'checkoutExposureNotSelected' => __( 'Configured but not selected', 'shipbg-for-woocommerce' ),
-					'checkoutExposureNone'        => __( 'No carriers selected for checkout yet.', 'shipbg-for-woocommerce' ),
+					'checkoutExposureSelected'    => __( 'Selected for this setup', 'shipbg-for-woocommerce' ),
+					'checkoutExposureConfigured'  => __( 'Configured outside this setup', 'shipbg-for-woocommerce' ),
+					'checkoutExposureNone'        => __( 'No carriers selected for this setup yet.', 'shipbg-for-woocommerce' ),
 					'saveSenderDetails'           => __( 'Save sender information', 'shipbg-for-woocommerce' ),
 					'selectCountry'               => __( 'Select country', 'shipbg-for-woocommerce' ),
 					'searchOffice'                => __( 'Search for an office...', 'shipbg-for-woocommerce' ),

@@ -680,3 +680,91 @@
 .shipbg-addr-advanced input[type="text"] {
 	width: 100%;
 }
+
+/* ==========================================================================
+   Carrier adjustment review (modal is appended to <body>, not the metabox)
+   ========================================================================== */
+
+#shipbg-shipping .shipbg-adjustment-banner a {
+	margin-inline-start: 4px;
+	white-space: nowrap;
+}
+
+.shipbg-adjustment-modal .wc-backbone-modal-content {
+	width: 520px;
+	max-width: calc(100vw - 20px);
+}
+
+.shipbg-adjustment-modal article p {
+	margin: 0 0 10px;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.shipbg-adjustment-modal article p:last-child {
+	margin-bottom: 0;
+}
+
+.shipbg-adjustment-modal .shipbg-adjustment-error {
+	color: #d63638;
+}
+
+.shipbg-adjustment-modal .shipbg-adjustment-error[hidden] {
+	display: none;
+}
+
+.shipbg-adjustment-modal footer .inner {
+	display: flex;
+	justify-content: flex-end;
+	gap: 10px;
+}
+
+.shipbg-adjustment-modal .shipbg-adjustment-cancel {
+	border-color: #d63638;
+	color: #d63638;
+	background: #fff;
+}
+
+.shipbg-adjustment-modal .shipbg-adjustment-cancel:hover:not(:disabled) {
+	border-color: #b32d2e;
+	color: #b32d2e;
+	background: #fff;
+}
+
+@media (max-width: 782px) {
+	/*
+	 * WooCommerce makes every backbone modal full-screen below 782px with the
+	 * footer pinned to the bottom. This dialog is two short paragraphs, so keep
+	 * it a compact centered card and let the footer flow under the text.
+	 */
+	.wc-backbone-modal.shipbg-adjustment-modal .wc-backbone-modal-content {
+		width: calc(100vw - 20px);
+		min-width: 0;
+		height: auto;
+		max-height: calc(100vh - 20px);
+		overflow-y: auto;
+	}
+
+	.shipbg-adjustment-modal .wc-backbone-modal-main {
+		padding-bottom: 0;
+	}
+
+	.shipbg-adjustment-modal article {
+		padding-bottom: 1.5em;
+	}
+
+	.shipbg-adjustment-modal footer {
+		position: static;
+	}
+
+	.shipbg-adjustment-modal footer .inner {
+		flex-direction: column-reverse;
+		gap: 8px;
+	}
+
+	.shipbg-adjustment-modal footer .button {
+		min-height: 44px;
+		font-size: 15px;
+		justify-content: center;
+	}
+}

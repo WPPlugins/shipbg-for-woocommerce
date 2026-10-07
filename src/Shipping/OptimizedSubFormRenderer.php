@@ -9,6 +9,7 @@
 namespace ShipBG\WooCommerce\Shipping;
 
 use ShipBG\WooCommerce\Blocks\BlockCheckoutContext;
+use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -32,6 +33,22 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @since 1.0.0
  */
 class OptimizedSubFormRenderer {
+
+	/**
+	 * Effective features shared with the field mutator.
+	 *
+	 * @var IntegrationFeatures
+	 */
+	private $features;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param IntegrationFeatures|null $features Request-scoped effective features.
+	 */
+	public function __construct( ?IntegrationFeatures $features = null ) {
+		$this->features = $features ?? new IntegrationFeatures();
+	}
 
 	/**
 	 * Register WC hooks.
@@ -102,7 +119,7 @@ class OptimizedSubFormRenderer {
 
 		echo '<tr class="shipbg-optimized-subform-row" data-testid="shipbg-optimized-subform-row"' . $hidden_attr . '><td colspan="2">'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $hidden_attr is a fixed literal.
 
-		echo '<div class="shipbg-optimized-subform" data-testid="shipbg-optimized-subform" data-chosen-method="' . \esc_attr( $chosen_method ) . '" data-pickup-active="' . ( $is_pickup_kind ? '1' : '0' ) . '">';
+		echo '<div class="shipbg-optimized-subform" data-testid="shipbg-optimized-subform" data-chosen-method="' . \esc_attr( $chosen_method ) . '" data-pickup-active="' . ( $is_pickup_kind ? '1' : '0' ) . '" data-econt-bg-city-postcode="' . ( $this->features->econt_bg_city_postcode_enabled() ? '1' : '0' ) . '">';
 
 		echo '<div class="shipbg-optimized-subform__pickup">';
 

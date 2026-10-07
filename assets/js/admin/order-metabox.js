@@ -20,6 +20,28 @@
 	 *
 	 * @type {Object}
 	 */
+	/**
+	 * Whether a keyed field contributes to the posted/read state.
+	 *
+	 * A disabled field is skipped, except a prepaid-locked payer: it is greyed
+	 * out for display only and is still sent, unless applies-when hid its
+	 * `.form-field` wrapper. `data-shipbg-locked` (a shipment already exists)
+	 * stays a plain disabled field.
+	 *
+	 * @param {Element} el Keyed form control.
+	 * @return {boolean}
+	 */
+	function isSubmittable( el ) {
+		if ( ! el.disabled ) {
+			return true;
+		}
+		if ( el.getAttribute( 'data-shipbg-prepaid-locked' ) !== '1' ) {
+			return false;
+		}
+		const wrap = el.closest( '.form-field' );
+		return ! wrap || window.getComputedStyle( wrap ).display !== 'none';
+	}
+
 	const ShipBGMetaBox = {
 		/**
 		 * Initialize the meta box controller.
@@ -37,6 +59,7 @@
 			this.state = this.$wrapper.data( 'state' );
 			this.shipmentId = this.$wrapper.data( 'shipment-id' );
 			this.trackingCode = this.$wrapper.data( 'tracking-code' );
+			this.carrierName = this.$wrapper.data( 'carrier-name' ) || '';
 			this.paymentMethod = this.$wrapper.data( 'payment-method' ) || '';
 			this.$notices = this.$wrapper.find( '.shipbg-metabox-notices' );
 
@@ -64,6 +87,264 @@
 			this.loadDirexCodMethods();
 			this.loadSamedayPickupPoints();
 			this.loadTrackingOnOpen();
+			this.loadCarrierAdjustment();
+		},
+
+		/**
+		 * Format a decimal amount from the backend for display. All number to
+		 * string formatting of the carrier adjustment lives here.
+		 *
+		 * @param {number|string} amount   Decimal amount (e.g. 1.52).
+		 * @param {string}        currency ISO currency code.
+		 * @param {boolean}       signed   Prefix positive values with "+".
+		 * @return {string} Formatted amount.
+		 */
+		formatAdjustmentAmount( amount, currency, signed ) {
+			const value = Number( amount );
+			const lang = document.documentElement.lang || undefined;
+			let text;
+			try {
+				text = new Intl.NumberFormat( lang, {
+					style: 'currency',
+					currency,
+				} ).format( value );
+			} catch ( err ) {
+				text = value.toFixed( 2 ) + ' ' + currency;
+			}
+			return signed && value > 0 ? '+' + text : text;
+		},
+
+		/**
+		 * Minimal sprintf for "%s" and "%1$s" placeholders.
+		 *
+		 * @param {string}    template Template string.
+		 * @param {...string} args     Replacement values.
+		 * @return {string} Result.
+		 */
+		sprintfAdj( template, ...args ) {
+			let next = 0;
+			return String( template ).replace( /%(?:(\d+)\$)?s/g, function ( m, pos ) {
+				const index = pos ? Number( pos ) - 1 : next++;
+				return typeof args[ index ] === 'undefined' ? '' : args[ index ];
+			} );
+		},
+
+		/**
+		 * Describe a point as "{type} {id} {name}".
+		 *
+		 * @param {Object} point Point block { id, type, name }.
+		 * @return {string} Description.
+		 */
+		describeAdjustmentPoint( point ) {
+			const i18n = shipbgMetabox.i18n;
+			const types = {
+				apt: i18n.adjTypeApt,
+				office: i18n.adjTypeOffice,
+				address: i18n.adjTypeAddress,
+			};
+			return [ types[ point.type ] || '', point.id, point.name ]
+				.filter( function ( part ) {
+					return part !== null && part !== '' && typeof part !== 'undefined';
+				} )
+				.join( ' ' );
+		},
+
+		/**
+		 * Build the modal template data from a carrier_adjustment block.
+		 *
+		 * @param {Object} adj Backend carrier_adjustment block.
+		 * @return {Object} Template data.
+		 */
+		buildAdjustmentModalData( adj ) {
+			const i18n = shipbgMetabox.i18n;
+			const carrier = this.carrierName;
+			const requested = adj.requested || {};
+			const actual = adj.actual || {};
+			const currency = adj.currency;
+			const hasActual = actual.amount !== null && typeof actual.amount !== 'undefined';
+			const hasRequested = requested.amount !== null && typeof requested.amount !== 'undefined';
+			const hasDiff = adj.difference_amount !== null && typeof adj.difference_amount !== 'undefined';
+
+			let cost = '';
+			let payer = '';
+			if ( hasActual && hasRequested && hasDiff && 0 === Number( adj.difference_amount ) ) {
+				cost = this.sprintfAdj(
+					i18n.adjCostSame,
+					this.formatAdjustmentAmount( actual.amount, currency, false )
+				);
+			} else if ( hasActual && hasRequested && hasDiff ) {
+				cost = this.sprintfAdj(
+					i18n.adjCostCompare,
+					this.formatAdjustmentAmount( actual.amount, currency, false ),
+					this.formatAdjustmentAmount( requested.amount, currency, false ),
+					this.formatAdjustmentAmount( adj.difference_amount, currency, true )
+				);
+				if ( Number( adj.difference_amount ) > 0 ) {
+					if ( 'recipient' === adj.payer ) {
+						payer = i18n.adjPayerRecipient;
+					} else if ( 'sender' === adj.payer ) {
+						payer = i18n.adjPayerSender;
+					}
+				}
+			} else if ( hasActual ) {
+				cost = this.sprintfAdj(
+					i18n.adjCostActual,
+					this.formatAdjustmentAmount( actual.amount, currency, false )
+				);
+			}
+
+			let reason = '';
+			if ( 'address' !== actual.type ) {
+				if ( 'apt' === requested.type ) {
+					reason = this.sprintfAdj( i18n.adjReasonApt, carrier );
+				} else if ( 'office' === requested.type ) {
+					reason = this.sprintfAdj( i18n.adjReasonOffice, carrier );
+				}
+			}
+
+			return {
+				title: this.sprintfAdj( i18n.adjTitle, carrier ),
+				intro_before: this.sprintfAdj(
+					i18n.adjIntroBefore,
+					this.describeAdjustmentPoint( requested ),
+					carrier
+				),
+				intro_actual: this.describeAdjustmentPoint( actual ),
+				intro_after: reason ? '. ' + reason : '.',
+				cost,
+				payer,
+				cancellable: true === adj.cancellable,
+				cancel_label: i18n.adjCancel,
+				keep_label: i18n.adjKeep,
+			};
+		},
+
+		/**
+		 * Open the carrier adjustment modal.
+		 *
+		 * @param {Object}        adj     Backend carrier_adjustment block.
+		 * @param {Function|null} onClose Called once when the modal is dismissed
+		 *                                (Keep, X, backdrop or Esc) without a cancel.
+		 * @return {void}
+		 */
+		openCarrierAdjustmentModal( adj, onClose ) {
+			const self = this;
+			const i18n = shipbgMetabox.i18n;
+			let busy = false;
+			let closedWhileBusy = false;
+
+			$( document.body ).WCBackboneModal( {
+				template: 'shipbg-carrier-adjustment',
+				variable: this.buildAdjustmentModalData( adj ),
+			} );
+
+			// "Keep" (#btn-ok) closes the modal through the same path as X/backdrop/Esc.
+			$( document.body ).off( 'wc_backbone_modal_removed.shipbgAdj' ).on(
+				'wc_backbone_modal_removed.shipbgAdj',
+				function ( e, target ) {
+					if ( target !== 'shipbg-carrier-adjustment' ) {
+						return;
+					}
+					$( document.body ).off( '.shipbgAdj' );
+					if ( busy ) {
+						closedWhileBusy = true;
+						return;
+					}
+					if ( onClose ) {
+						onClose();
+					}
+				}
+			);
+
+			$( document.body ).off( 'click.shipbgAdj' ).on(
+				'click.shipbgAdj',
+				'#shipbg-adjustment-cancel',
+				function ( ev ) {
+					ev.preventDefault();
+					if ( busy ) {
+						return;
+					}
+					const $cancel = $( this );
+					const $error = $( '.shipbg-adjustment-modal .shipbg-adjustment-error' );
+					busy = true;
+					$error.prop( 'hidden', true ).text( '' );
+					$cancel.prop( 'disabled', true ).text( i18n.adjCancelling );
+
+					self.requestCancel().then(
+						function () {
+							window.location.reload();
+						}
+					).catch(
+						function () {
+							busy = false;
+							if ( closedWhileBusy ) {
+								if ( onClose ) {
+									onClose();
+								} else {
+									window.location.reload();
+								}
+								return;
+							}
+							const tracking = self.trackingCodeForAdjustment || self.trackingCode || '';
+							const message = tracking
+								? self.sprintfAdj( i18n.adjCancelFailedTracking, self.carrierName, tracking )
+								: self.sprintfAdj( i18n.adjCancelFailed, self.carrierName );
+							$cancel.prop( 'disabled', false ).text( i18n.adjRetry );
+							$error.text( message ).prop( 'hidden', false );
+						}
+					);
+				}
+			);
+		},
+
+		/**
+		 * On load of an order that already has a shipment, ask the backend
+		 * whether the carrier changed the delivery point and, if so, show a
+		 * one-line warning with a link to the details modal. Failures are silent.
+		 *
+		 * @return {void}
+		 */
+		loadCarrierAdjustment() {
+			if ( ! this.shipmentId ) {
+				return;
+			}
+
+			const self = this;
+			ShipBGRestClient.get( 'orders/' + this.orderId + '/shipment' ).then(
+				function ( response ) {
+					const adj = response && response.carrier_adjustment;
+					if ( ! adj ) {
+						return;
+					}
+					const i18n = shipbgMetabox.i18n;
+					const actual = adj.actual || {};
+					const requested = adj.requested || {};
+					const actualLabel = actual.id ? actual.id : self.describeAdjustmentPoint( actual );
+					const hasDiff = adj.difference_amount !== null &&
+						typeof adj.difference_amount !== 'undefined' &&
+						0 !== Number( adj.difference_amount );
+					const diff = hasDiff
+						? ' (' + self.formatAdjustmentAmount( adj.difference_amount, adj.currency, true ) + ')'
+						: '';
+					const $notice = $( '<div>' )
+						.addClass( 'shipbg-notice shipbg-notice--warning shipbg-adjustment-banner' )
+						.append(
+							document.createTextNode(
+								self.sprintfAdj( i18n.adjBanner, self.carrierName, requested.id || '', actualLabel, diff ) + ' '
+							)
+						)
+						.append(
+							$( '<a>' )
+								.attr( 'href', '#' )
+								.text( i18n.adjDetails )
+								.on( 'click', function ( ev ) {
+									ev.preventDefault();
+									self.openCarrierAdjustmentModal( adj, null );
+								} )
+						);
+					self.$wrapper.prepend( $notice );
+				}
+			).catch( function () {} );
 		},
 
 		/**
@@ -535,6 +816,14 @@
 			} );
 			$( document ).on( 'click', '.shipbg-speedy-parcel-remove', function () {
 				$( this ).closest( '.shipbg-speedy-parcel-row' ).remove();
+				self.reindexSpeedyParcelRows();
+			} );
+			$( document ).on( 'click', '#shipbg-econt-add-parcel', function () {
+				self.addEcontParcelRow();
+			} );
+			$( document ).on( 'click', '.shipbg-econt-parcel-remove', function () {
+				$( this ).closest( '.shipbg-econt-parcel-row' ).remove();
+				self.reindexEcontParcelRows();
 			} );
 
 			// Address-fix modal: close on overlay, close button, or cancel button.
@@ -592,6 +881,46 @@
 				'<button type="button" class="button-link-delete shipbg-speedy-parcel-remove">&times;</button>' +
 				'</div>';
 			$list.append( row );
+		},
+
+		reindexSpeedyParcelRows() {
+			$( '#shipbg-speedy-parcels .shipbg-speedy-parcel-row' ).each( function ( index ) {
+				$( this ).attr( 'data-parcel-index', index );
+				$( this ).find( '[data-shipbg-key]' ).each( function () {
+					const key = String( $( this ).attr( 'data-shipbg-key' ) || '' )
+						.replace( /^parcels\.\d+\./, 'parcels.' + index + '.' );
+					$( this ).attr( 'data-shipbg-key', key ).data( 'shipbg-key', key );
+				} );
+			} );
+		},
+
+		addEcontParcelRow() {
+			const $list = $( '#shipbg-econt-parcels' );
+			const idx = $list.children( '.shipbg-econt-parcel-row' ).length;
+			const row =
+				'<div class="shipbg-econt-parcel-row" data-parcel-index="' + idx + '">' +
+				'<input type="number" min="0.01" step="0.01" placeholder="kg" class="short shipbg-parcel-field" ' +
+				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.weight"> ' +
+				'<input type="number" min="0.1" step="0.1" placeholder="W cm" class="short shipbg-parcel-field" ' +
+				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.width"> ' +
+				'<input type="number" min="0.1" step="0.1" placeholder="L cm" class="short shipbg-parcel-field" ' +
+				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.length"> ' +
+				'<input type="number" min="0.1" step="0.1" placeholder="H cm" class="short shipbg-parcel-field" ' +
+				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.height"> ' +
+				'<button type="button" class="button-link-delete shipbg-econt-parcel-remove">&times;</button>' +
+				'</div>';
+			$list.append( row );
+		},
+
+		reindexEcontParcelRows() {
+			$( '#shipbg-econt-parcels .shipbg-econt-parcel-row' ).each( function ( index ) {
+				$( this ).attr( 'data-parcel-index', index );
+				$( this ).find( '[data-shipbg-key]' ).each( function () {
+					const key = String( $( this ).attr( 'data-shipbg-key' ) || '' )
+						.replace( /^parcels\.\d+\./, 'parcels.' + index + '.' );
+					$( this ).attr( 'data-shipbg-key', key ).data( 'shipbg-key', key );
+				} );
+			} );
 		},
 
 		/**
@@ -1053,12 +1382,23 @@
 				{ form_data: formData }
 			).then(
 				function ( response ) {
-					const data = response.data || {};
-					// Open label PDF in a new tab if available.
-					if ( data.label_url ) {
-						window.open( data.label_url, '_blank' );
+					const labelUrl = ( response && response.label_url ) || '';
+					const finish = function () {
+						// Open label PDF in a new tab if available.
+						if ( labelUrl ) {
+							window.open( labelUrl, '_blank' );
+						}
+						window.location.reload();
+					};
+
+					if ( response.carrier_adjustment ) {
+						const selected = $( '#shipbg-carrier' ).find( 'option:selected' ).text();
+						this.carrierName = ( selected || '' ).trim() || this.carrierName;
+						this.trackingCodeForAdjustment = response.tracking_code || '';
+						this.openCarrierAdjustmentModal( response.carrier_adjustment, finish );
+						return;
 					}
-					window.location.reload();
+					finish();
 				}.bind( this )
 			).catch(
 				function ( error ) {
@@ -1466,6 +1806,19 @@
 		},
 
 		/**
+		 * Send the order-scoped cancel request (shared by the Cancel button
+		 * and the carrier adjustment modal).
+		 *
+		 * @return {Promise} Resolves on success, rejects with the REST error.
+		 */
+		requestCancel() {
+			return ShipBGRestClient.post(
+				'orders/' + this.orderId + '/shipments/cancel',
+				{}
+			);
+		},
+
+		/**
 		 * Handle Cancel Shipment click.
 		 *
 		 * Shows a confirmation dialog, then calls the cancel
@@ -1491,10 +1844,7 @@
 			}
 			this.clearNotices();
 
-			ShipBGRestClient.post(
-				'orders/' + this.orderId + '/shipments/cancel',
-				{}
-			).then(
+			this.requestCancel().then(
 				function () {
 					window.location.reload();
 				}.bind( this )
@@ -1782,9 +2132,9 @@
 
 		showPriceComparisonModal( data ) {
 			const currencySymbol = data.currency === 'EUR' ? '€' : data.currency;
-			const oldPrice = ( data.old_price / 100 ).toFixed( 2 );
-			const newPrice = ( data.new_price / 100 ).toFixed( 2 );
-			const deltaAbs = ( Math.abs( data.delta ) / 100 ).toFixed( 2 );
+			const oldPrice = window.ShipBGMoney.format( data.old_price );
+			const newPrice = window.ShipBGMoney.format( data.new_price );
+			const deltaAbs = window.ShipBGMoney.format( Math.abs( data.delta ) );
 			const deltaSign = data.delta > 0 ? '+' : '-';
 			const isPaid = ! [ 'pending', 'on-hold', 'checkout-draft' ].includes( data.order_status ) &&
 				data.payment_method !== 'cod' &&
@@ -1841,7 +2191,7 @@
 
 				$( '#shipbg-shipping [data-shipbg-scope]' ).each( function () {
 					const $el = $( this );
-					if ( $el.is( ':disabled' ) ) {
+					if ( ! isSubmittable( this ) ) {
 					return;
 				}
 
@@ -2351,7 +2701,8 @@
 		},
 
 		/**
-		 * Read the current values of all non-disabled keyed fields inside root.
+		 * Read the current values of all submittable keyed fields inside root
+		 * (non-disabled, plus a prepaid-locked payer that applies-when has not hidden).
 		 *
 		 * @param {Element} root Container element (e.g. #shipbg-shipping).
 		 * @return {Object} Map of data-shipbg-key → current value.
@@ -2359,7 +2710,7 @@
 		readState( root ) {
 			const state = {};
 			root.querySelectorAll( '[data-shipbg-key]' ).forEach( function ( el ) {
-				if ( el.disabled ) {
+				if ( ! isSubmittable( el ) ) {
 					return;
 				}
 				state[ el.getAttribute( 'data-shipbg-key' ) ] = ( el.type === 'checkbox' ) ? el.checked : el.value;
@@ -2409,7 +2760,8 @@
 				// Never re-enable a field locked by the create-state (a shipment
 				// already exists): hide => disable, show => keep the lock.
 				const locked = el.getAttribute( 'data-shipbg-locked' ) === '1';
-				el.disabled = ! show || locked;
+				const prepaidLocked = el.getAttribute( 'data-shipbg-prepaid-locked' ) === '1';
+				el.disabled = ! show || locked || prepaidLocked;
 			} );
 		},
 	};

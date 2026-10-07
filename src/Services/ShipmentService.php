@@ -51,6 +51,27 @@ class ShipmentService {
 	const META_CARRIER = '_shipbg_carrier';
 
 	/**
+	 * Terminal tracking states where the carrier no longer permits cancellation.
+	 *
+	 * For every non-terminal state the cancel action stays offered and the
+	 * carrier is the authority: if it rejects (e.g. already picked up), the
+	 * endpoint surfaces the real error rather than the UI guessing the exact
+	 * boundary. Shared by the order metabox and the orders-list row so both
+	 * surfaces answer "can this still be cancelled?" the same way.
+	 *
+	 * @since 1.8.5
+	 * @var string[]
+	 */
+	const NON_CANCELLABLE_STATUSES = array(
+		'delivered',
+		'returned',
+		'returned_to_sender',
+		'failed_delivery',
+		'failed',
+		'cancelled',
+	);
+
+	/**
 	 * API client instance.
 	 *
 	 * @var Client
@@ -373,9 +394,10 @@ class ShipmentService {
 		if ( isset( $overrides['weight'] ) && is_numeric( $overrides['weight'] ) ) {
 			$override_weight = (float) $overrides['weight'];
 
-			if ( $override_weight > 0 ) {
-				$parcel['weight'] = round( $override_weight, 2 );
+			if ( $override_weight <= 0 ) {
+				throw new \InvalidArgumentException( esc_html__( 'Weight must be a positive number.', 'shipbg-for-woocommerce' ) );
 			}
+			$parcel['weight'] = $override_weight; // Rounded after unit conversion.
 		}
 
 		if ( isset( $overrides['description'] ) && '' !== (string) $overrides['description'] ) {
@@ -384,12 +406,25 @@ class ShipmentService {
 		}
 
 		foreach ( array( 'length', 'width', 'height' ) as $dim ) {
-			if ( isset( $overrides[ $dim ] ) && is_numeric( $overrides[ $dim ] ) && (float) $overrides[ $dim ] > 0 ) {
-				$parcel[ $dim ] = round( (float) $overrides[ $dim ], 1 );
+			if ( array_key_exists( $dim, $overrides ) && null === $overrides[ $dim ] ) {
+				// The merchant explicitly left this dimension blank: send none
+				// rather than the product/default size build_parcel() derived.
+				unset( $parcel[ $dim ] );
+				continue;
+			}
+
+			if ( isset( $overrides[ $dim ] ) && is_numeric( $overrides[ $dim ] ) ) {
+				if ( (float) $overrides[ $dim ] < 0 ) {
+					throw new \InvalidArgumentException( esc_html( self::negative_dimension_error( $dim ) ) );
+				}
+				$parcel[ $dim ] = (float) $overrides[ $dim ]; // Rounded after unit conversion.
 			}
 		}
 
-		if ( isset( $overrides['count'] ) && is_numeric( $overrides['count'] ) && (int) $overrides['count'] >= 1 ) {
+		if ( isset( $overrides['count'] ) && is_numeric( $overrides['count'] ) ) {
+			if ( (float) $overrides['count'] < 1 || floor( (float) $overrides['count'] ) !== (float) $overrides['count'] ) {
+				throw new \InvalidArgumentException( esc_html__( 'Parcel count must be a whole number of at least 1.', 'shipbg-for-woocommerce' ) );
+			}
 			$parcel['count'] = (int) $overrides['count'];
 		}
 
@@ -462,20 +497,30 @@ class ShipmentService {
 
 		$options = $this->build_options( $order );
 
-		if ( isset( $overrides['cod_amount'] ) && is_numeric( $overrides['cod_amount'] ) ) {
-			$cod_amount = (float) $overrides['cod_amount'];
-
-			if ( $cod_amount > 0 ) {
-				$options['cod_amount'] = (int) round( $cod_amount * 100 );
-			} else {
-				$options['cod_amount'] = null;
+		if ( isset( $overrides['cod_amount_cents'] ) && is_int( $overrides['cod_amount_cents'] ) && $overrides['cod_amount_cents'] > 0 ) {
+			$options['cod_amount']   = $overrides['cod_amount_cents'];
+			$options['cod_currency'] = (string) $order->get_currency();
+		} elseif ( isset( $overrides['cod_amount'] ) ) {
+			$cod_amount = Money::try_parse_positive_decimal( $overrides['cod_amount'] );
+			if ( null === $cod_amount ) {
+				throw new \InvalidArgumentException( esc_html__( 'Cash on delivery amount must be a positive number with no more than two decimal places.', 'shipbg-for-woocommerce' ) );
 			}
-
+			$options['cod_amount']   = $cod_amount;
 			$options['cod_currency'] = (string) $order->get_currency();
 		}
 
-		if ( ! empty( $overrides['fragile'] ) ) {
-			$options['fragile'] = true;
+		// The override carries integer minor units already; anything else is a
+		// caller bug and must fail instead of being truncated. 0 is a real value.
+		if ( array_key_exists( 'declared_value', $overrides ) ) {
+			try {
+				$options['declared_value'] = Money::assert_minor_units( $overrides['declared_value'] );
+			} catch ( InvalidMoneyException $money_error ) {
+				throw new \InvalidArgumentException( esc_html__( 'Declared value override must be an integer number of minor units (cents).', 'shipbg-for-woocommerce' ) );
+			}
+		}
+
+		if ( isset( $overrides['fragile'] ) ) {
+			$options['fragile'] = (bool) $overrides['fragile'];
 		}
 
 		if ( isset( $overrides['note'] ) && '' !== (string) $overrides['note'] ) {
@@ -899,10 +944,12 @@ class ShipmentService {
 		}
 
 		return array(
-			'weight'      => round( $total_weight, 2 ),
-			'length'      => round( max( $max_length, $default_length ), 1 ),
-			'width'       => round( max( $max_width, $default_width ), 1 ),
-			'height'      => round( max( $max_height, $default_height ), 1 ),
+			// Store units, unrounded (6 dp only strips float-sum noise): rounding
+			// happens once, after conversion to cm/kg, in UnitConverter.
+			'weight'      => round( $total_weight, 6 ),
+			'length'      => $max_length > 0 ? $max_length : $default_length,
+			'width'       => $max_width > 0 ? $max_width : $default_width,
+			'height'      => $max_height > 0 ? $max_height : $default_height,
 			'count'       => 1,
 			'description' => implode( ', ', $descriptions ),
 		);
@@ -922,7 +969,7 @@ class ShipmentService {
 	private function resolve_creation_source( array $creation_context ): string {
 		$creation_source = isset( $creation_context['creation_source'] ) ? $creation_context['creation_source'] : 'programmatic';
 
-		if ( ! is_string( $creation_source ) || ! in_array( $creation_source, array( 'metabox', 'bulk', 'legacy_rest', 'programmatic' ), true ) ) {
+		if ( ! is_string( $creation_source ) || ! in_array( $creation_source, array( 'metabox', 'order_list', 'bulk', 'legacy_rest', 'programmatic' ), true ) ) {
 			throw new \InvalidArgumentException(
 				esc_html__( 'Invalid shipment creation source.', 'shipbg-for-woocommerce' )
 			);
@@ -1005,7 +1052,7 @@ class ShipmentService {
 			}
 
 			$goods_item['quantity']   = $quantity;
-			$goods_item['unit_value'] = (int) round( ( (float) $item->get_subtotal() / $quantity ) * 100 );
+			$goods_item['unit_value'] = Money::from_store_amount( (float) $item->get_subtotal() / $quantity );
 
 			$unit_weight = $item->get_meta( ProductCustomsFields::META_UNIT_WEIGHT_KG, true );
 			if ( is_numeric( $unit_weight ) && (float) $unit_weight > 0 ) {
@@ -1037,7 +1084,7 @@ class ShipmentService {
 	 */
 	private function build_options( \WC_Order $order ) {
 		$options = array(
-			'declared_value' => (int) round( (float) $order->get_subtotal() * 100 ),
+			'declared_value' => Money::from_store_amount( $order->get_subtotal() ),
 		);
 
 		// COD is handled by CODHandler via the shipbg_shipment_from_order filter.
@@ -1202,7 +1249,7 @@ class ShipmentService {
 			// gates the Speedy declaredValue service exactly like checkout
 			// quotes do.
 			if ( ! isset( $options['speedy']['declared_value_enabled'] ) ) {
-				$declared_value_enabled = $this->get_declared_value_enabled_default( 'speedy' );
+				$declared_value_enabled = $this->get_declared_value_enabled_default( $order, 'speedy', $overrides );
 				if ( null !== $declared_value_enabled ) {
 					$options['speedy']['declared_value_enabled'] = $declared_value_enabled;
 				}
@@ -1223,7 +1270,7 @@ class ShipmentService {
 			// Insurance toggle (settings-page-only, mirrors Speedy): inject from
 			// merchant defaults so creation gates insuredValue like checkout.
 			if ( ! isset( $options['sameday']['declared_value_enabled'] ) ) {
-				$declared_value_enabled = $this->get_declared_value_enabled_default( 'sameday' );
+				$declared_value_enabled = $this->get_declared_value_enabled_default( $order, 'sameday', $overrides );
 				if ( null !== $declared_value_enabled ) {
 					$options['sameday']['declared_value_enabled'] = $declared_value_enabled;
 				}
@@ -1265,24 +1312,38 @@ class ShipmentService {
 	 *
 	 * @since 1.7.0
 	 *
-	 * @param string $carrier Carrier slug (speedy, sameday).
+	 * @param \WC_Order $order Order naming the selected account.
+	 * @param string    $carrier Carrier slug (speedy, sameday).
+	 * @param array     $overrides Submitted overrides including an explicit account selection.
 	 * @return bool|null True/false when the merchant has defaults, null when unknown.
 	 */
-	private function get_declared_value_enabled_default( string $carrier ) {
+	private function get_declared_value_enabled_default( \WC_Order $order, string $carrier, array $overrides ) {
 		try {
 			$carrier_service = $this->carrier_service ? $this->carrier_service : new CarrierService( $this->client );
-			$defaults        = array_merge( $carrier_service->get_defaults( 'live' ), $carrier_service->get_defaults( 'test' ) );
+			$account_id      = isset( $overrides['carrier_account_id'] ) && '' !== (string) $overrides['carrier_account_id'] ? (string) $overrides['carrier_account_id'] : null;
+			return ( new CarrierOptionDefaults( $carrier_service ) )->declared_value_enabled_for_order( $order, $carrier, $account_id );
 		} catch ( \Throwable $e ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- surfacing a defaults-fetch failure for admins; no WC context here.
 			error_log( sprintf( 'ShipBG: Failed to load %s carrier defaults: %s', $carrier, $e->getMessage() ) );
 
 			return null;
 		}
+	}
 
-		if ( ! isset( $defaults[ $carrier ] ) || ! is_array( $defaults[ $carrier ] ) ) {
-			return null;
+	/**
+	 * Translated error for a negative parcel dimension.
+	 *
+	 * @param string $dim length, width or height.
+	 * @return string
+	 */
+	private static function negative_dimension_error( string $dim ): string {
+		switch ( $dim ) {
+			case 'length':
+				return __( 'Parcel length must be a number of 0 or more.', 'shipbg-for-woocommerce' );
+			case 'width':
+				return __( 'Parcel width must be a number of 0 or more.', 'shipbg-for-woocommerce' );
+			default:
+				return __( 'Parcel height must be a number of 0 or more.', 'shipbg-for-woocommerce' );
 		}
-
-		return ! empty( $defaults[ $carrier ]['declared_value_enabled'] );
 	}
 }

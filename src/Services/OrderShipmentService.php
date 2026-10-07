@@ -19,6 +19,7 @@ use ShipBG\WooCommerce\API\Exceptions\RateLimitException;
 use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Core\Plugin;
+use ShipBG\WooCommerce\Shipping\CODHandler;
 use ShipBG\WooCommerce\Shipping\ServiceType;
 
 /**
@@ -45,14 +46,28 @@ class OrderShipmentService {
 	private $order_address_service;
 
 	/**
+	 * Declared carrier option defaults, for callers with no form behind them.
+	 *
+	 * @since 1.8.5
+	 * @var CarrierOptionDefaults|null
+	 */
+	private ?CarrierOptionDefaults $carrier_option_defaults;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param SenderSettings      $sender_settings       Sender settings instance.
-	 * @param OrderAddressService $order_address_service Order address service instance.
+	 * @param SenderSettings             $sender_settings         Sender settings instance.
+	 * @param OrderAddressService        $order_address_service   Order address service instance.
+	 * @param CarrierOptionDefaults|null $carrier_option_defaults Declared carrier option defaults, when the API is reachable.
 	 */
-	public function __construct( SenderSettings $sender_settings, OrderAddressService $order_address_service ) {
-		$this->sender_settings       = $sender_settings;
-		$this->order_address_service = $order_address_service;
+	public function __construct(
+		SenderSettings $sender_settings,
+		OrderAddressService $order_address_service,
+		?CarrierOptionDefaults $carrier_option_defaults = null
+	) {
+		$this->sender_settings         = $sender_settings;
+		$this->order_address_service   = $order_address_service;
+		$this->carrier_option_defaults = $carrier_option_defaults;
 	}
 
 	/**
@@ -78,8 +93,17 @@ class OrderShipmentService {
 			);
 		}
 
+		$form_data = CarrierOptionDefaults::restore_form_data( $order, $form_data );
+
+		$parcel_error = self::validate_parcel_input( isset( $form_data['parcel'] ) && is_array( $form_data['parcel'] ) ? $form_data['parcel'] : array() );
+		if ( null !== $parcel_error ) {
+			return $parcel_error;
+		}
+
+		$root = isset( $form_data['root'] ) && is_array( $form_data['root'] ) ? $form_data['root'] : array();
+
 		$delivery_address = $this->order_address_service->read_delivery_address( $order );
-		if ( '' === trim( $delivery_address['city'] ) ) {
+		if ( '' === trim( $delivery_address['city'] ) && '' === self::resolve_pickup_point_id( $order, $root ) ) {
 			return array(
 				'success' => false,
 				'error'   => __( 'Set a shipping address first', 'shipbg-for-woocommerce' ),
@@ -90,8 +114,6 @@ class OrderShipmentService {
 		if ( null !== $active_shipment_error ) {
 			return $active_shipment_error;
 		}
-
-		$root = isset( $form_data['root'] ) && is_array( $form_data['root'] ) ? $form_data['root'] : array();
 
 		$carrier_meta = isset( $root['courier'] ) && '' !== (string) $root['courier']
 			? sanitize_title( (string) $root['courier'] )
@@ -143,14 +165,17 @@ class OrderShipmentService {
 			$sender = array();
 
 			$parcel_payload = array( 'weight' => $weight );
-			if ( isset( $parcel['length'] ) && is_numeric( $parcel['length'] ) ) {
-				$parcel_payload['length'] = (float) $parcel['length'];
+			// The quote must price the same N parcels the label will carry; the
+			// create path already forwards the count (#381).
+			if ( isset( $parcel['count'] ) && is_numeric( $parcel['count'] ) && (int) $parcel['count'] >= 1 ) {
+				$parcel_payload['count'] = (int) $parcel['count'];
 			}
-			if ( isset( $parcel['width'] ) && is_numeric( $parcel['width'] ) ) {
-				$parcel_payload['width'] = (float) $parcel['width'];
-			}
-			if ( isset( $parcel['height'] ) && is_numeric( $parcel['height'] ) ) {
-				$parcel_payload['height'] = (float) $parcel['height'];
+			// Exactly what the merchant entered: a blank dimension is omitted,
+			// never filled in (create reads the same projection).
+			foreach ( self::project_posted_dimensions( $parcel ) as $dim => $dimension ) {
+				if ( null !== $dimension ) {
+					$parcel_payload[ $dim ] = $dimension;
+				}
 			}
 			if ( isset( $parcel['description'] ) && '' !== (string) $parcel['description'] ) {
 				$parcel_payload['description'] = sanitize_textarea_field( (string) $parcel['description'] );
@@ -160,8 +185,28 @@ class OrderShipmentService {
 			if ( isset( $form_data['options'] ) && is_array( $form_data['options'] ) ) {
 				$posted_options = $form_data['options'];
 
-				if ( isset( $posted_options['declared_value'] ) && is_numeric( $posted_options['declared_value'] ) ) {
-					$options['declared_value'] = (int) round( (float) $posted_options['declared_value'] * 100 );
+				try {
+					$posted_declared_value = self::parse_posted_declared_value( $posted_options );
+				} catch ( InvalidMoneyException $e ) {
+					return array(
+						'success' => false,
+						'error'   => self::declared_value_error_message(),
+					);
+				}
+				if ( null !== $posted_declared_value ) {
+					$options['declared_value'] = $posted_declared_value;
+				}
+
+				try {
+					$manual_cod_amount = self::parse_posted_cod_amount( $posted_options );
+				} catch ( InvalidMoneyException $e ) {
+					return array(
+						'success' => false,
+						'error'   => self::cod_amount_error_message(),
+					);
+				}
+				if ( null !== $manual_cod_amount ) {
+					$options['cod_amount_cents'] = $manual_cod_amount;
 				}
 
 				if ( isset( $posted_options['fragile'] ) ) {
@@ -173,15 +218,16 @@ class OrderShipmentService {
 				}
 			}
 
-			if ( 'cod' === $order->get_payment_method() ) {
-				$paid_amount    = $order->get_meta( '_paid_amount', true );
-				$shipping_total = (float) $order->get_shipping_total() + (float) $order->get_shipping_tax();
-				$cod_amount     = (float) $order->get_total()
-					- $shipping_total
-					- ( is_numeric( $paid_amount ) ? (float) $paid_amount : 0.0 );
-				if ( $cod_amount > 0 ) {
-					$options['cod_amount'] = $cod_amount;
-				}
+			// Same rule as the cod block sent on create and the metabox payer lock:
+			// anything still owed (shipping included) makes the quote cash on
+			// delivery. The amount is the goods still owed; when only shipping is
+			// owed it is that remainder, so the backend sees a positive COD amount.
+			if ( ! isset( $options['cod_amount_cents'] ) && CODHandler::has_amount_to_collect( $order ) ) {
+				$paid_amount                 = $order->get_meta( '_paid_amount', true );
+				$paid                        = is_numeric( $paid_amount ) ? Money::from_store_amount( $paid_amount ) : 0;
+				$shipping_total              = Money::from_store_sum( $order->get_shipping_total(), $order->get_shipping_tax() );
+				$goods_owed                  = Money::from_store_amount( $order->get_total() ) - $shipping_total - $paid;
+				$options['cod_amount_cents'] = $goods_owed > 0 ? $goods_owed : Money::from_store_amount( $order->get_total() ) - $paid;
 			}
 
 			// Default declared_value to the order's net total (same as
@@ -189,9 +235,9 @@ class OrderShipmentService {
 			// insurance premium even when the metabox JS doesn't echo
 			// declared_value back in form_data.
 			if ( ! isset( $options['declared_value'] ) ) {
-				$subtotal = (float) $order->get_subtotal();
+				$subtotal = Money::from_store_amount( $order->get_subtotal() );
 				if ( $subtotal > 0 ) {
-					$options['declared_value'] = (int) round( $subtotal * 100 );
+					$options['declared_value'] = $subtotal;
 				}
 			}
 
@@ -210,22 +256,6 @@ class OrderShipmentService {
 			}
 
 			$carrier_options = self::normalize_carrier_options_for_rates( $carrier_options );
-
-			// The Speedy declared-value (insurance) toggle is settings-page-only
-			// (no metabox control), so the metabox form never echoes it back.
-			// Inject it from the merchant's saved carrier defaults so the
-			// recalculated quote gates insurance exactly like checkout and
-			// shipment creation do.
-			if ( in_array( $carrier_meta, array( 'speedy', 'sameday' ), true ) && ! isset( $carrier_options[ $carrier_meta ]['declared_value_enabled'] ) ) {
-				$declared_value_enabled = $this->get_declared_value_enabled_default( $carrier_meta, $token );
-				if ( null !== $declared_value_enabled ) {
-					$carrier_options[ $carrier_meta ] = isset( $carrier_options[ $carrier_meta ] ) && is_array( $carrier_options[ $carrier_meta ] )
-						? $carrier_options[ $carrier_meta ]
-						: array();
-
-					$carrier_options[ $carrier_meta ]['declared_value_enabled'] = $declared_value_enabled;
-				}
-			}
 
 			$categories       = array();
 			$shipping_classes = array();
@@ -246,7 +276,7 @@ class OrderShipmentService {
 
 			$context = array(
 				'calculation_source'       => 'order',
-				'order_total'              => (int) round( (float) $order->get_subtotal() * 100 ),
+				'order_total'              => Money::from_store_amount( $order->get_subtotal() ),
 				'product_categories'       => array_values( array_unique( $categories ) ),
 				'product_shipping_classes' => array_values( array_unique( $shipping_classes ) ),
 				'carrier_options'          => $carrier_options,
@@ -257,7 +287,7 @@ class OrderShipmentService {
 
 			$is_pickup_service = in_array( $service_type_meta, array( 'door_to_office', 'office_to_office' ), true );
 			$rate_type         = $is_pickup_service ? 'pickup' : 'home';
-			$result            = $rate_service->calculate( $sender, $recipient, $parcel_payload, $options, array( $carrier_meta ), $context );
+			$result            = $rate_service->calculate( $sender, $recipient, ( new UnitConverter() )->convert_parcel( $parcel_payload ), $options, array( $carrier_meta ), $context );
 			$rates             = isset( $result['rates'] ) && is_array( $result['rates'] ) ? $result['rates'] : array();
 
 			if ( 0 === count( $rates ) ) {
@@ -486,14 +516,13 @@ class OrderShipmentService {
 
 		$price                    = $selected_rate['price'];
 		$old_shipping_total_cents = self::get_shipbg_shipping_total_cents( $order );
-		$old_shipping_total       = (float) $old_shipping_total_cents / 100.0;
 		$price_delta              = $price - $old_shipping_total_cents;
 
 		$this->apply_selected_rate( $order, $selected_rate, $selection );
 
-		$this->execute_financial_action( $order, $financial_action, $price_delta, $old_shipping_total );
+		$this->execute_financial_action( $order, $financial_action, $price_delta );
 
-		$delta_display = number_format( abs( $price_delta ) / 100, 2 ) . ' ' . $selected_rate['currency'];
+		$delta_display = Money::format( abs( $price_delta ), $selected_rate['currency'] );
 		$note          = self::build_applied_rate_note( $selected_rate, $selection );
 
 		$action_notes = array(
@@ -516,6 +545,67 @@ class OrderShipmentService {
 	}
 
 	/**
+	 * Read the metabox declared value (major-unit decimal) as minor units.
+	 *
+	 * @param array<string, mixed> $options Posted options.
+	 * @return int|null Minor units; null when the field was not entered (blank). 0 is a real value.
+	 * @throws InvalidMoneyException When a value was entered but is not a valid amount.
+	 */
+	private static function parse_posted_declared_value( array $options ): ?int {
+		if ( ! array_key_exists( 'declared_value', $options ) ) {
+			return null;
+		}
+		$raw = $options['declared_value'];
+		if ( null === $raw || ( is_string( $raw ) && '' === trim( $raw ) ) ) {
+			return null;
+		}
+
+		return Money::parse_decimal( $raw );
+	}
+
+	/**
+	 * Read the metabox manual COD amount (major-unit decimal) as minor units.
+	 *
+	 * @param array<string, mixed> $options Posted options.
+	 * @return int|null Positive minor units; null when blank (automatic COD amount).
+	 * @throws InvalidMoneyException When a value was entered but is not a positive amount.
+	 */
+	private static function parse_posted_cod_amount( array $options ): ?int {
+		if ( ! array_key_exists( 'cod_amount', $options ) ) {
+			return null;
+		}
+		$raw = $options['cod_amount'];
+		if ( null === $raw || ( is_string( $raw ) && '' === trim( $raw ) ) ) {
+			return null;
+		}
+
+		$minor_units = Money::parse_decimal( $raw );
+		if ( $minor_units <= 0 ) {
+			throw new InvalidMoneyException( 'Cash on delivery amount must be positive.' );
+		}
+
+		return $minor_units;
+	}
+
+	/**
+	 * Merchant-facing error for an invalid manual COD amount.
+	 *
+	 * @return string
+	 */
+	private static function cod_amount_error_message(): string {
+		return __( 'Cash on delivery amount must be a positive number with no more than two decimal places.', 'shipbg-for-woocommerce' );
+	}
+
+	/**
+	 * Merchant-facing error for an invalid declared value.
+	 *
+	 * @return string
+	 */
+	private static function declared_value_error_message(): string {
+		return __( 'Declared value must be a non-negative number with no more than two decimal places.', 'shipbg-for-woocommerce' );
+	}
+
+	/**
 	 * Reduce a normalized `/rates:quote` rate to the canonical selected-rate
 	 * value the whole recalculation flow travels on.
 	 *
@@ -529,7 +619,7 @@ class OrderShipmentService {
 
 		$price = isset( $rate['price'] ) && is_numeric( $rate['price'] )
 			? (int) $rate['price']
-			: (int) round( ( isset( $rate['rate_amount'] ) && is_numeric( $rate['rate_amount'] ) ? (float) $rate['rate_amount'] : 0.0 ) * 100 );
+			: Money::from_store_amount( isset( $rate['rate_amount'] ) && is_numeric( $rate['rate_amount'] ) ? $rate['rate_amount'] : 0 );
 
 		return array(
 			'carrier'        => isset( $rate['carrier'] ) ? sanitize_title( (string) $rate['carrier'] ) : '',
@@ -561,7 +651,7 @@ class OrderShipmentService {
 		foreach ( $order->get_shipping_methods() as $item ) {
 			$mid = (string) $item->get_method_id();
 			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
-				$total += (int) round( (float) $item->get_total() * 100 );
+				$total += Money::from_store_amount( $item->get_total() );
 			}
 		}
 
@@ -589,6 +679,42 @@ class OrderShipmentService {
 			'success' => false,
 			'error'   => __( 'This order already has a shipment. Cancel it first, then recalculate the shipping rate.', 'shipbg-for-woocommerce' ),
 		);
+	}
+
+	/**
+	 * Resolve the pickup point the order is going to, if any.
+	 *
+	 * Reads the metabox selection first so an in-flight change of point is
+	 * honoured, then the order meta the checkout wrote, then the ShipBG
+	 * shipping item — the same three places the metabox itself looks
+	 * (OrderMetaBox::get_shipment_defaults).
+	 *
+	 * @param \WC_Order            $order WooCommerce order instance.
+	 * @param array<string, mixed> $root  Metabox root form data.
+	 * @return string Pickup point id, or an empty string for a home delivery.
+	 */
+	private static function resolve_pickup_point_id( \WC_Order $order, array $root ): string {
+		if ( isset( $root['pickup_point_id'] ) && '' !== (string) $root['pickup_point_id'] ) {
+			return sanitize_text_field( (string) $root['pickup_point_id'] );
+		}
+
+		$order_meta = (string) $order->get_meta( '_shipbg_pickup_point_id' );
+		if ( '' !== $order_meta ) {
+			return sanitize_text_field( $order_meta );
+		}
+
+		foreach ( $order->get_shipping_methods() as $method ) {
+			if ( ! method_exists( $method, 'get_meta' ) ) {
+				continue;
+			}
+
+			$item_meta = (string) $method->get_meta( '_shipbg_pickup_point_id' );
+			if ( '' !== $item_meta ) {
+				return sanitize_text_field( $item_meta );
+			}
+		}
+
+		return '';
 	}
 
 	/**
@@ -625,7 +751,7 @@ class OrderShipmentService {
 				? __( 'ShipBG — To Pickup Point', 'shipbg-for-woocommerce' )
 				: __( 'ShipBG — To Address', 'shipbg-for-woocommerce' )
 		);
-		$shipping_item->set_total( (float) $selected_rate['price'] / 100.0 );
+		$shipping_item->set_total( Money::to_decimal( $selected_rate['price'] ) );
 		$shipping_item->add_meta_data( 'carrier', $selected_rate['carrier'] );
 		$shipping_item->add_meta_data( 'carrier_account_id', $selected_rate['account_id'] );
 		$shipping_item->add_meta_data( 'service_type', $service_type );
@@ -690,7 +816,7 @@ class OrderShipmentService {
 			__( 'ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s).', 'shipbg-for-woocommerce' ),
 			ucfirst( $selected_rate['carrier'] ),
 			str_replace( '_', ' ', $service_type ),
-			number_format( $selected_rate['price'] / 100, 2 ) . ' ' . $selected_rate['currency']
+			Money::format( $selected_rate['price'], $selected_rate['currency'] )
 		);
 
 		$pickup_point_name = isset( $selection['pickup_point_name'] ) ? (string) $selection['pickup_point_name'] : '';
@@ -711,12 +837,10 @@ class OrderShipmentService {
 	 * @param \WC_Order $order              WooCommerce order instance.
 	 * @param string    $action             Selected financial action.
 	 * @param int       $price_delta_cents  Difference between new and old shipping amount in cents.
-	 * @param float     $old_shipping_total Previous shipping total amount.
 	 * @return void
 	 */
-	private function execute_financial_action( \WC_Order $order, string $action, int $price_delta_cents, float $old_shipping_total ): void {
-		$old_shipping_total = (float) $old_shipping_total;
-		$delta_amount       = abs( $price_delta_cents ) / 100.0;
+	private function execute_financial_action( \WC_Order $order, string $action, int $price_delta_cents ): void {
+		$delta_amount = Money::to_decimal( abs( $price_delta_cents ) );
 
 		switch ( $action ) {
 			case 'update_total':
@@ -787,17 +911,27 @@ class OrderShipmentService {
 	/**
 	 * Create a shipment for an order.
 	 *
-	 * @param int   $order_id  Order ID.
-	 * @param array $form_data Form data.
+	 * @since 1.8.5 Accepts the calling surface so the recorded origin is true.
+	 *
+	 * @param int    $order_id        Order ID.
+	 * @param array  $form_data       Form data.
+	 * @param string $creation_source Surface the request came from.
 	 * @return array<string, mixed>
 	 */
-	public function create_shipment( int $order_id, array $form_data ): array {
+	public function create_shipment( int $order_id, array $form_data, string $creation_source = 'metabox' ): array {
 		$order = wc_get_order( $order_id );
 		if ( ! $order ) {
 			return array(
 				'success' => false,
 				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
 			);
+		}
+
+		$form_data = CarrierOptionDefaults::restore_form_data( $order, $form_data );
+
+		$parcel_error = self::validate_parcel_input( isset( $form_data['parcel'] ) && is_array( $form_data['parcel'] ) ? $form_data['parcel'] : array() );
+		if ( null !== $parcel_error ) {
+			return $parcel_error;
 		}
 
 		$root    = isset( $form_data['root'] ) && is_array( $form_data['root'] ) ? $form_data['root'] : array();
@@ -847,19 +981,38 @@ class OrderShipmentService {
 		if ( isset( $parcel['description'] ) && '' !== (string) $parcel['description'] ) {
 			$overrides['description'] = sanitize_textarea_field( (string) $parcel['description'] );
 		}
-		foreach ( array( 'length', 'width', 'height' ) as $dim ) {
-			if ( isset( $parcel[ $dim ] ) && is_numeric( $parcel[ $dim ] ) ) {
-				$overrides[ $dim ] = (float) $parcel[ $dim ];
-			}
+		// A posted-but-blank dimension travels as null so the create path
+		// omits it too, instead of inheriting the product or default size.
+		foreach ( self::project_posted_dimensions( $parcel ) as $dim => $dimension ) {
+			$overrides[ $dim ] = $dimension;
 		}
 
-		if ( isset( $options['declared_value'] ) && is_numeric( $options['declared_value'] ) ) {
-			// Backend reads options.declared_value as integer cents (the rate +
-			// create paths both divide by 100). The metabox posts major BGN.
-			$overrides['declared_value'] = (int) round( (float) $options['declared_value'] * 100 );
+		// The metabox posts a major-unit decimal; convert once here. Zero is a
+		// real value and a blank field means "not entered".
+		try {
+			$posted_declared_value = self::parse_posted_declared_value( $options );
+		} catch ( InvalidMoneyException $e ) {
+			return array(
+				'success' => false,
+				'error'   => self::declared_value_error_message(),
+			);
 		}
-		if ( ! empty( $options['fragile'] ) ) {
-			$overrides['fragile'] = true;
+		if ( null !== $posted_declared_value ) {
+			$overrides['declared_value'] = $posted_declared_value;
+		}
+		try {
+			$manual_cod_amount = self::parse_posted_cod_amount( $options );
+		} catch ( InvalidMoneyException $e ) {
+			return array(
+				'success' => false,
+				'error'   => self::cod_amount_error_message(),
+			);
+		}
+		if ( null !== $manual_cod_amount ) {
+			$overrides['cod_amount_cents'] = $manual_cod_amount;
+		}
+		if ( isset( $options['fragile'] ) ) {
+			$overrides['fragile'] = (bool) $options['fragile'];
 		}
 		if ( isset( $options['note'] ) && '' !== (string) $options['note'] ) {
 			$overrides['note'] = sanitize_text_field( (string) $options['note'] );
@@ -874,14 +1027,31 @@ class OrderShipmentService {
 		$carrier_options = isset( $form_data['carrier_options'] ) && is_array( $form_data['carrier_options'] )
 			? $form_data['carrier_options']
 			: array();
-		if ( ! empty( $carrier_options ) ) {
-			$overrides['carrier_options'] = $carrier_options;
-		}
 
 		try {
+			// A surface without a form posts nothing here. Send the effective
+			// values the metabox form would have held — schema default, then
+			// the merchant's account default, then whatever was saved against
+			// this order — so the same order produces the same carrier wire
+			// body wherever the merchant clicked.
+			//
+			// Inside the try on purpose: resolving those values calls the API,
+			// and when it fails this must reach the merchant as the modal's
+			// reason rather than escaping as an unhandled error.
+			if ( empty( $carrier_options ) && $this->carrier_option_defaults instanceof CarrierOptionDefaults ) {
+				$effective = $this->carrier_option_defaults->for_order( $order, $carrier_meta );
+				if ( ! empty( $effective ) ) {
+					$carrier_options = array( $carrier_meta => $effective );
+				}
+			}
+
+			if ( ! empty( $carrier_options ) ) {
+				$overrides['carrier_options'] = $carrier_options;
+			}
+
 			$client       = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$shipment_svc = new ShipmentService( $client, $this->sender_settings );
-			$shipment     = $shipment_svc->create_from_order( $order, $overrides, array( 'creation_source' => 'metabox' ) );
+			$shipment     = $shipment_svc->create_from_order( $order, $overrides, array( 'creation_source' => $creation_source ) );
 
 			$shipment_id = isset( $shipment['id'] ) ? (string) $shipment['id'] : '';
 			$note_parts  = array(
@@ -933,9 +1103,14 @@ class OrderShipmentService {
 			$order->save();
 
 			return array(
-				'success'   => true,
-				'label_url' => $label_url,
-				'message'   => implode( ' ', $note_parts ),
+				'success'            => true,
+				'label_url'          => $label_url,
+				'message'            => implode( ' ', $note_parts ),
+				'tracking_code'      => isset( $shipment['tracking_code'] ) ? sanitize_text_field( (string) $shipment['tracking_code'] ) : '',
+				// Backend-computed review block; present only when the
+				// carrier_adjustment_review feature is active and the carrier
+				// changed the destination. Passed through untouched.
+				'carrier_adjustment' => self::sanitize_carrier_adjustment( $shipment['carrier_adjustment'] ?? null ),
 			);
 		} catch ( RateLimitException $e ) {
 			Logger::error( 'create_shipment rate limited: ' . $e->getMessage() );
@@ -957,6 +1132,72 @@ class OrderShipmentService {
 				'type'    => method_exists( $e, 'get_type' ) ? $e->get_type() : null,
 			);
 		}
+	}
+
+	/**
+	 * Keep only the scalar fields of the backend carrier_adjustment block.
+	 *
+	 * Pure shape guard for the JS layer; it never computes or infers values.
+	 *
+	 * @param mixed $block Raw `carrier_adjustment` value from the backend.
+	 * @return array<string, mixed>|null Sanitized block, or null when absent/malformed.
+	 */
+	public static function sanitize_carrier_adjustment( $block ): ?array {
+		if ( ! is_array( $block ) ) {
+			return null;
+		}
+
+		$scalar = static function ( $value ) {
+			return is_scalar( $value ) ? $value : null;
+		};
+
+		$point = static function ( $raw ) use ( $scalar ): array {
+			$raw = is_array( $raw ) ? $raw : array();
+			return array(
+				'id'     => $scalar( $raw['id'] ?? null ),
+				'type'   => $scalar( $raw['type'] ?? null ),
+				'name'   => $scalar( $raw['name'] ?? null ),
+				'amount' => $scalar( $raw['amount'] ?? null ),
+			);
+		};
+
+		return array(
+			'requested'         => $point( $block['requested'] ?? null ),
+			'actual'            => $point( $block['actual'] ?? null ),
+			'difference_amount' => $scalar( $block['difference_amount'] ?? null ),
+			'currency'          => $scalar( $block['currency'] ?? null ),
+			'payer'             => $scalar( $block['payer'] ?? null ),
+			'cancellable'       => isset( $block['cancellable'] ) ? (bool) $block['cancellable'] : false,
+		);
+	}
+
+	/**
+	 * Fetch the carrier_adjustment block of the order's current shipment.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return array<string, mixed>|null Block, or null when there is no shipment or no adjustment.
+	 * @throws \RuntimeException When the plugin is not connected (backend request failures surface as ApiException).
+	 */
+	public function get_carrier_adjustment( int $order_id ): ?array {
+		$order = wc_get_order( $order_id );
+		if ( ! $order ) {
+			return null;
+		}
+
+		$shipment_id = (string) $order->get_meta( '_shipbg_shipment_id' );
+		if ( '' === $shipment_id ) {
+			return null;
+		}
+
+		$token = ( new AuthService() )->get_token();
+		if ( empty( $token ) ) {
+			throw new \RuntimeException( 'ShipBG is not connected' );
+		}
+
+		$client   = new Client( (string) Plugin::get_api_url(), $token );
+		$shipment = ( new ShipmentService( $client, $this->sender_settings ) )->get( $shipment_id );
+
+		return self::sanitize_carrier_adjustment( $shipment['carrier_adjustment'] ?? null );
 	}
 
 	/**
@@ -1096,36 +1337,78 @@ class OrderShipmentService {
 	}
 
 	/**
-	 * Read the merchant's Speedy declared-value (insurance) toggle from the
-	 * saved carrier defaults (`courier_account.settings.speedy_defaults`).
+	 * Reject parcel values the merchant entered but that cannot be a parcel.
 	 *
-	 * Returns null when no defaults are available for the carrier (no account,
-	 * or the defaults endpoint failed) so the caller leaves the option unset
-	 * and the backend keeps its default (insurance off).
+	 * Blank values mean "not entered" and keep the product/default behaviour;
+	 * a present value that is invalid must fail visibly instead of silently
+	 * becoming an order-derived one.
 	 *
-	 * @since 1.7.0
-	 *
-	 * @param string $carrier Carrier slug (speedy, sameday).
-	 * @param string $token   API token for the defaults request.
-	 * @return bool|null True/false when the merchant has defaults, null when unknown.
+	 * @param array<string, mixed> $parcel Posted or saved parcel fields.
+	 * @return array{success: false, error: string}|null Error result or null when valid.
 	 */
-	private function get_declared_value_enabled_default( string $carrier, string $token ) {
-		try {
-			$client          = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
-			$carrier_service = new CarrierService( $client );
-			$defaults        = array_merge( $carrier_service->get_defaults( 'live' ), $carrier_service->get_defaults( 'test' ) );
-		} catch ( \Throwable $e ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- surfacing a defaults-fetch failure for admins; no WC context here.
-			error_log( sprintf( 'ShipBG: Failed to load %s carrier defaults: %s', $carrier, $e->getMessage() ) );
+	private static function validate_parcel_input( array $parcel ): ?array {
+		$present = static function ( string $key ) use ( $parcel ): bool {
+			return isset( $parcel[ $key ] ) && '' !== trim( (string) $parcel[ $key ] );
+		};
 
-			return null;
+		if ( $present( 'weight' ) && ( ! is_numeric( $parcel['weight'] ) || (float) $parcel['weight'] <= 0 ) ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'Parcel weight must be a number greater than 0.', 'shipbg-for-woocommerce' ),
+			);
 		}
 
-		if ( ! isset( $defaults[ $carrier ] ) || ! is_array( $defaults[ $carrier ] ) ) {
-			return null;
+		if ( $present( 'count' ) && ( ! is_numeric( $parcel['count'] ) || (float) $parcel['count'] < 1 || floor( (float) $parcel['count'] ) !== (float) $parcel['count'] ) ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'Parcel count must be a whole number of at least 1.', 'shipbg-for-woocommerce' ),
+			);
 		}
 
-		return ! empty( $defaults[ $carrier ]['declared_value_enabled'] );
+		$dimension_errors = array(
+			'length' => __( 'Parcel length must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
+			'width'  => __( 'Parcel width must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
+			'height' => __( 'Parcel height must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
+		);
+		foreach ( $dimension_errors as $dim => $error ) {
+			if ( $present( $dim ) && ( ! is_numeric( $parcel[ $dim ] ) || (float) $parcel[ $dim ] < 0 ) ) {
+				return array(
+					'success' => false,
+					'error'   => $error,
+				);
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Project the posted metabox dimensions: the single reading of what the
+	 * merchant entered, shared by Recalculate and Create.
+	 *
+	 * Only keys the form actually posted appear in the result. A numeric value
+	 * becomes a float; a posted blank (or non-numeric) value becomes null,
+	 * meaning "the merchant left it empty" — callers send no dimension rather
+	 * than inventing one. Callers that post no dimension key are unaffected.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @param array<string, mixed> $parcel Posted parcel fields.
+	 *
+	 * @return array<string, float|null> Dimension => entered value or null.
+	 */
+	public static function project_posted_dimensions( array $parcel ): array {
+		$projected = array();
+
+		foreach ( array( 'length', 'width', 'height' ) as $dim ) {
+			if ( ! array_key_exists( $dim, $parcel ) ) {
+				continue;
+			}
+
+			$projected[ $dim ] = is_numeric( $parcel[ $dim ] ) ? (float) $parcel[ $dim ] : null;
+		}
+
+		return $projected;
 	}
 
 	/**
@@ -1153,12 +1436,10 @@ class OrderShipmentService {
 			$total_weight = 1.0;
 		}
 
-		$subtotal = (float) $order->get_subtotal();
-
 		return array(
 			'weight'         => round( $total_weight, 2 ),
 			'shipping_total' => round( (float) $order->get_shipping_total(), 2 ),
-			'declared_value' => round( (float) $order->get_subtotal(), 2 ),
+			'declared_value' => Money::to_decimal( Money::from_store_amount( $order->get_subtotal() ) ),
 		);
 	}
 }

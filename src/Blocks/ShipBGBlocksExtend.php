@@ -9,6 +9,7 @@
 namespace ShipBG\WooCommerce\Blocks;
 
 use ShipBG\WooCommerce\Shipping\ServiceType;
+use ShipBG\WooCommerce\Shipping\UnavailableRate;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -106,6 +107,12 @@ class ShipBGBlocksExtend {
 				'context'     => array( 'view', 'edit' ),
 				'readonly'    => true,
 			),
+			'unavailable_rates'     => array(
+				'description' => __( 'Shipping rates the carrier refused for the current address, keyed by rate id, with the reason to show the customer.', 'shipbg-for-woocommerce' ),
+				'type'        => 'object',
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => true,
+			),
 		);
 	}
 
@@ -125,7 +132,29 @@ class ShipBGBlocksExtend {
 			'delivery_type'         => $delivery,
 			'selected_pickup_point' => $this->get_session_value( self::PICKUP_POINT_KEY, null ),
 			'is_fallback'           => $is_fallback,
+			'unavailable_rates'     => $this->unavailable_rates(),
 		);
+	}
+
+	/**
+	 * Rates kept on screen after the carrier refused the address, ready to display.
+	 *
+	 * Keyed by WC rate id (no instance suffix) with the full customer notice.
+	 * An empty map is a `stdClass` so the Store API serializes `{}`, not `[]`.
+	 * See {@see \ShipBG\WooCommerce\Shipping\ShipBGShippingMethod::keep_rejected_home_options()}.
+	 *
+	 * @return array<string, string>|\stdClass
+	 */
+	private function unavailable_rates() {
+		$flagged = $this->get_session_value( UnavailableRate::SESSION_KEY, array() );
+		$notices = array();
+		foreach ( \is_array( $flagged ) ? $flagged : array() as $rate_id => $reason ) {
+			if ( \is_string( $reason ) && '' !== $reason ) {
+				$notices[ (string) $rate_id ] = UnavailableRate::customer_notice( $reason );
+			}
+		}
+
+		return array() === $notices ? new \stdClass() : $notices;
 	}
 
 	/**
@@ -243,6 +272,27 @@ class ShipBGBlocksExtend {
 		// handle_checkout_update() and read again below to derive service_type.
 		$stored      = $this->get_session_value( 'shipbg_delivery_options', array() );
 		$is_fallback = \is_array( $stored ) && ! empty( $stored['is_fallback'] );
+
+		// A home rate kept on screen after the carrier refused the address is
+		// orientation only — the customer must fix the address or pick another rate.
+		$chosen             = $this->get_session_value( 'chosen_shipping_methods', array() );
+		$unavailable_reason = UnavailableRate::reason_for_rate(
+			$this->get_session_value( UnavailableRate::SESSION_KEY, array() ),
+			\is_array( $chosen ) && isset( $chosen[0] ) ? (string) $chosen[0] : ''
+		);
+		if ( '' !== $unavailable_reason ) {
+			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+				'shipbg_rate_unavailable',
+				\esc_html(
+					\sprintf(
+						/* translators: %s: the carrier's reason followed by what the customer can do. */
+						\__( 'Home delivery is not possible: %s', 'shipbg-for-woocommerce' ),
+						UnavailableRate::customer_notice( $unavailable_reason )
+					)
+				),
+				400
+			);
+		}
 
 		if ( $is_fallback && 'pickup_point' === $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' ) ) {
 			$point = $this->get_session_value( self::PICKUP_POINT_KEY, null );
@@ -379,8 +429,9 @@ class ShipBGBlocksExtend {
 
 		foreach ( $all_meta as $package_meta ) {
 			if ( isset( $package_meta[ $rate_id ] ) && \is_array( $package_meta[ $rate_id ] ) ) {
-				$meta = $package_meta[ $rate_id ];
-				$order->update_meta_data( '_shipbg_carrier', (string) $meta['carrier'] );
+				$meta             = $package_meta[ $rate_id ];
+				$is_fallback_rate = 'yes' === (string) ( $meta[ \ShipBG\WooCommerce\Shipping\ShipBGShippingMethod::FALLBACK_RATE_META_KEY ] ?? '' );
+				$order->update_meta_data( '_shipbg_carrier', $is_fallback_rate ? 'fallback' : (string) $meta['carrier'] );
 				$order->update_meta_data( '_shipbg_service_type', (string) $meta['service_type'] );
 				$order->update_meta_data( '_shipbg_service_code', (string) $meta['service_code'] );
 				$order->update_meta_data( '_shipbg_carrier_account_id', (string) $meta['carrier_account_id'] );

@@ -70,6 +70,10 @@ body.shipbg-checkout-enhanced .woocommerce-billing-fields__field-wrapper .form-r
 	grid-column: 1 / -1;
 }
 
+body.shipbg-checkout-enhanced .shipbg-econt-postcode-hidden {
+	display: none !important;
+}
+
 body.shipbg-checkout-enhanced #billing_email_field,
 body.shipbg-checkout-enhanced #billing_phone_field,
 body.shipbg-checkout-enhanced #billing_country_field {
@@ -251,6 +255,21 @@ body.shipbg-checkout-enhanced .shipbg-enhanced-rate-price {
 body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:not(:has(.shipbg-rate-extras)) > label,
 body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:not(:has(.shipbg-rate-extras)) > :has(> input[type="radio"] + label) > label {
 	grid-column: 2 / -1;
+}
+
+/* A home rate kept on screen after the carrier refused the address: the reason
+   sits on its own row under the label/price pair, in the theme's error colour. */
+body.shipbg-checkout-enhanced .shipbg-enhanced-rate-unavailable {
+	color: #b32d2e;
+	display: block;
+	font-size: 0.85rem;
+	font-weight: 400;
+	grid-column: 1 / -1;
+	line-height: 1.35;
+}
+
+body.shipbg-checkout-enhanced .shipbg-optimized-picker-slot ul#shipping_method.woocommerce-shipping-methods > li:has(.shipbg-enhanced-rate-unavailable) {
+	border-color: #b32d2e;
 }
 
 body.shipbg-checkout-enhanced .shipbg-rate-extras {

@@ -14,6 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\OrderShipmentService;
 use ShipBG\WooCommerce\Services\PickupPointService;
 use ShipBG\WooCommerce\API\Client;
@@ -63,6 +65,25 @@ class OrderShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'get_shipment_context' ),
+					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'args'                => array(
+						'order_id' => array(
+							'required'          => true,
+							'type'              => 'integer',
+							'sanitize_callback' => array( $this, 'sanitize_integer' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/(?P<order_id>\d+)/shipment',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_carrier_adjustment' ),
 					'permission_callback' => array( $this, 'check_admin_permission' ),
 					'args'                => array(
 						'order_id' => array(
@@ -172,6 +193,22 @@ class OrderShipmentsEndpoint extends RestController {
 	}
 
 	/**
+	 * Get the carrier adjustment block of the order's shipment.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_carrier_adjustment( \WP_REST_Request $request ) {
+		try {
+			$block = $this->order_shipment_service->get_carrier_adjustment( (int) $request->get_param( 'order_id' ) );
+		} catch ( \Throwable $e ) {
+			return $this->error_response( 'shipbg_carrier_adjustment_unavailable', $e->getMessage(), 502 );
+		}
+
+		return new \WP_REST_Response( array( 'carrier_adjustment' => $block ), 200 );
+	}
+
+	/**
 	 * Get shipment context for an order.
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
@@ -198,7 +235,11 @@ class OrderShipmentsEndpoint extends RestController {
 		$order_id  = $request->get_param( 'order_id' );
 		$form_data = $request->get_param( 'form_data' ) ? $request->get_param( 'form_data' ) : array();
 
-		$cod_error = $this->get_manual_cod_amount_error( $form_data );
+		$order = wc_get_order( $order_id );
+		if ( $order ) {
+			$form_data = \ShipBG\WooCommerce\Services\CarrierOptionDefaults::restore_form_data( $order, $form_data );
+		}
+		$cod_error = $this->get_manual_cod_amount_error( $form_data, $order );
 		if ( null !== $cod_error ) {
 			return $cod_error;
 		}
@@ -233,12 +274,15 @@ class OrderShipmentsEndpoint extends RestController {
 		$order_id  = $request->get_param( 'order_id' );
 		$form_data = $request->get_param( 'form_data' ) ? $request->get_param( 'form_data' ) : array();
 
-		$cod_error = $this->get_manual_cod_amount_error( $form_data );
+		$order = wc_get_order( $order_id );
+		if ( $order ) {
+			$form_data = \ShipBG\WooCommerce\Services\CarrierOptionDefaults::restore_form_data( $order, $form_data );
+		}
+		$cod_error = $this->get_manual_cod_amount_error( $form_data, $order );
 		if ( null !== $cod_error ) {
 			return $cod_error;
 		}
 
-		$order = wc_get_order( $order_id );
 		if ( $order ) {
 			$service_type = (string) $order->get_meta( '_shipbg_service_type', true );
 			$is_fallback  = 'yes' === (string) $order->get_meta( '_shipbg_pickup_fallback', true );
@@ -263,27 +307,58 @@ class OrderShipmentsEndpoint extends RestController {
 			}
 		}
 
-		$result = $this->order_shipment_service->create_shipment( $order_id, $form_data );
+		// The orders-list row has no metabox form behind it; recording every
+		// call as 'metabox' stopped being true once the row could create.
+		$source = 'order_list' === $request->get_param( 'source' ) ? 'order_list' : 'metabox';
+
+		$result = $this->order_shipment_service->create_shipment( $order_id, $form_data, $source );
 
 		return new \WP_REST_Response( $result, $result['success'] ? 200 : 400 );
 	}
 
 	/**
-	 * Reject obsolete client-supplied COD amounts.
+	 * Validate an optional client-supplied COD amount.
 	 *
 	 * @param array<string, mixed> $form_data Metabox form data.
+	 * @param \WC_Order|false      $order     WooCommerce order, when found.
 	 * @return \WP_Error|null
 	 */
-	private function get_manual_cod_amount_error( array $form_data ): ?\WP_Error {
+	private function get_manual_cod_amount_error( array $form_data, $order ): ?\WP_Error {
 		$options = $form_data['options'] ?? null;
 		if ( ! is_array( $options ) || ! array_key_exists( 'cod_amount', $options ) ) {
 			return null;
 		}
 
-		return $this->error_response(
-			'shipbg_cod_amount_managed_automatically',
-			__( 'Cash on delivery is calculated automatically from the WooCommerce order. Remove the manual COD amount and try again.', 'shipbg-for-woocommerce' ),
-			422
+		$cod_amount = $options['cod_amount'];
+		if ( '' === $cod_amount || null === $cod_amount ) {
+			return null;
+		}
+
+		if ( null === Money::try_parse_positive_decimal( $cod_amount ) ) {
+			return $this->error_response(
+				'shipbg_invalid_cod_amount',
+				__( 'Cash on delivery amount must be a positive number with no more than two decimal places.', 'shipbg-for-woocommerce' ),
+				422
+			);
+		}
+
+		if ( ! $order || ! apply_filters( 'shipbg_is_cod_order', 'cod' === $order->get_payment_method(), $order ) ) {
+			return $this->error_response(
+				'shipbg_cod_amount_requires_cod_order',
+				__( 'A manual cash on delivery amount can only be used for a cash on delivery order.', 'shipbg-for-woocommerce' ),
+				422
+			);
+		}
+
+		$feature_status = IntegrationFeatures::resolve( IntegrationFeatures::EDITABLE_COD_AMOUNT );
+		if ( is_wp_error( $feature_status ) ) {
+			return $feature_status;
+		}
+
+		return $feature_status ? null : $this->error_response(
+			'shipbg_feature_disabled',
+			__( 'Editable cash on delivery amounts are not enabled for this integration.', 'shipbg-for-woocommerce' ),
+			403
 		);
 	}
 

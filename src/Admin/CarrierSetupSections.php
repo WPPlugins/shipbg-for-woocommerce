@@ -198,6 +198,6 @@ final class CarrierSetupSections {
 	 * Return wizard-only checkout summary help text.
 	 */
 	public static function checkout_summary_description(): string {
-		return __( 'When you finish, ShipBG checkout rates will use the carriers selected in this wizard. Pricing rules and carrier routing can be adjusted after setup.', 'shipbg-for-woocommerce' );
+		return __( 'The carriers selected here are used for this setup run. Every active connected carrier account participates in ShipBG checkout. Pricing Rules and Carrier Routing can be adjusted after setup.', 'shipbg-for-woocommerce' );
 	}
 }

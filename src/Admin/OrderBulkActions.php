@@ -25,6 +25,14 @@ use ShipBG\WooCommerce\Services\ShipmentService;
 class OrderBulkActions {
 
 	/**
+	 * WooCommerce modal template identifier for the row-action failure modal.
+	 *
+	 * @since 1.8.5
+	 * @var string
+	 */
+	const ROW_ERROR_MODAL_ID = 'shipbg-row-error-modal';
+
+	/**
 	 * Initialize hooks.
 	 *
 	 * @return void
@@ -35,6 +43,32 @@ class OrderBulkActions {
 		add_action( 'woocommerce_order_list_table_extra_tablenav', array( $this, 'render_pickup_button' ), 10, 2 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
 		add_action( 'admin_notices', array( $this, 'render_bulk_notices' ) );
+		add_action( 'admin_footer', array( $this, 'render_row_error_modal_template' ) );
+	}
+
+	/**
+	 * Print the row-action failure modal template on the orders list screens.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @return void
+	 */
+	public function render_row_error_modal_template(): void {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+		if ( ! $screen instanceof \WP_Screen ) {
+			return;
+		}
+
+		// HPOS reports `woocommerce_page_wc-orders`, the legacy post table
+		// reports `edit-shop_order`.
+		if ( 'woocommerce_page_wc-orders' !== $screen->id && 'edit-shop_order' !== $screen->id ) {
+			return;
+		}
+
+		$modal_id = self::ROW_ERROR_MODAL_ID;
+
+		require SHIPBG_PLUGIN_DIR . 'templates/admin/partials/row-shipment-error-modal.php';
 	}
 
 	/**
@@ -189,19 +223,53 @@ class OrderBulkActions {
 	}
 
 	/**
+	 * Whether the current admin screen is a WooCommerce orders list.
+	 *
+	 * HPOS reports the hook `woocommerce_page_wc-orders`; the legacy post
+	 * table reports the generic `edit.php`, which every other post type also
+	 * reports, so the screen's post type has to be checked too.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param string $hook Admin page hook suffix.
+	 *
+	 * @return bool
+	 */
+	private function is_orders_list_screen( string $hook ): bool {
+		if ( 'woocommerce_page_wc-orders' === $hook ) {
+			return true;
+		}
+
+		if ( 'edit.php' !== $hook || ! function_exists( 'get_current_screen' ) ) {
+			return false;
+		}
+
+		$screen = get_current_screen();
+
+		return $screen instanceof \WP_Screen && 'shop_order' === $screen->post_type;
+	}
+
+	/**
 	 * Enqueue the bulk actions JS on the orders list screen.
 	 *
 	 * @param string $hook Admin page hook suffix.
 	 */
 	public function enqueue_scripts( string $hook ): void {
-		if ( 'woocommerce_page_wc-orders' !== $hook ) {
+		if ( ! $this->is_orders_list_screen( $hook ) ) {
 			return;
 		}
+
+		wp_enqueue_style(
+			'shipbg-order-list',
+			SHIPBG_PLUGIN_URL . 'assets/css/admin/order-list.css',
+			array( 'dashicons' ),
+			SHIPBG_VERSION
+		);
 
 		wp_enqueue_script(
 			'shipbg-order-bulk-actions',
 			SHIPBG_PLUGIN_URL . 'assets/js/admin/order-bulk-actions.js',
-			array( 'jquery' ),
+			array( 'jquery', 'wc-backbone-modal' ),
 			SHIPBG_VERSION,
 			true
 		);
@@ -213,17 +281,27 @@ class OrderBulkActions {
 				'restUrl' => esc_url_raw( rest_url( 'shipbg/v1/' ) ),
 				'nonce'   => wp_create_nonce( 'wp_rest' ),
 				'i18n'    => array(
-					'creating'        => __( 'Creating shipments...', 'shipbg-for-woocommerce' ),
-					'cancelling'      => __( 'Cancelling shipments...', 'shipbg-for-woocommerce' ),
-					'pickupRequested' => __( 'Courier pickup requested successfully.', 'shipbg-for-woocommerce' ),
-					'pickupFailed'    => __( 'Failed to request courier pickup.', 'shipbg-for-woocommerce' ),
-					'pickupConfirm'   => __( 'Request courier pickup for all shipments with generated labels?', 'shipbg-for-woocommerce' ),
-					'cancelConfirm'   => __( 'Cancel the selected shipments? This cannot be undone.', 'shipbg-for-woocommerce' ),
-					'createDone'      => __( 'Shipments created. Reloading...', 'shipbg-for-woocommerce' ),
-					'cancelDone'      => __( 'Shipments cancelled. Reloading...', 'shipbg-for-woocommerce' ),
-					'error'           => __( 'An error occurred.', 'shipbg-for-woocommerce' ),
+					'creating'             => __( 'Creating shipments...', 'shipbg-for-woocommerce' ),
+					'cancelling'           => __( 'Cancelling shipments...', 'shipbg-for-woocommerce' ),
+					'pickupRequested'      => __( 'Courier pickup requested successfully.', 'shipbg-for-woocommerce' ),
+					'pickupFailed'         => __( 'Failed to request courier pickup.', 'shipbg-for-woocommerce' ),
+					'pickupConfirm'        => __( 'Request courier pickup for all shipments with generated labels?', 'shipbg-for-woocommerce' ),
+					'cancelConfirm'        => __( 'Cancel the selected shipments? This cannot be undone.', 'shipbg-for-woocommerce' ),
+					'createDone'           => __( 'Shipments created. Reloading...', 'shipbg-for-woocommerce' ),
+					'cancelDone'           => __( 'Shipments cancelled. Reloading...', 'shipbg-for-woocommerce' ),
+					'error'                => __( 'An error occurred.', 'shipbg-for-woocommerce' ),
 					/* translators: 1: completed orders count, 2: total selected orders count. */
-					'progress'        => __( '%1$d / %2$d completed', 'shipbg-for-woocommerce' ),
+					'progress'             => __( '%1$d / %2$d completed', 'shipbg-for-woocommerce' ),
+					'rowCancelConfirm'     => __( 'Cancel the shipment for this order? This cannot be undone.', 'shipbg-for-woocommerce' ),
+					'rowFailedTitle'       => __( 'Shipment was not created', 'shipbg-for-woocommerce' ),
+					'rowCancelFailedTitle' => __( 'Shipment was not cancelled', 'shipbg-for-woocommerce' ),
+					'rowCancelFailedHint'  => __( 'The shipment is still active. Open the order to try again.', 'shipbg-for-woocommerce' ),
+					/* translators: %d: WooCommerce order number. */
+					'rowFailedOrder'       => __( 'Order #%d', 'shipbg-for-woocommerce' ),
+					'rowFailedHint'        => __( 'Fix it on the order and try again there.', 'shipbg-for-woocommerce' ),
+					/* translators: %d: WooCommerce order number. */
+					'rowFailedOpen'        => __( 'Open order #%d', 'shipbg-for-woocommerce' ),
+					'close'                => __( 'Close', 'shipbg-for-woocommerce' ),
 				),
 			)
 		);

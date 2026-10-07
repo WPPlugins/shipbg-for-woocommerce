@@ -15,10 +15,12 @@
 ( function ( $ ) {
 	'use strict';
 
-	var config    = ShipBGPricingRules;
-	var restUrl   = config.restUrl;
-	var nonce     = config.nonce;
-	var i18n      = config.i18n;
+	var config      = ShipBGPricingRules;
+	var restUrl     = config.restUrl;
+	var nonce       = config.nonce;
+	var i18n        = config.i18n;
+	var Money       = window.ShipBGMoney;
+	var editingRule = null;
 
 	/** -----------------------------------------------------------------
 	 * Helpers
@@ -104,7 +106,7 @@
 			var val;
 
 			if ( ( c.field === 'order_total' ) && typeof c.value === 'number' ) {
-				val = ( c.value / 100 ).toFixed( 2 ) + ' ' + currencySymbol();
+				val = Money.format( c.value ) + ' ' + currencySymbol();
 			} else if ( c.field === 'carrier' ) {				val = Array.isArray( c.value )
 					? c.value.map( carrierLabel ).join( ', ' )
 					: carrierLabel( String( c.value ) );
@@ -130,15 +132,15 @@
 				case 'free_shipping':
 					return 'Free shipping';
 				case 'flat_rate':
-					return 'Flat rate: ' + ( a.value / 100 ).toFixed( 2 ) + ' ' + currencySymbol();				case 'percentage_discount':
+					return 'Flat rate: ' + Money.format( a.value ) + ' ' + currencySymbol();				case 'percentage_discount':
 					return 'Discount: ' + a.value + '%';
 				case 'fixed_discount':
-					return 'Discount: ' + ( a.value / 100 ).toFixed( 2 ) + ' ' + currencySymbol() + ' off';				case 'merchant_subsidy':
+					return 'Discount: ' + Money.format( a.value ) + ' ' + currencySymbol() + ' off';				case 'merchant_subsidy':
 					if ( a.unit === 'percent' ) {
 						return 'Subsidy: ' + a.value + '%';
 					}
 
-					return 'Subsidy: ' + ( a.value / 100 ).toFixed( 2 ) + ' ' + currencySymbol();				default:
+					return 'Subsidy: ' + Money.format( a.value ) + ' ' + currencySymbol();				default:
 					return a.type;
 			}
 		} ).join( ', ' );
@@ -206,7 +208,10 @@
 				} )
 		);
 		$priorityCell.append(
-			$( '<span>' ).addClass( 'shipbg-priority-value' ).text( rule.priority )
+			$( '<span>' )
+				.addClass( 'shipbg-priority-value' )
+				.attr( 'data-testid', 'shipbg-rule-priority' )
+				.text( rule.priority )
 		);
 		$tr.append( $priorityCell );
 		// Name.
@@ -266,22 +271,28 @@
 	}
 
 	function onSortStop() {
-		var ids = [];
+		var ids   = [];
+		var $rows = $( '#shipbg-rules-list tr[data-rule-id]' );
 
-		$( '#shipbg-rules-list tr[data-rule-id]' ).each( function ( idx ) {
+		$rows.each( function ( idx ) {
 			ids.push( $( this ).attr( 'data-rule-id' ) );
 
 			// Priority lives inline with the drag handle in the first cell;
 			// update just the priority value span so the handle icon stays.
-			$( this ).find( '.shipbg-priority-value' ).text( idx );
+			// Mirrors the backend reorder: the top row gets the highest number.
+			$( this ).find( '.shipbg-priority-value' ).text( $rows.length - idx );
 		} );
 		apiFetch( {
 			url:    restUrl + '/reorder',
 			method: 'PUT',
 			data:   { ids: ids },
-		} ).catch( function () {
-			showNotice( i18n.errorReordering );
-		} );
+		} )
+			// Re-render from the saved order so the next toggle or edit sends
+			// each rule's new priority instead of the one it was loaded with.
+			.then( loadRules )
+			.catch( function () {
+				showNotice( i18n.errorReordering );
+			} );
 	}
 
 	/** -----------------------------------------------------------------
@@ -347,6 +358,7 @@
 	function openModal( rule ) {
 		clearNotices();
 		resetModal();
+		editingRule = rule || null;
 
 		if ( rule ) {
 			$( '#shipbg-modal-title' ).text( i18n.editRule );
@@ -361,7 +373,7 @@
 				$( '#rule-action-type' ).val( action.type ).trigger( 'change' );
 
 				if ( action.type === 'flat_rate' || action.type === 'fixed_discount' ) {
-					$( '#action-param-value' ).val( action.value !== undefined ? ( action.value / 100 ).toFixed( 2 ) : '' );
+					$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
 				} else if ( action.type === 'percentage_discount' ) {
 					$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 				} else if ( action.type === 'merchant_subsidy' ) {
@@ -370,7 +382,7 @@
 						$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 					} else {
 						$( '#action-param-subsidy-type' ).val( 'value' ).trigger( 'change' );
-						$( '#action-param-value' ).val( action.value !== undefined ? ( action.value / 100 ).toFixed( 2 ) : '' );
+						$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
 					}
 				}
 			}
@@ -394,6 +406,7 @@
 	}
 
 	function resetModal() {
+		editingRule = null;
 		$( '#rule-id' ).val( '' );
 		$( '#rule-name' ).val( '' );
 		$( '#rule-stop-on-match' ).prop( 'checked', true );
@@ -401,6 +414,7 @@
 		$( '#rule-action-type' ).val( 'free_shipping' ).trigger( 'change' );
 		$( '#rule-conditions-builder' ).empty();
 		$( '#shipbg-save-status' ).text( '' );
+		clearFieldErrors();
 		$( '#shipbg-template-banner' ).hide();
 		$( '#shipbg-template-banner-name' ).text( '' );
 	}
@@ -507,7 +521,7 @@
 	}
 
 	function addConditionRow( existing ) {
-		var $row  = $( '<div class="shipbg-condition-row" data-testid="shipbg-condition-row" style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">' );
+		var $row  = $( '<div class="shipbg-condition-row" data-testid="shipbg-condition-row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">' );
 
 		// Field selector.
 		var $field = $( '<select class="condition-field" data-testid="shipbg-condition-field">' );		$.each( conditionFieldOperators, function ( k ) {
@@ -542,7 +556,7 @@
 			var $valInput = $row.find( '.condition-value' );
 
 			if ( existing.field === 'order_total' && typeof existing.value === 'number' ) {
-				$valInput.val( ( existing.value / 100 ).toFixed( 2 ) );
+				$valInput.val( Money.format( existing.value ) );
 			} else if ( existing.field === 'carrier' || existing.field === 'delivery_type' ) {
 				var singleVal = Array.isArray( existing.value ) ? existing.value[ 0 ] : existing.value;
 				$valInput.val( singleVal );
@@ -558,7 +572,11 @@
 	 * Read form values → rule payload
 	 * ---------------------------------------------------------------- */
 
+	var submittedConditionRows = [];
+
 	function readFormPayload() {
+		clearFieldErrors();
+
 		var name        = $( '#rule-name' ).val().trim();
 		var stopOnMatch = $( '#rule-stop-on-match' ).prop( 'checked' );
 		var enabled     = $( '#rule-enabled' ).prop( 'checked' );
@@ -567,8 +585,10 @@
 		// Build action.
 		var action = { type: actionType };
 
+		var errors = [];
+
 		if ( actionType === 'flat_rate' || actionType === 'fixed_discount' ) {
-			action.value = Math.round( parseFloat( $( '#action-param-value' ).val() || 0 ) * 100 );
+			action.value = readCents( '#action-param-value', errors );
 		} else if ( actionType === 'percentage_discount' ) {
 			action.value = parseInt( $( '#action-param-percent' ).val() || 0, 10 );
 		} else if ( actionType === 'merchant_subsidy' ) {
@@ -578,13 +598,14 @@
 				action.value = parseInt( $( '#action-param-percent' ).val() || 0, 10 );
 				action.unit  = 'percent';
 			} else {
-				action.value = Math.round( parseFloat( $( '#action-param-value' ).val() || 0 ) * 100 );
+				action.value = readCents( '#action-param-value', errors );
 				action.unit  = 'fixed';
 			}
 		}
 
 		// Build conditions.
 		var conditions = [];
+		submittedConditionRows = [];
 
 		$( '.shipbg-condition-row' ).each( function () {
 			var field = $( this ).find( '.condition-field' ).val();
@@ -602,7 +623,12 @@
 			var value;
 
 			if ( field === 'order_total' ) {
-				value = Math.round( parseFloat( raw ) * 100 );
+				var parsed = Money.parse( raw );
+				if ( parsed.error ) {
+					flagInvalid( $( this ).find( '.condition-value' ), errors );
+					return;
+				}
+				value = parsed.cents;
 			} else if ( field === 'order_weight' ) {
 				value = parseFloat( raw );
 			} else if ( field === 'carrier' || field === 'delivery_type' ) {
@@ -616,6 +642,7 @@
 			}
 
 			conditions.push( { field: field, operator: op, value: value } );
+			submittedConditionRows.push( $( this ) );
 		} );
 
 		return {
@@ -624,7 +651,144 @@
 			stop_on_match: stopOnMatch,
 			conditions:    conditions,
 			actions:       [ action ],
+			errors:        errors,
 		};
+	}
+
+	/**
+	 * Read a money input as integer cents. Invalid or blank input is flagged
+	 * on the field and recorded in `errors` so the form is never submitted
+	 * with a guessed amount (e.g. "4,50" must not silently become 400).
+	 */
+	function readCents( selector, errors ) {
+		var $input = $( selector );
+		var parsed = Money.parse( $input.val() );
+
+		if ( parsed.error || parsed.absent ) {
+			flagInvalid( $input, errors );
+			return null;
+		}
+
+		return parsed.cents;
+	}
+
+	var fieldErrorCount = 0;
+
+	/**
+	 * Mark an amount field as invalid and show the message right under it,
+	 * inside the modal (the page-level notices area sits behind the backdrop).
+	 */
+	function flagInvalid( $input, errors, message ) {
+		var id     = 'shipbg-field-error-' + ( ++fieldErrorCount );
+		var $err   = $( '<p class="shipbg-field-error" role="alert">' )
+			.attr( 'id', id )
+			.text( message || i18n.invalidAmount );
+		var $row   = $input.closest( '.shipbg-condition-row' );
+		var $label = $input.closest( 'label' );
+
+		if ( $row.length ) {
+			$row.append( $err );
+		} else if ( $label.length ) {
+			$label.after( $err );
+		} else {
+			$input.after( $err );
+		}
+
+		$input.addClass( 'form-invalid' ).attr( { 'aria-invalid': 'true', 'aria-describedby': id } );
+		errors.push( $input );
+	}
+
+	function clearFieldError( $input ) {
+		var id = $input.attr( 'aria-describedby' );
+
+		if ( id && id.indexOf( 'shipbg-field-error-' ) === 0 ) {
+			$( '#' + id ).remove();
+			$input.removeAttr( 'aria-describedby' );
+		}
+
+		$input.removeClass( 'form-invalid' ).removeAttr( 'aria-invalid' );
+	}
+
+	function clearFieldErrors() {
+		$( '#shipbg-rule-modal .shipbg-field-error, #shipbg-rule-modal .shipbg-modal-error' ).remove();
+		$( '#shipbg-rule-modal [aria-invalid="true"]' ).each( function () {
+			clearFieldError( $( this ) );
+		} );
+	}
+
+	// The message goes away as soon as the merchant edits the field.
+	$( document ).on( 'input change', '#shipbg-rule-modal [aria-invalid="true"]', function () {
+		clearFieldError( $( this ) );
+	} );
+
+	/**
+	 * Find the form input a backend field key (e.g. "name", "actions.0.value",
+	 * "conditions.1.value") belongs to. Returns null when there is none.
+	 */
+	function inputForBackendField( key ) {
+		var parts = key.split( '.' );
+
+		if ( key === 'name' ) {
+			return $( '#rule-name' );
+		}
+
+		if ( parts[ 0 ] === 'actions' && parts[ 1 ] === '0' ) {
+			var map = {
+				type:  '#rule-action-type',
+				value: '#action-param-value, #action-param-percent',
+				unit:  '#action-param-subsidy-type',
+			};
+
+			return map[ parts[ 2 ] ] ? $( map[ parts[ 2 ] ] ).first() : null;
+		}
+
+		if ( parts[ 0 ] === 'conditions' && submittedConditionRows[ parts[ 1 ] ] ) {
+			var cell = { field: '.condition-field', operator: '.condition-operator', value: '.condition-value' }[ parts[ 2 ] ];
+
+			return cell ? submittedConditionRows[ parts[ 1 ] ].find( cell ).first() : null;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Show a failed save inside the modal (the page-level notices area sits
+	 * behind the backdrop). Backend field messages go under their field when the
+	 * field is on the form; everything else is listed above the Save button.
+	 */
+	function showSaveError( err ) {
+		var fieldErrors = ( err && err.data && err.data.errors ) ? err.data.errors : {};
+		var loose       = [];
+		var $first      = null;
+
+		$.each( fieldErrors, function ( key, messages ) {
+			var $input = inputForBackendField( key );
+
+			if ( $input && $input.length ) {
+				flagInvalid( $input, [], messages.join( ' ' ) );
+				$first = $first || $input;
+			} else {
+				loose = loose.concat( messages );
+			}
+		} );
+
+		if ( $first ) {
+			$first.trigger( 'focus' );
+		}
+
+		if ( ! $first && ! loose.length ) {
+			loose = [ ( err && err.message ) ? err.message : i18n.errorSaving ];
+		}
+
+		if ( loose.length ) {
+			var $box = $( '<div class="shipbg-modal-error" role="alert">' );
+
+			$.each( loose, function ( i, message ) {
+				$box.append( $( '<p>' ).text( message ) );
+			} );
+
+			$box.insertBefore( '#shipbg-rule-form .submit' );
+		}
 	}
 
 	/** -----------------------------------------------------------------
@@ -638,9 +802,16 @@
 		var payload = readFormPayload();
 
 		if ( ! payload.name ) {
-			showNotice( 'Rule name is required.' );
+			flagInvalid( $( '#rule-name' ), payload.errors, i18n.nameRequired );
+			payload.errors.unshift( payload.errors.pop() );
+		}
+
+		if ( payload.errors.length ) {
+			// Each invalid field already shows its own message in the modal.
+			payload.errors[ 0 ].trigger( 'focus' );
 			return;
 		}
+		delete payload.errors;
 
 		$( '#shipbg-save-status' ).text( i18n.saving );
 		$( '#shipbg-rule-save' ).prop( 'disabled', true );
@@ -648,6 +819,12 @@
 		var isNew   = ! id;
 		var url     = isNew ? restUrl : restUrl + '/' + id;
 		var method  = isNew ? 'POST' : 'PUT';
+
+		// The form has no priority field; an update without it would move the
+		// rule to priority 0, so keep the edited rule where it is in the order.
+		if ( ! isNew && editingRule ) {
+			payload.priority = editingRule.priority;
+		}
 
 		apiFetch( { url: url, method: method, data: payload } )
 			.then( function () {
@@ -657,10 +834,9 @@
 				loadRules();
 			} )
 			.catch( function ( err ) {
-				var msg = ( err && err.message ) ? err.message : i18n.errorSaving;
 				$( '#shipbg-save-status' ).text( '' );
 				$( '#shipbg-rule-save' ).prop( 'disabled', false );
-				showNotice( msg );
+				showSaveError( err );
 			} );
 	} );
 
@@ -795,7 +971,7 @@
 			$( '#rule-action-type' ).val( action.type ).trigger( 'change' );
 
 			if ( action.type === 'flat_rate' || action.type === 'fixed_discount' ) {
-				$( '#action-param-value' ).val( action.value !== undefined ? ( action.value / 100 ).toFixed( 2 ) : '' );
+				$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
 			} else if ( action.type === 'percentage_discount' ) {
 				$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 			} else if ( action.type === 'merchant_subsidy' ) {
@@ -804,7 +980,7 @@
 					$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 				} else {
 					$( '#action-param-subsidy-type' ).val( 'value' ).trigger( 'change' );
-					$( '#action-param-value' ).val( action.value !== undefined ? ( action.value / 100 ).toFixed( 2 ) : '' );
+					$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
 				}
 			}
 		}

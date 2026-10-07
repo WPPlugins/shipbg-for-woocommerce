@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.8.4
+Stable tag: 1.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.9.0 =
+* Uses all active carriers at checkout and shows the carrier's reason when a home-delivery rate is rejected.
+* Adds Econt multi-parcel shipments, editable COD amounts and an optional Econt declared value.
+* Prepaid orders are quoted and shipped with the sender paying; the order screen locks the payer to the sender.
+* Fixes optimized checkout address, metre/yard sizes, fallback currency and carrier options in quotes and recalculation.
+
 = 1.8.4 =
 * Adds per-shipment Sameday pickup warehouses and remembers label formats for reprinting.
 * Fixes delivery recalculation, carrier-account defaults, declared values and COD handling.
@@ -154,9 +160,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 = 1.7.4 =
 * Added Pigeon carrier support.
 * Updated carrier settings and defaults flow.
-
-= 1.6.1 =
-* Fixed: the order delivery-type label now reflects your per-carrier "Send From" setting. Merchants who drop parcels at a carrier office (Send From = Office) previously saw orders labelled "Door to Office"; they now correctly show "Office to Office" (or "Office to Door"). The sender side follows your carrier configuration instead of a hardcoded "Door". This was a label-only issue — the actual sender office was already used when creating the shipment.
 
 
 == Upgrade Notice ==

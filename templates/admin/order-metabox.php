@@ -15,6 +15,10 @@
  * @var array     $defaults Pre-filled form default values.
  * @var array     $carriers Carrier slug => display name map.
  * @var array     $carrier_account_info Configured/sandbox carrier slugs.
+ * @var bool      $editable_cod_enabled Whether manual COD amounts are enabled for this integration.
+ * @var bool      $payer_locked Whether there is nothing to collect on delivery (transport payer locked to the sender).
+ * @var bool      $pricing_rule_rate Whether the stored quote was priced by a pricing rule (locks only `transport_payer` fields to the sender).
+ * @var string    $editable_cod_error Feature lookup error shown to the merchant.
  * @var array     $shipment Shipment data (id, tracking_code, label_url, carrier, service_type, status, rate_amount, rate_currency).
  * @var array      $tracking       Tracking data (events, status).
  * @var array      $return         Return data (id, tracking_code, label_url).
@@ -32,15 +36,9 @@ $service_types = array(
 	'office_to_office' => __( 'Office to Office', 'shipbg-for-woocommerce' ),
 );
 
-/*
- * Terminal tracking states where the carrier no longer permits cancellation.
- * For every non-terminal state we show the Cancel link and let `deleteLabels`
- * be the authority: if the carrier rejects (e.g. already picked up), the
- * CancelEndpoint surfaces the real error rather than us guessing the exact
- * boundary. The cancel link is already gated to the draft/label_generated
- * states below, so a shipment must exist; 'cancelled' is its own state.
- */
-$non_cancellable_statuses = array( 'delivered', 'returned', 'returned_to_sender', 'failed_delivery', 'failed', 'cancelled' );
+// Reasoning lives with the constant. The cancel link is additionally gated to
+// the draft/label_generated states below, so a shipment must exist here.
+$non_cancellable_statuses = \ShipBG\WooCommerce\Services\ShipmentService::NON_CANCELLABLE_STATUSES;
 
 // Effective tracking status.
 $effective_status       = ! empty( $tracking['status'] ) ? $tracking['status'] : ( ! empty( $shipment['status'] ) ? $shipment['status'] : '' );
@@ -64,6 +62,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 	data-state="<?php echo esc_attr( $state ); ?>"
 	data-shipment-id="<?php echo esc_attr( (string) ( $shipment['id'] ?? '' ) ); ?>"
 	data-tracking-code="<?php echo esc_attr( (string) ( $shipment['tracking_code'] ?? '' ) ); ?>"
+	data-carrier-name="<?php echo esc_attr( (string) ( $carriers[ $shipment['carrier'] ?? '' ] ?? ( $shipment['carrier'] ?? '' ) ) ); ?>"
 	data-payment-method="<?php echo esc_attr( $order->get_payment_method() ); ?>">
 
 	<?php
@@ -307,12 +306,34 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 			</div>
 
 			<div class="options_group">
-				<p class="form-field shipbg-cod-managed-automatically">
-					<span class="description">
-						<?php esc_html_e( 'Cash on delivery is calculated automatically from the WooCommerce order totals and carrier payer settings.', 'shipbg-for-woocommerce' ); ?>
-					</span>
-				</p>
 				<?php
+				$shipbg_is_cod_order = apply_filters( 'shipbg_is_cod_order', 'cod' === $order->get_payment_method(), $order );
+				if ( '' !== $editable_cod_error && $shipbg_is_cod_order ) {
+					echo '<p class="shipbg-notice shipbg-notice--error" role="alert">' . esc_html( $editable_cod_error ) . '</p>';
+				}
+				if ( $editable_cod_enabled && $shipbg_is_cod_order ) {
+					woocommerce_wp_text_input(
+						array(
+							'id'                => 'shipbg-cod-amount',
+							'name'              => 'shipbg_cod_amount',
+							'type'              => 'number',
+							'label'             => esc_html__( 'COD Amount', 'shipbg-for-woocommerce' ),
+							'value'             => (string) $defaults['cod_amount'],
+							'description'       => esc_html__( 'Leave blank to calculate the collected amount automatically from the order total, pricing rules, paid amount, and carrier payer settings. Enter a value to send that exact amount to the carrier.', 'shipbg-for-woocommerce' ),
+							'desc_tip'          => true,
+							'class'             => 'short',
+							'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
+								'options',
+								'cod_amount',
+								$is_create,
+								array(
+									'step' => '0.01',
+									'min'  => '0.01',
+								)
+							),
+						)
+					);
+				}
 				woocommerce_wp_text_input(
 					array(
 						'id'                => 'shipbg-declared-value',
@@ -427,6 +448,30 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				<p class="form-field">
 					<label><?php esc_html_e( 'Country', 'shipbg-for-woocommerce' ); ?></label>
 					<span class="shipbg-readonly-value"><?php echo esc_html( $defaults['recipient']['country_code'] ); ?></span>
+				</p>
+				<?php endif; ?>
+				<?php
+				/*
+				 * The selected office/locker is the destination for a pickup
+				 * delivery, and the checkout stops collecting a street once the
+				 * customer picks one — so without this row the panel can render
+				 * empty on a perfectly valid order (#365). It is shown for every
+				 * pickup order, not only address-less ones, because the point is
+				 * where the parcel actually goes.
+				 */
+				?>
+				<?php if ( ! empty( $defaults['pickup_point_name'] ) || ! empty( $defaults['pickup_point_id'] ) ) : ?>
+				<p class="form-field">
+					<label><?php esc_html_e( 'Pickup point', 'shipbg-for-woocommerce' ); ?></label>
+					<span class="shipbg-readonly-value" data-shipbg-recipient-pickup-point>
+						<?php
+						echo esc_html(
+							'' !== (string) $defaults['pickup_point_name']
+								? (string) $defaults['pickup_point_name']
+								: (string) $defaults['pickup_point_id']
+						);
+						?>
+					</span>
 				</p>
 				<?php endif; ?>
 			</div>
@@ -548,9 +593,13 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				// ('values') > account default (bag, wire-keyed) > schema default.
 				// Saved must beat the order-context seed or a merchant's
 				// recalculated edits (e.g. ref1) silently revert on reload.
+				// The saved bag is keyed by the posted DOM key (aliased for e.g.
+				// open_before_payment -> obp_option); seeds and account defaults
+				// stay keyed by the backend wire key.
+				$dom_key   = (string) ( $section_cfg['key_aliases'][ $wire ] ?? $wire );
 				$saved_bag = ( ( $metabox_saved['carrier'] ?? '' ) === $section_slug ) ? ( $metabox_saved['values'] ?? array() ) : array();
-				if ( array_key_exists( $wire, $saved_bag ) ) {
-					$value = (string) $saved_bag[ $wire ];
+				if ( array_key_exists( $dom_key, $saved_bag ) ) {
+					$value = (string) $saved_bag[ $dom_key ];
 				} elseif ( array_key_exists( $wire, $section_cfg['values'] ?? array() ) ) {
 					$value = (string) $section_cfg['values'][ $wire ];
 				} elseif ( array_key_exists( $wire, $section_bag ) ) {
@@ -564,8 +613,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				if ( ! empty( $section_cfg['no_recalc'] ) ) {
 					$section_field['no_recalc'] = true;
 				}
-				if ( isset( $section_cfg['key_aliases'][ $wire ] ) ) {
-					$section_field['wire_key'] = (string) $section_cfg['key_aliases'][ $wire ];
+				$section_field = \ShipBG\WooCommerce\Admin\CarrierFieldRenderer::with_payer_lock( $section_field, $payer_locked, $pricing_rule_rate );
+				if ( $dom_key !== $wire ) {
+					$section_field['wire_key'] = $dom_key;
 				}
 
 				$field_html = $section_renderer->render( $section_field, 'metabox', $value, $is_create );
@@ -626,7 +676,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						data-shipbg-no-recalc="1"
 						style="min-width:300px;"
 						<?php echo 'create' !== $state ? 'disabled' : ''; ?>
-					></select>
+					>
+					<?php
+					$resolved_hs_code = (string) ( $postone_defaults['hs_code'] ?? '' );
+					if ( '' !== $resolved_hs_code ) {
+						printf( '<option value="%1$s" selected="selected">%1$s</option>', esc_attr( $resolved_hs_code ) );
+					}
+					?>
+					</select>
 				</p>
 				<?php
 				woocommerce_wp_text_input(
@@ -760,7 +817,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						data-shipbg-no-recalc="1"
 						style="min-width:300px;"
 						<?php echo 'create' !== $state ? 'disabled' : ''; ?>
-					></select>
+					>
+					<?php
+					$resolved_hs_code = (string) ( $direx_defaults['hs_code'] ?? '' );
+					if ( '' !== $resolved_hs_code ) {
+						printf( '<option value="%1$s" selected="selected">%1$s</option>', esc_attr( $resolved_hs_code ) );
+					}
+					?>
+					</select>
 				</p>
 				<?php
 				woocommerce_wp_text_input(
@@ -921,24 +985,6 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						array(
 							'min'  => '0',
 							'step' => '1',
-						)
-					),
-				)
-			);
-			woocommerce_wp_text_input(
-				array(
-					'id'                => 'shipbg-sameday-insured-value',
-					'type'              => 'number',
-					'label'             => esc_html__( 'Insured Value', 'shipbg-for-woocommerce' ),
-					'value'             => (string) ( $sameday_defaults['insured_value'] ?? '' ),
-					'class'             => 'short',
-					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
-						'carrier:sameday',
-						'order.insured_value',
-						$is_create,
-						array(
-							'min'  => '0',
-							'step' => '0.01',
 						)
 					),
 				)
@@ -1272,6 +1318,37 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 	<?php require __DIR__ . '/address-fix-modal.php'; ?>
 
 </div>
+
+<script type="text/html" id="tmpl-shipbg-carrier-adjustment">
+	<div class="wc-backbone-modal shipbg-adjustment-modal">
+		<div class="wc-backbone-modal-content">
+			<section class="wc-backbone-modal-main" role="dialog" aria-modal="true" aria-labelledby="shipbg-adjustment-title">
+				<header class="wc-backbone-modal-header">
+					<h1 id="shipbg-adjustment-title">{{ data.title }}</h1>
+					<button type="button" class="modal-close modal-close-link dashicons dashicons-no-alt">
+						<span class="screen-reader-text"><?php esc_html_e( 'Close', 'shipbg-for-woocommerce' ); ?></span>
+					</button>
+				</header>
+				<article>
+					<p>{{ data.intro_before }}<strong>{{ data.intro_actual }}</strong>{{ data.intro_after }}</p>
+					<# if ( data.cost ) { #>
+						<p>{{ data.cost }}<# if ( data.payer ) { #> {{ data.payer }}<# } #></p>
+					<# } #>
+					<p class="shipbg-adjustment-error" role="alert" hidden></p>
+				</article>
+				<footer>
+					<div class="inner">
+						<# if ( data.cancellable ) { #>
+							<button type="button" id="shipbg-adjustment-cancel" class="button shipbg-adjustment-cancel">{{ data.cancel_label }}</button>
+						<# } #>
+						<button id="btn-ok" class="button button-primary">{{ data.keep_label }}</button>
+					</div>
+				</footer>
+			</section>
+		</div>
+	</div>
+	<div class="wc-backbone-modal-backdrop modal-close"></div>
+</script>
 
 <script type="text/html" id="tmpl-shipbg-price-comparison">
 	<div class="wc-backbone-modal">

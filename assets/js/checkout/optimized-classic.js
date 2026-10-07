@@ -29,6 +29,7 @@
 		'#billing_address_1',
 		'#billing_city',
 		'#billing_postcode',
+		'#shipping_postcode',
 	];
 
 	function params() {
@@ -168,7 +169,7 @@
 		const isPickup = isPickupKindRateId( rateId );
 		updateHiddenInputs( rateId );
 		syncCompatibilityShippingSelection( rateId );
-		syncAddressRequirements( isPickup );
+		syncAddressRequirements( isPickup, rateId );
 		if ( isPickup ) {
 			showSubform();
 			configurePickupSelect( rateId );
@@ -180,15 +181,54 @@
 		}
 	}
 
+	function syncPostcodeLabel( $row, required ) {
+		const labels = window.wc_address_i18n_params;
+		if ( ! labels ) {
+			return;
+		}
+		const $label = $row.find( 'label' ).first();
+		$label.find( required ? '.optional' : '.required' ).remove();
+		if ( ! $label.find( required ? '.required' : '.optional' ).length ) {
+			$label.append( ' ' ).append(
+				$(
+					'<span>',
+					required
+						? {
+								class: 'required',
+								'aria-hidden': 'true',
+								text: '*',
+						  }
+						: {
+								class: 'optional',
+								text: '(' + labels.i18n_optional_text + ')',
+						  }
+				)
+			);
+		}
+	}
+
 	/**
 	 * Keep browser and Woo validation aligned with the active delivery kind.
 	 * PHP owns server-side required state; this only prevents hidden address
 	 * inputs from blocking native browser submission while pickup is active.
 	 *
 	 * @param {boolean} isPickup Whether a pickup rate is selected.
+	 * @param {string}  rateId   Selected native WooCommerce rate ID.
 	 */
-	function syncAddressRequirements( isPickup ) {
+	function syncAddressRequirements( isPickup, rateId ) {
 		const adapters = compatibilityAdapters();
+		const deliverySection = $( '#ship-to-different-address-checkbox' ).is(
+			':checked'
+		)
+			? 'shipping'
+			: 'billing';
+		const optionalEcontPostcode =
+			$( '.shipbg-optimized-subform' ).first().attr(
+				'data-econt-bg-city-postcode'
+			) === '1' &&
+			/^shipbg_econt_home_delivery(?:_[a-f0-9]+)?$/.test(
+				stripInstance( rateId )
+			) && $( '#' + deliverySection + '_country' ).val() === 'BG';
 		let requiredSelectors = [];
 		let requiredRowClasses = [ 'validate-required' ];
 
@@ -207,6 +247,14 @@
 		if ( ! requiredSelectors.length ) {
 			requiredSelectors = NATIVE_REQUIRED_ADDRESS_FIELDS;
 		}
+		requiredSelectors = [
+			...new Set(
+				requiredSelectors.concat( [
+					'#billing_postcode',
+					'#shipping_postcode',
+				] )
+			),
+		];
 		requiredRowClasses = [ ...new Set( requiredRowClasses ) ];
 
 		requiredSelectors.forEach( function ( selector ) {
@@ -227,9 +275,32 @@
 				$field.attr( 'data-shipbg-address-required', '1' );
 			}
 
-			if ( isPickup ) {
+			const isPostcode = $field.is(
+				'#billing_postcode, #shipping_postcode'
+			);
+			const activeEcontPostcode =
+				isPostcode &&
+				optionalEcontPostcode &&
+				$field.attr( 'id' ) === deliverySection + '_postcode';
+			if ( isPostcode ) {
+				$row.toggleClass(
+					'shipbg-econt-postcode-hidden',
+					activeEcontPostcode
+				);
+				if ( activeEcontPostcode ) {
+					$field.val( '' );
+				}
+			}
+			const relaxed = isPickup || activeEcontPostcode;
+			if ( relaxed ) {
 				$field.removeAttr( 'required aria-required' );
 				$row.removeClass( requiredRowClasses.join( ' ' ) );
+				if ( isPostcode ) {
+					$row.removeClass(
+						'woocommerce-invalid woocommerce-invalid-required-field'
+					);
+					syncPostcodeLabel( $row, false );
+				}
 				return;
 			}
 
@@ -239,6 +310,9 @@
 					'aria-required': 'true',
 				} );
 				$row.addClass( requiredRowClasses.join( ' ' ) );
+				if ( isPostcode ) {
+					syncPostcodeLabel( $row, true );
+				}
 			}
 		} );
 	}
@@ -830,6 +904,36 @@
 
 	$document.on( 'update_checkout', startShippingMethodsLoading );
 	$document.on( 'checkout_error', stopShippingMethodsLoading );
+	$document.on(
+		'country_to_state_changing',
+		function ( event, country, $wrapper ) {
+			$wrapper
+				.find( '#billing_postcode, #shipping_postcode' )
+				.each( function () {
+					const $field = $( this );
+					const required = $field
+						.closest( '.form-row' )
+						.hasClass( 'validate-required' );
+					$field.attr(
+						'data-shipbg-address-required',
+						required ? '1' : '0'
+					);
+					if ( ! required ) {
+						$field.removeAttr( 'required aria-required' );
+					}
+				} );
+			syncAddressRequirements(
+				isPickupKindRateId( chosenRateId() ),
+				chosenRateId()
+			);
+		}
+	);
+	$document.on( 'change', '#ship-to-different-address-checkbox', function () {
+		syncAddressRequirements(
+			isPickupKindRateId( chosenRateId() ),
+			chosenRateId()
+		);
+	} );
 
 	$document.on( 'updated_checkout', function () {
 		stopShippingMethodsLoading();

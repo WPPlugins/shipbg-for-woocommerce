@@ -45,6 +45,7 @@ class OptimizedCheckoutPresentation {
 		\add_action( 'woocommerce_before_checkout_billing_form', array( $this, 'handle_before_checkout_billing_form' ), 5 );
 		\add_filter( 'woocommerce_cart_item_name', array( $this, 'filter_checkout_cart_item_name' ), 20, 3 );
 		\add_filter( 'woocommerce_cart_needs_shipping_address', array( $this, 'filter_cart_needs_shipping_address' ) );
+		\add_filter( 'woocommerce_checkout_posted_data', array( $this, 'filter_checkout_posted_data' ) );
 		\add_filter( 'woocommerce_cart_shipping_method_full_label', array( $this, 'filter_shipping_method_label' ), 20, 2 );
 		\add_filter( 'woocommerce_package_rates', array( $this, 'filter_package_rates' ), 20, 2 );
 	}
@@ -154,6 +155,40 @@ class OptimizedCheckoutPresentation {
 	}
 
 	/**
+	 * Persist the billing address as the shipping address in enhanced checkout.
+	 *
+	 * Hiding the separate shipping fieldset makes WooCommerce skip the shipping
+	 * fields while reading the posted checkout. Mirror the native copy in
+	 * WC_Checkout::get_posted_data(): only for a cart that needs shipping, and
+	 * every shipping field is written, as an empty string when billing did not
+	 * post the counterpart.
+	 *
+	 * @param mixed $data Posted checkout data.
+	 * @return mixed
+	 */
+	public function filter_checkout_posted_data( $data ) {
+		if ( ! is_array( $data ) || ! $this->is_active_checkout() || ! empty( $data['ship_to_different_address'] ) ) {
+			return $data;
+		}
+
+		if ( ! function_exists( 'WC' ) || ! is_object( \WC() ) ) {
+			return $data;
+		}
+
+		$cart = \WC()->cart;
+		if ( ! $cart || ! $cart->needs_shipping() ) {
+			return $data;
+		}
+
+		foreach ( array_keys( \WC()->checkout()->get_checkout_fields( 'shipping' ) ) as $key ) {
+			$billing_key  = 'billing_' . substr( (string) $key, 9 );
+			$data[ $key ] = isset( $data[ $billing_key ] ) ? $data[ $billing_key ] : '';
+		}
+
+		return $data;
+	}
+
+	/**
 	 * Keep native rate labels scannable in the enhanced card layout.
 	 *
 	 * WooCommerce omits the price entirely for zero-cost methods. Enhanced
@@ -201,10 +236,36 @@ class OptimizedCheckoutPresentation {
 		}
 
 		if ( 0.0 === (float) $method->get_cost() ) {
-			return $label . '<span class="shipbg-enhanced-rate-price">' . \esc_html__( 'Free', 'shipbg-for-woocommerce' ) . '</span>';
+			$label .= '<span class="shipbg-enhanced-rate-price">' . \esc_html__( 'Free', 'shipbg-for-woocommerce' ) . '</span>';
+		} else {
+			$label = (string) preg_replace( '/:\s*(?=<span[^>]*woocommerce-Price-amount)/', '', $label, 1 );
 		}
 
-		return (string) preg_replace( '/:\s*(?=<span[^>]*woocommerce-Price-amount)/', '', $label, 1 );
+		return $label . $this->unavailable_reason_markup( $method );
+	}
+
+	/**
+	 * The carrier's refusal under a rate kept on screen after the address was rejected.
+	 *
+	 * The rate keeps its last known price for orientation; this line tells the
+	 * customer why it cannot be ordered and what to do. See
+	 * {@see ShipBGShippingMethod::keep_rejected_home_options()}.
+	 *
+	 * @param object $method WooCommerce shipping rate.
+	 * @return string Empty when the rate is orderable.
+	 */
+	private function unavailable_reason_markup( object $method ): string {
+		if ( ! method_exists( $method, 'get_meta_data' ) ) {
+			return '';
+		}
+
+		$meta   = (array) $method->get_meta_data();
+		$reason = isset( $meta[ UnavailableRate::META_KEY ] ) ? trim( (string) $meta[ UnavailableRate::META_KEY ] ) : '';
+		if ( '' === $reason ) {
+			return '';
+		}
+
+		return '<span class="shipbg-enhanced-rate-unavailable" role="alert">' . \esc_html( UnavailableRate::customer_notice( $reason ) ) . '</span>';
 	}
 
 	/**

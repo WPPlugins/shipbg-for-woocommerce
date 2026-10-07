@@ -17,6 +17,7 @@ use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\Money;
 use ShipBG\WooCommerce\Services\RateService;
 
 defined( 'ABSPATH' ) || exit;
@@ -262,7 +263,7 @@ class RatesEndpoint extends RestController {
 		}
 
 		return array(
-			'order_total'              => (int) round( (float) call_user_func( array( $cart, 'get_cart_contents_total' ) ) * 100 ),
+			'order_total'              => Money::from_store_amount( call_user_func( array( $cart, 'get_cart_contents_total' ) ) ),
 			'product_categories'       => array_values( array_unique( $categories ) ),
 			'product_shipping_classes' => array_values( array_unique( $shipping_classes ) ),
 			'currency'                 => get_woocommerce_currency(),

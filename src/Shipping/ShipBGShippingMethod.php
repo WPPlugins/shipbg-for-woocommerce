@@ -22,6 +22,8 @@ use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
+use ShipBG\WooCommerce\Services\InvalidMoneyException;
+use ShipBG\WooCommerce\Services\Money;
 use ShipBG\WooCommerce\Services\RateService;
 use ShipBG\WooCommerce\Services\RecipientAddressMapper;
 use ShipBG\WooCommerce\Services\UnitConverter;
@@ -53,6 +55,11 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @var string
 	 */
 	const SESSION_RATE_META_KEY = 'shipbg_shipping_rate_meta';
+
+	/**
+	 * Rate/item meta flag set on merchant flat-rate (outage) fallback rates.
+	 */
+	const FALLBACK_RATE_META_KEY = '_shipbg_fallback_rate';
 
 	/**
 	 * Rate service dependency.
@@ -177,19 +184,12 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$recipient = $this->build_recipient_payload( $destination );
 		$weight    = $this->calculate_package_weight( $package );
 		$parcel    = $this->build_parcel_payload( $package, $weight );
-		$options   = $this->build_rate_options();
 		$carriers  = $this->get_enabled_carrier_slugs();
 
-		$context = $this->build_order_context( $package );
+		$delivery_options = $this->fetch_live_delivery_options( $sender, $recipient, $parcel, $carriers, $package );
 
-		try {
-			$delivery_options = $this->rate_service->get_delivery_options( $sender, $recipient, $parcel, $options, $carriers, $context );
-		} catch ( ApiException $e ) {
-			// Backend unreachable, carrier API timeout, or non-2xx response.
-			// Don't bail — null out so the fallback injector below runs. This
-			// is the actual outage case the fallback rates exist to cover.
-			Logger::error( 'Live rate calc failed, falling back to flat rates: ' . $e->getMessage() );
-			$delivery_options = null;
+		if ( null !== $delivery_options ) {
+			$this->log_backend_rate_errors( $delivery_options );
 		}
 
 		// Fallback safety net: only when no usable API payload exists. A valid
@@ -203,6 +203,58 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$this->process_delivery_options( $delivery_options, $package, $destination );
 		}
 	}
+	/**
+	 * Ask the backend for live delivery options.
+	 *
+	 * Returns null when no live payload can be had — backend unreachable,
+	 * carrier timeout, non-2xx, or an amount that cannot be expressed in minor
+	 * units — so the caller still renders the merchant's fallback rates. That
+	 * is exactly the outage case the checkout-resilience fallback exists for.
+	 *
+	 * @param  array<string, mixed> $sender     Sender payload.
+	 * @param  array<string, mixed> $recipient  Recipient payload.
+	 * @param  array<string, mixed> $parcel     Parcel payload.
+	 * @param  array<int, string>   $carriers   Enabled carrier slugs.
+	 * @param  array<string, mixed> $package    WooCommerce package.
+	 * @return array<string, mixed>|null
+	 */
+	private function fetch_live_delivery_options( array $sender, array $recipient, array $parcel, array $carriers, array $package ): ?array {
+		try {
+			$options = $this->build_rate_options();
+			$context = $this->build_order_context( $package );
+
+			return $this->rate_service->get_delivery_options( $sender, $recipient, $parcel, $options, $carriers, $context );
+		} catch ( ApiException | InvalidMoneyException $e ) {
+			Logger::error( 'Live rate calc failed, falling back to flat rates: ' . $e->getMessage() );
+
+			return null;
+		}
+	}
+
+	/**
+	 * Log the per-carrier rejections the backend reported alongside the
+	 * delivery options, so an empty checkout is never silent. See
+	 * {@see CheckoutRateErrorLog} for what the merchant reads.
+	 *
+	 * @param  array<string, mixed> $delivery_options  Backend delivery options payload.
+	 * @return void
+	 */
+	private function log_backend_rate_errors( array $delivery_options ): void {
+		$entries = CheckoutRateErrorLog::entries(
+			$delivery_options,
+			$this->rate_service->last_delivery_options_request_id()
+		);
+
+		foreach ( $entries as $entry ) {
+			if ( 'debug' === $entry['level'] ) {
+				Logger::debug( $entry['message'] );
+				continue;
+			}
+
+			Logger::error( $entry['message'] );
+		}
+	}
+
 	/**
 	 * Build rate snapshot for tracing pricing rules.
 	 *
@@ -236,6 +288,33 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	}
 
 	/**
+	 * Read a saved fallback price as minor units.
+	 *
+	 * A blank price means "not configured" and is skipped silently; 0 is a
+	 * valid (free) fallback price.
+	 * A saved value that no longer parses must not vanish silently — it takes
+	 * the checkout's outage safety net with it — so it is logged as an error
+	 * (and flagged to the merchant on the Fallback Rates settings). The stored
+	 * option is never rewritten.
+	 *
+	 * @param  string $option_id Option id, e.g. shipbg_fallback_speedy_amount.
+	 * @return int|null Minor units (0 allowed), or null when blank or unusable.
+	 */
+	private function read_fallback_cents( string $option_id ): ?int {
+		$amount_raw = trim( (string) \get_option( $option_id, '' ) );
+		if ( '' === $amount_raw ) {
+			return null;
+		}
+
+		$cents = Money::try_parse_decimal( $amount_raw );
+		if ( null === $cents ) {
+			Logger::error( sprintf( 'Fallback price option %s has an invalid saved value and was skipped.', $option_id ) );
+		}
+
+		return $cents;
+	}
+
+	/**
 	 * Build a synthetic delivery-options payload from the merchant's
 	 * configured fallback rates.
 	 *
@@ -252,6 +331,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	private function build_fallback_delivery_options( $existing ): ?array {
 		$carriers = CarrierService::filter_available_carriers( array( 'speedy', 'econt', 'sameday', 'boxnow', 'bgpost', 'a1post', 'postone', 'direx' ) );
 
+		// Fallback prices are always in the store currency; WooCommerce treats
+		// the rate cost as store currency, so never relabel a foreign currency.
+		$shop_currency = self::wp_get_woocommerce_currency();
+
 		$home_options = array();
 		foreach ( $carriers as $slug ) {
 			$enabled = 'yes' === \get_option( 'shipbg_fallback_' . $slug . '_enabled', 'no' );
@@ -259,14 +342,8 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				continue;
 			}
 
-			$amount_raw = (string) \get_option( 'shipbg_fallback_' . $slug . '_amount', '' );
-			if ( '' === $amount_raw || ! is_numeric( $amount_raw ) ) {
-				continue;
-			}
-
-			$currency = (string) \get_option( 'shipbg_fallback_' . $slug . '_currency', 'EUR' );
-			$cents    = (int) round( (float) $amount_raw * 100 );
-			if ( $cents <= 0 ) {
+			$cents = $this->read_fallback_cents( 'shipbg_fallback_' . $slug . '_amount' );
+			if ( null === $cents ) {
 				continue;
 			}
 
@@ -278,12 +355,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'service_code'    => $slug . '_fallback',
 				'price'           => array(
 					'amount'   => $cents,
-					'currency' => $currency,
+					'currency' => $shop_currency,
 				),
 				'estimated_days'  => 0,
 				'estimated_label' => \__( 'Flat rate', 'shipbg-for-woocommerce' ),
 				'location_name'   => \__( 'Flat-rate delivery', 'shipbg-for-woocommerce' ),
 				'tag'             => null,
+				'rate_source'     => 'fallback',
 				'metadata'        => array( 'fallback' => true ),
 			);
 		}
@@ -295,14 +373,8 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				continue;
 			}
 
-			$amount_raw = (string) \get_option( 'shipbg_fallback_' . $slug . '_pickup_amount', '' );
-			if ( '' === $amount_raw || ! is_numeric( $amount_raw ) ) {
-				continue;
-			}
-
-			$pickup_currency = (string) \get_option( 'shipbg_fallback_' . $slug . '_currency', 'EUR' );
-			$cents           = (int) round( (float) $amount_raw * 100 );
-			if ( $cents <= 0 ) {
+			$cents = $this->read_fallback_cents( 'shipbg_fallback_' . $slug . '_pickup_amount' );
+			if ( null === $cents ) {
 				continue;
 			}
 
@@ -315,12 +387,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'pickup_point_id' => '',
 				'price'           => array(
 					'amount'   => $cents,
-					'currency' => $pickup_currency,
+					'currency' => $shop_currency,
 				),
 				'estimated_days'  => 0,
 				'estimated_label' => \__( 'Flat rate', 'shipbg-for-woocommerce' ),
 				'location_name'   => \__( 'Flat-rate pickup', 'shipbg-for-woocommerce' ),
 				'tag'             => null,
+				'rate_source'     => 'fallback',
 				'metadata'        => array( 'fallback' => true ),
 			);
 		}
@@ -400,12 +473,12 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		// `shipbg_delivery_type` — keep emitting both delivery types and never
 		// lose their pickup rates.
 		if ( $this->is_block_checkout_request() ) {
-			$this->emit_block_rates( $delivery_options, $package, $destination );
+			$this->emit_block_rates( $this->keep_rejected_home_options( $delivery_options, $package, $destination ), $package, $destination );
 			return;
 		}
 
 		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
-			$this->emit_granular_rates( $delivery_options, $package, $destination );
+			$this->emit_granular_rates( $this->keep_rejected_home_options( $delivery_options, $package, $destination ), $package, $destination );
 			return;
 		}
 
@@ -477,7 +550,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$rate  = array(
 				'id'        => 'shipbg_to_address',
 				'label'     => $label,
-				'cost'      => (string) ( $home_min_amount / 100 ),
+				'cost'      => Money::to_decimal( (int) $home_min_amount ),
 				'package'   => $package,
 				'meta_data' => $home_meta,
 			);
@@ -532,7 +605,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$rate  = array(
 				'id'        => 'shipbg_pickup_point',
 				'label'     => $label,
-				'cost'      => (string) ( $pickup_min_amount / 100 ),
+				'cost'      => Money::to_decimal( (int) $pickup_min_amount ),
 				'package'   => $package,
 				'meta_data' => $pickup_meta,
 			);
@@ -542,12 +615,145 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		$this->store_rate_metadata_in_session( $package, $meta_map );
+		$this->store_unavailable_rates_in_session( $meta_map );
 
 		$wc = self::wc();
 		if ( null !== $wc && isset( $wc->session ) ) {
 			$delivery_options['_schema_version'] = SHIPBG_VERSION;
 			$wc->session->set( 'shipbg_delivery_options', $delivery_options );
 		}
+	}
+
+	/**
+	 * Keep a carrier's home rate on the checkout after the carrier refused the address.
+	 *
+	 * The backend answers an address the carrier rejects (Econt: wrong postcode
+	 * for the city) with that carrier's home option missing and the reason in
+	 * `errors[]`. Emitting nothing would make WooCommerce drop the customer's
+	 * selected rate, flip the checkout to a pickup rate and collapse the address
+	 * form — the customer never learns what to fix. Instead the last home options
+	 * this carrier quoted for the same cart are emitted again (same rate id, so
+	 * the selection survives) flagged with the customer-facing reason. Checkout
+	 * validation refuses the flagged rate until the address is corrected.
+	 *
+	 * The snapshot is per carrier and keyed by cart contents + destination
+	 * country: a price remembered for another cart or country would mislead.
+	 * It is always the LAST quote where the carrier priced home delivery, not
+	 * the first (which is the store-base-location quote).
+	 *
+	 * Classic (binary) checkout is deliberately not routed through here: its
+	 * single `shipbg_to_address` rate collapses all carriers, so another
+	 * carrier's home rate legitimately takes over there.
+	 *
+	 * @param  array<string, mixed> $delivery_options Backend `/checkout/options` payload.
+	 * @param  array<string, mixed> $package          Shipping package.
+	 * @param  array<string, mixed> $destination      Destination data.
+	 * @return array<string, mixed> Payload with refused home options re-added and flagged.
+	 */
+	private function keep_rejected_home_options( array $delivery_options, array $package, array $destination ): array {
+		$wc = self::wc();
+		if ( null === $wc || ! isset( $wc->session ) || ! empty( $delivery_options['is_fallback'] ) ) {
+			return $delivery_options;
+		}
+
+		$home_options = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
+		$errors       = isset( $delivery_options['errors'] ) && is_array( $delivery_options['errors'] ) ? $delivery_options['errors'] : array();
+		$cart_key     = $this->home_snapshot_key( $package, $destination );
+
+		$snapshot = $wc->session->get( UnavailableRate::SNAPSHOT_SESSION_KEY, array() );
+		$snapshot = is_array( $snapshot ) ? $snapshot : array();
+
+		// Remember every carrier that priced home delivery in this quote.
+		$present = array();
+		foreach ( $home_options as $option ) {
+			$carrier = is_array( $option ) ? (string) ( $option['carrier'] ?? '' ) : '';
+			if ( '' === $carrier ) {
+				continue;
+			}
+			unset( $option[ UnavailableRate::META_KEY ] );
+			$present[ $carrier ][] = $option;
+		}
+		foreach ( $present as $carrier => $options ) {
+			$snapshot[ $carrier ] = array(
+				'key'     => $cart_key,
+				'options' => $options,
+			);
+		}
+
+		// Put back the ones the carrier refused in this quote.
+		foreach ( $errors as $error ) {
+			if ( ! is_array( $error ) ) {
+				continue;
+			}
+			$carrier = (string) ( $error['carrier'] ?? '' );
+			if (
+				'' === $carrier
+				|| isset( $present[ $carrier ] )
+				|| ! in_array( (string) ( $error['code'] ?? '' ), UnavailableRate::RESTORABLE_ERROR_CODES, true )
+				|| ! isset( $snapshot[ $carrier ]['options'] )
+				|| ( $snapshot[ $carrier ]['key'] ?? '' ) !== $cart_key
+			) {
+				continue;
+			}
+
+			$reason = UnavailableRate::customer_message( (string) ( $error['message'] ?? '' ) );
+			foreach ( (array) $snapshot[ $carrier ]['options'] as $option ) {
+				if ( ! is_array( $option ) ) {
+					continue;
+				}
+				$option[ UnavailableRate::META_KEY ] = $reason;
+				$home_options[]                      = $option;
+			}
+			$present[ $carrier ] = true;
+		}
+
+		$wc->session->set( UnavailableRate::SNAPSHOT_SESSION_KEY, $snapshot );
+		$delivery_options['home_options'] = $home_options;
+
+		return $delivery_options;
+	}
+
+	/**
+	 * Snapshot key: what is being shipped and to which country.
+	 *
+	 * @param  array<string, mixed> $package     Shipping package.
+	 * @param  array<string, mixed> $destination Destination data.
+	 * @return string
+	 */
+	private function home_snapshot_key( array $package, array $destination ): string {
+		$payload = self::wp_json_encode(
+			array(
+				\strtoupper( (string) ( $destination['country'] ?? '' ) ),
+				$this->contents_fingerprint( $package ),
+			)
+		);
+
+		return md5( false !== $payload ? $payload : '' );
+	}
+
+	/**
+	 * Persist `rate_id => reason` for the rates flagged in THIS emission.
+	 *
+	 * Always rewritten (empty when nothing is flagged) so validation and the
+	 * block extension never act on a previous package's flags.
+	 *
+	 * @param  array<string, array<string, mixed>> $rate_map Rate metadata map of the current emission.
+	 */
+	private function store_unavailable_rates_in_session( array $rate_map ): void {
+		$wc = self::wc();
+		if ( null === $wc || ! isset( $wc->session ) ) {
+			return;
+		}
+
+		$unavailable = array();
+		foreach ( $rate_map as $rate_id => $meta ) {
+			$reason = is_array( $meta ) && isset( $meta[ UnavailableRate::META_KEY ] ) ? (string) $meta[ UnavailableRate::META_KEY ] : '';
+			if ( '' !== $reason ) {
+				$unavailable[ (string) $rate_id ] = $reason;
+			}
+		}
+
+		$wc->session->set( UnavailableRate::SESSION_KEY, $unavailable );
 	}
 
 	/**
@@ -624,6 +830,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		$this->store_rate_metadata_in_session( $package, $meta_map );
+		$this->store_unavailable_rates_in_session( $meta_map );
 
 		$wc = self::wc();
 		if ( null !== $wc && isset( $wc->session ) ) {
@@ -756,6 +963,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		$this->store_rate_metadata_in_session( $package, $meta_map );
+		$this->store_unavailable_rates_in_session( $meta_map );
 
 		if ( null !== $wc && isset( $wc->session ) ) {
 			$delivery_options['_schema_version'] = SHIPBG_VERSION;
@@ -813,7 +1021,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		} else {
 			$label = $this->build_granular_label( $carrier, $delivery_type );
 		}
-		$cost = (string) ( $rate_amount_cents / 100 );
+		$cost = Money::to_decimal( $rate_amount_cents );
 
 		$meta = array(
 			'carrier'                    => $carrier,
@@ -822,7 +1030,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			'carrier_account_id'         => $carrier_account_id,
 			'estimated_days'             => isset( $option['estimated_days'] ) ? (int) $option['estimated_days'] : 0,
 			'_shipbg_pickup_point_id'    => $pickup_point_id,
-			'_shipbg_pickup_point_name'  => $location_name,
+			'_shipbg_pickup_point_name'  => ServiceType::is_pickup( $delivery_type ) ? $location_name : '',
 			'_shipbg_carrier'            => $carrier,
 			'_shipbg_option_id'          => $option_id,
 			'_shipbg_service_code'       => $service_code,
@@ -834,6 +1042,19 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			'_shipbg_rate_snapshot'      => $this->build_rate_snapshot( $option, (string) $rate_amount_cents, $rate_currency ),
 			'_shipbg_mode'               => $mode,
 		);
+
+		// Merchant flat-rate outage option: flag it on the rate so the order is
+		// marked for manual handling whichever checkout mode saves it.
+		if ( true === ( $option['metadata']['fallback'] ?? false ) ) {
+			$meta[ self::FALLBACK_RATE_META_KEY ] = 'yes';
+		}
+
+		// Set only by keep_rejected_home_options(): the carrier refused this
+		// address, the rate is shown for orientation and cannot be ordered.
+		$unavailable_reason = isset( $option[ UnavailableRate::META_KEY ] ) ? trim( (string) $option[ UnavailableRate::META_KEY ] ) : '';
+		if ( '' !== $unavailable_reason ) {
+			$meta[ UnavailableRate::META_KEY ] = $unavailable_reason;
+		}
 
 		return array(
 			'id'        => $this->build_granular_rate_id( $option, $carrier, $delivery_type, $mode ),
@@ -1031,7 +1252,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 		$total_weight = (float) self::wp_apply_filters( 'shipbg_package_weight', $total_weight, $package );
 
-		return max( 0.1, $total_weight );
+		return $total_weight;
 	}
 
 	/**
@@ -1040,18 +1261,29 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @param  array<string, mixed> $package  Shipping package.
 	 * @param  float                $weight  Weight.
 	 * @return array<string, float>
+	 * @throws \RuntimeException When the converted weight is not positive.
 	 */
 	private function build_parcel_payload( array $package, float $weight ): array {
 		$dimensions = $this->calculate_package_dimensions( $package );
 
-		$parcel = array(
-			'weight' => max( 0.1, $weight ),
-			'length' => max( 1.0, $dimensions['length'] ),
-			'width'  => max( 1.0, $dimensions['width'] ),
-			'height' => max( 1.0, $dimensions['height'] ),
+		// Raw store-unit values are converted first; the converter rounds in the
+		// base units (cm / kg). No minimum is invented in store units.
+		$parcel = ( new UnitConverter() )->convert_parcel(
+			array(
+				'weight' => $weight,
+				'length' => $dimensions['length'],
+				'width'  => $dimensions['width'],
+				'height' => $dimensions['height'],
+			)
 		);
 
-		return ( new UnitConverter() )->convert_parcel( $parcel );
+		if ( (float) $parcel['weight'] <= 0 ) {
+			// Only reachable via the shipbg_package_weight filter or a sub-gram
+			// weight; surface it instead of inventing a weight.
+			throw new \RuntimeException( 'Package weight converts to a non-positive value; not requesting rates.' );
+		}
+
+		return $parcel;
 	}
 
 	/**
@@ -1141,12 +1373,14 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			if ( 'cod' === $payment_method && isset( $wc->cart ) ) {
 				// Shipping has not been determined yet, so derive the payable
 				// non-shipping amount from WooCommerce's calculated totals.
-				$cod_amount = (float) $wc->cart->get_cart_contents_total()
-					+ (float) $wc->cart->get_cart_contents_tax()
-					+ (float) $wc->cart->get_fee_total()
-					+ (float) $wc->cart->get_fee_tax();
-				if ( $cod_amount > 0 ) {
-					$options['cod_amount'] = $cod_amount;
+				$cod_cents = Money::from_store_sum(
+					$wc->cart->get_cart_contents_total(),
+					$wc->cart->get_cart_contents_tax(),
+					$wc->cart->get_fee_total(),
+					$wc->cart->get_fee_tax()
+				);
+				if ( $cod_cents > 0 ) {
+					$options['cod_amount_cents'] = $cod_cents;
 				}
 			}
 		}
@@ -1155,12 +1389,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		// once and let the backend's effective-options resolver decide whether
 		// the selected carrier account enables declared-value insurance.
 		if ( null !== $wc && isset( $wc->cart ) ) {
-			$declared_value = (float) $wc->cart->get_subtotal();
+			$declared_value = Money::from_store_amount( $wc->cart->get_subtotal() );
 			if ( $declared_value > 0 ) {
-				// Backend reads options.declared_value as integer cents (rate
-				// + create both divide by 100). Send cents so a whole-BGN cart
-				// (e.g. 150.00) isn't mis-read as 150 cents by the normalizer.
-				$options['declared_value'] = (int) round( $declared_value * 100 );
+				// Integer minor units on the wire; RateService forwards them as is.
+				$options['declared_value'] = $declared_value;
 			}
 		}
 
@@ -1224,14 +1456,28 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		$slugs   = CarrierService::normalize_carrier_slugs( array_values( array_unique( array_filter( $slugs ) ) ) );
-		$allowed = CarrierService::get_checkout_enabled_carriers();
+		$slugs = CarrierService::normalize_carrier_slugs( array_values( array_unique( array_filter( $slugs ) ) ) );
 
-		if ( empty( $allowed ) ) {
-			return $slugs;
+		/**
+		 * Filters active carriers that may provide checkout delivery options.
+		 *
+		 * Callback results may only narrow the active carrier list. Return an empty
+		 * array to disable ShipBG checkout carriers; non-array results disable them
+		 * rather than restoring the active list.
+		 *
+		 * @param array<int, string> $slugs Normalized active carrier slugs.
+		 *
+		 * @since 1.9.0
+		 */
+		$filtered_slugs = \apply_filters( 'shipbg_checkout_carriers', $slugs );
+
+		if ( ! is_array( $filtered_slugs ) ) {
+			return array();
 		}
 
-		return array_values( array_intersect( $slugs, $allowed ) );
+		$filtered_slugs = CarrierService::normalize_carrier_slugs( $filtered_slugs );
+
+		return array_values( array_intersect( $slugs, $filtered_slugs ) );
 	}
 
 	/**
@@ -1246,9 +1492,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			return;
 		}
 
-		$session_data                                    = $wc->session->get( self::SESSION_RATE_META_KEY, array() );
-		$session_data                                    = is_array( $session_data ) ? $session_data : array();
-		$session_data[ $this->hash_package( $package ) ] = $rate_map;
+		$session_data = $wc->session->get( self::SESSION_RATE_META_KEY, array() );
+		$session_data = is_array( $session_data ) ? $session_data : array();
+		// The readers (blocks/classic/optimized order meta, selection sync)
+		// resolve a rate id with the FIRST package map that contains it, so
+		// the map just calculated must come first. An older destination's map
+		// (e.g. the live quotes from before an outage) would otherwise win
+		// and write its stale amount/carrier onto the order.
+		$package_hash = $this->hash_package( $package );
+		unset( $session_data[ $package_hash ] );
+		$session_data = array( $package_hash => $rate_map ) + $session_data;
 
 		$wc->session->set( self::SESSION_RATE_META_KEY, $session_data );
 	}
@@ -1280,7 +1533,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		$order_total_cents = (int) round( $total_float * 100 );
+		$order_total_cents = Money::from_store_amount( $total_float );
 
 		// Collect unique product category slugs from the package contents.
 		// Batched into a single wp_get_object_terms() call so the cart-wide
@@ -1510,8 +1763,19 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function hash_package( array $package ): string {
 		$destination = isset( $package['destination'] ) && is_array( $package['destination'] ) ? $package['destination'] : array();
-		$contents    = isset( $package['contents'] ) && is_array( $package['contents'] ) ? $package['contents'] : array();
+		$payload     = self::wp_json_encode( array( $destination, $this->contents_fingerprint( $package ) ) );
 
+		return md5( false !== $payload ? $payload : '' );
+	}
+
+	/**
+	 * Product/variation/quantity fingerprint of the package contents.
+	 *
+	 * @param  array<string, mixed> $package Package payload.
+	 * @return string[]
+	 */
+	private function contents_fingerprint( array $package ): array {
+		$contents    = isset( $package['contents'] ) && is_array( $package['contents'] ) ? $package['contents'] : array();
 		$fingerprint = array();
 		foreach ( $contents as $item ) {
 			if ( ! is_array( $item ) ) {
@@ -1526,9 +1790,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			);
 		}
 
-		$payload = self::wp_json_encode( array( $destination, $fingerprint ) );
-
-		return md5( false !== $payload ? $payload : '' );
+		return $fingerprint;
 	}
 
 	/**

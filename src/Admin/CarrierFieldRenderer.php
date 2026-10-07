@@ -116,6 +116,30 @@ final class CarrierFieldRenderer {
 
 		switch ( $type ) {
 			case 'select':
+				// The template sets `payer_locked` when there is nothing to collect on
+				// delivery, or when a pricing rule applies and this is the transport
+				// payer (`payer_lock_reason` picks the explanation); a payer select declaring `prepaid_value` then offers only
+				// that value. Draft, label and view states keep the saved value.
+				$prepaid_value = isset( $field['prepaid_value'] ) && is_string( $field['prepaid_value'] ) ? $field['prepaid_value'] : '';
+				if ( $is_create && ! empty( $field['payer_locked'] ) && '' !== $prepaid_value ) {
+					$note_id                   = $id . '_locked_note';
+					$field['options']          = array( $prepaid_value );
+					$field['empty_option']     = false;
+					$attrs['aria-describedby'] = $note_id;
+					// Looks locked (greyed), but JS still reads and sends the value;
+					// distinct from `data-shipbg-locked` (a shipment already exists).
+					$attrs['disabled']                   = 'disabled';
+					$attrs['data-shipbg-prepaid-locked'] = '1';
+					$note_text                           = 'pricing_rule' === ( $field['payer_lock_reason'] ?? '' )
+						? __( 'Sender pays because a pricing rule applies', 'shipbg-for-woocommerce' )
+						: __( 'Sender pays: nothing to collect on delivery', 'shipbg-for-woocommerce' );
+					$note                                = sprintf(
+						'<span id="%1$s" data-testid="shipbg-prepaid-locked-note">%2$s</span>',
+						esc_attr( $note_id ),
+						esc_html( $note_text )
+					);
+					return $this->render_select( $field, $key, $id, $label, $prepaid_value, $attrs, $note );
+				}
 				return $this->render_select( $field, $key, $id, $label, $value, $attrs );
 
 			case 'checkbox':
@@ -145,6 +169,31 @@ final class CarrierFieldRenderer {
 
 				return '';
 		}
+	}
+
+	/**
+	 * Decide whether a metabox field is a locked payer and say why.
+	 *
+	 * Prepaid orders (nothing to collect on delivery) lock every payer select
+	 * that declares a prepaid value. A pricing-rule quote locks ONLY the
+	 * backend-flagged transport payer (`transport_payer === true`), never the
+	 * insurance or COD payer; an absent flag means no lock.
+	 *
+	 * @param array<string, mixed> $field             Backend field descriptor.
+	 * @param bool                 $prepaid           Nothing to collect on delivery.
+	 * @param bool                 $pricing_rule_rate The quote was priced by a pricing rule.
+	 * @return array<string, mixed> The descriptor, with `payer_locked`/`payer_lock_reason` set when locked.
+	 */
+	public static function with_payer_lock( array $field, bool $prepaid, bool $pricing_rule_rate ): array {
+		if ( $prepaid ) {
+			$field['payer_locked']      = true;
+			$field['payer_lock_reason'] = 'prepaid';
+		} elseif ( $pricing_rule_rate && true === ( $field['transport_payer'] ?? false ) ) {
+			$field['payer_locked']      = true;
+			$field['payer_lock_reason'] = 'pricing_rule';
+		}
+
+		return $field;
 	}
 
 	/**
@@ -418,6 +467,7 @@ final class CarrierFieldRenderer {
 	 * @param string               $label Human-readable label.
 	 * @param string               $value Currently selected value.
 	 * @param array<string,string> $attrs Custom attributes (scope/key/disabled).
+	 * @param string               $note  Escaped inline note shown instead of the help tip ('' for none).
 	 * @return string HTML.
 	 */
 	private function render_select(
@@ -426,7 +476,8 @@ final class CarrierFieldRenderer {
 		string $id,
 		string $label,
 		string $value,
-		array $attrs
+		array $attrs,
+		string $note = ''
 	): string {
 		$options = array();
 
@@ -454,10 +505,11 @@ final class CarrierFieldRenderer {
 				'options'           => $options,
 				'class'             => (string) ( $field['css_class'] ?? 'short' ),
 				'custom_attributes' => $attrs,
-				'description'       => $this->resolve_settings_description( $field ),
+				'description'       => '' !== $note ? $note : $this->resolve_settings_description( $field ),
 				// Render the help text as WooCommerce's native "?" tooltip next to
 				// the field (desc_tip) instead of inline text floating to the right.
-				'desc_tip'          => '' !== $this->resolve_settings_description( $field ),
+				// A note stays inline so aria-describedby can reference it.
+				'desc_tip'          => '' === $note && '' !== $this->resolve_settings_description( $field ),
 			)
 		);
 		return (string) ob_get_clean();

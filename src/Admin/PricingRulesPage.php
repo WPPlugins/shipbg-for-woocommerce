@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\API\Exceptions\ValidationException;
 use ShipBG\WooCommerce\Services\CarrierService;
 
 /**
@@ -116,10 +117,12 @@ class PricingRulesPage {
 
 		wp_enqueue_script( 'jquery-ui-sortable' );
 
+		wp_register_script( 'shipbg-money', SHIPBG_PLUGIN_URL . 'assets/js/utils/money.js', array(), SHIPBG_VERSION, true );
+
 		wp_enqueue_script(
 			'shipbg-pricing-rules',
 			SHIPBG_PLUGIN_URL . 'assets/js/admin/pricing-rules.js',
-			array( 'jquery', 'jquery-ui-sortable', 'wp-api-fetch' ),
+			array( 'jquery', 'jquery-ui-sortable', 'wp-api-fetch', 'shipbg-money' ),
 			SHIPBG_VERSION,
 			true
 		);
@@ -270,11 +273,7 @@ class PricingRulesPage {
 				200
 			);
 		} catch ( ApiException $e ) {
-			return new \WP_Error(
-				'shipbg_api_error',
-				$e->getMessage(),
-				array( 'status' => $e->get_status_code() )
-			);
+			return $this->api_error_response( $e );
 		}
 	}
 
@@ -317,11 +316,7 @@ class PricingRulesPage {
 				200
 			);
 		} catch ( ApiException $e ) {
-			return new \WP_Error(
-				'shipbg_api_error',
-				$e->getMessage(),
-				array( 'status' => $e->get_status_code() )
-			);
+			return $this->api_error_response( $e );
 		}
 	}
 
@@ -357,11 +352,7 @@ class PricingRulesPage {
 				201
 			);
 		} catch ( ApiException $e ) {
-			return new \WP_Error(
-				'shipbg_api_error',
-				$e->getMessage(),
-				array( 'status' => $e->get_status_code() )
-			);
+			return $this->api_error_response( $e );
 		}
 	}
 
@@ -398,11 +389,7 @@ class PricingRulesPage {
 				200
 			);
 		} catch ( ApiException $e ) {
-			return new \WP_Error(
-				'shipbg_api_error',
-				$e->getMessage(),
-				array( 'status' => $e->get_status_code() )
-			);
+			return $this->api_error_response( $e );
 		}
 	}
 
@@ -433,11 +420,7 @@ class PricingRulesPage {
 				200
 			);
 		} catch ( ApiException $e ) {
-			return new \WP_Error(
-				'shipbg_api_error',
-				$e->getMessage(),
-				array( 'status' => $e->get_status_code() )
-			);
+			return $this->api_error_response( $e );
 		}
 	}
 
@@ -473,11 +456,7 @@ class PricingRulesPage {
 				200
 			);
 		} catch ( ApiException $e ) {
-			return new \WP_Error(
-				'shipbg_api_error',
-				$e->getMessage(),
-				array( 'status' => $e->get_status_code() )
-			);
+			return $this->api_error_response( $e );
 		}
 	}
 
@@ -580,6 +559,37 @@ class PricingRulesPage {
 	}
 
 	/**
+	 * Convert a backend API exception into a REST error.
+	 *
+	 * A 422 forwards the backend's field => messages[] map unchanged so the
+	 * rule editor can show which field was rejected.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param ApiException $e Exception thrown by the API client.
+	 *
+	 * @return \WP_Error
+	 */
+	private function api_error_response( ApiException $e ): \WP_Error {
+		if ( $e instanceof ValidationException ) {
+			return new \WP_Error(
+				'shipbg_validation_error',
+				$e->getMessage(),
+				array(
+					'status' => $e->get_status_code(),
+					'errors' => $e->get_errors(),
+				)
+			);
+		}
+
+		return new \WP_Error(
+			'shipbg_api_error',
+			$e->getMessage(),
+			array( 'status' => $e->get_status_code() )
+		);
+	}
+
+	/**
 	 * Get internationalised strings for JavaScript.
 	 *
 	 * @since 1.0.0
@@ -592,6 +602,8 @@ class PricingRulesPage {
 			'saving'                => __( 'Saving…', 'shipbg-for-woocommerce' ),
 			'saved'                 => __( 'Saved', 'shipbg-for-woocommerce' ),
 			'errorSaving'           => __( 'Error saving rule.', 'shipbg-for-woocommerce' ),
+			'nameRequired'          => __( 'Enter a rule name.', 'shipbg-for-woocommerce' ),
+			'invalidAmount'         => __( 'Enter amounts as a non-negative number with a dot and at most two decimals (e.g. 4.50).', 'shipbg-for-woocommerce' ),
 			'errorLoading'          => __( 'Error loading rules.', 'shipbg-for-woocommerce' ),
 			'errorDeleting'         => __( 'Error deleting rule.', 'shipbg-for-woocommerce' ),
 			'errorReordering'       => __( 'Error saving new order.', 'shipbg-for-woocommerce' ),

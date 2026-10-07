@@ -25,8 +25,32 @@ class Logger {
 	 * @return void
 	 */
 	public static function error( string $message ): void {
+		self::write( 'error', $message );
+	}
+
+	/**
+	 * Log a message that records a standing fact rather than a failure — kept
+	 * out of the error stream so the entries a merchant must act on stay
+	 * findable, without dropping anything.
+	 *
+	 * @param string $message Message to log.
+	 * @return void
+	 */
+	public static function debug( string $message ): void {
+		self::write( 'debug', $message );
+	}
+
+	/**
+	 * Route one entry to the WooCommerce logger, or to error_log while
+	 * debugging when WooCommerce is unavailable.
+	 *
+	 * @param string $level   WooCommerce log level.
+	 * @param string $message Message to log.
+	 * @return void
+	 */
+	private static function write( string $level, string $message ): void {
 		if ( function_exists( 'wc_get_logger' ) ) {
-			wc_get_logger()->error( $message, array( 'source' => 'shipbg' ) );
+			wc_get_logger()->log( $level, $message, array( 'source' => 'shipbg' ) );
 			return;
 		}
 

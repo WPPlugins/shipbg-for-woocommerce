@@ -1844,7 +1844,7 @@
 			$summary
 				.html(
 					'<h3>' + escapeHtml( i18n.checkoutExposureSummary || 'Checkout exposure' ) + '</h3>'
-					+ '<p>' + escapeHtml( i18n.checkoutExposureNone || 'No carriers selected for checkout yet.' ) + '</p>'
+					+ '<p>' + escapeHtml( i18n.checkoutExposureNone || 'No carriers selected for this setup yet.' ) + '</p>'
 				)
 				.show();
 			return;
@@ -1859,11 +1859,11 @@
 		} ).map( carrierDisplayName );
 
 		var html = '<h3>' + escapeHtml( i18n.checkoutExposureSummary || 'Checkout exposure' ) + '</h3>';
-		html += '<p>' + escapeHtml( i18n.checkoutExposureSummaryHelp || 'When you finish, ShipBG checkout rates will use the carriers selected in this wizard. Pricing rules and carrier routing can be adjusted after setup.' ) + '</p>';
+		html += '<p>' + escapeHtml( i18n.checkoutExposureSummaryHelp || 'The carriers selected here are used for this setup run. Every active connected carrier account participates in ShipBG checkout. Pricing Rules and Carrier Routing can be adjusted after setup.' ) + '</p>';
 		html += '<div class="shipbg-checkout-exposure-summary-list">';
-		html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureEnabled || 'Enabled in checkout' ) + '</strong><span>' + escapeHtml( selectedNames.join( ', ' ) ) + '</span></div>';
+		html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureSelected || 'Selected for this setup' ) + '</strong><span>' + escapeHtml( selectedNames.join( ', ' ) ) + '</span></div>';
 		if ( configuredButNotSelected.length ) {
-			html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureNotSelected || 'Configured but not selected' ) + '</strong><span>' + escapeHtml( configuredButNotSelected.join( ', ' ) ) + '</span></div>';
+			html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureConfigured || 'Configured outside this setup' ) + '</strong><span>' + escapeHtml( configuredButNotSelected.join( ', ' ) ) + '</span></div>';
 		}
 		html += '</div>';
 
@@ -2338,7 +2338,7 @@
 			}
 			var amount = rate.price_formatted != null && rate.price_formatted !== ''
 				? rate.price_formatted
-				: ( priceCents != null ? ( priceCents / 100 ).toFixed( 2 ) : '—' );
+				: ( priceCents != null ? window.ShipBGMoney.format( priceCents ) : '—' );
 			html += ' <span class="shipbg-rate-pill">' + escapeHtml( name ) + ': <strong>' + escapeHtml( String( amount ) ) + ' ' + escapeHtml( currency ) + '</strong></span>';
 		} );
 		html += '</div>';

@@ -18,6 +18,8 @@ use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\ShipmentService;
 
 defined( 'ABSPATH' ) || exit;
@@ -110,6 +112,23 @@ class ShipmentsEndpoint extends RestController {
 						);
 					}
 					return true;
+				},
+			),
+			'cod_amount'                 => array(
+				'required'          => false,
+				'type'              => 'string',
+				'description'       => __( 'Cash on delivery amount in store currency.', 'shipbg-for-woocommerce' ),
+				'sanitize_callback' => 'sanitize_text_field',
+				'validate_callback' => function ( $value ) {
+					if ( '' === $value || ( is_string( $value ) && null !== Money::try_parse_positive_decimal( $value ) ) ) {
+						return true;
+					}
+
+					return new \WP_Error(
+						'shipbg_invalid_cod_amount',
+						__( 'Cash on delivery amount must be a positive number with no more than two decimal places.', 'shipbg-for-woocommerce' ),
+						array( 'status' => 422 )
+					);
 				},
 			),
 			'description'                => array(
@@ -243,10 +262,17 @@ class ShipmentsEndpoint extends RestController {
 			),
 			'declared_value'             => array(
 				'required'          => false,
-				'type'              => 'number',
-				'description'       => __( 'Declared value in store currency.', 'shipbg-for-woocommerce' ),
-				'sanitize_callback' => function ( $value ) {
-					return floatval( $value );
+				'description'       => __( 'Declared value as a major-unit decimal of the store currency, written with a dot and at most two decimals (e.g. 99.50). 0 means no declared value; omit the field to use the order subtotal. Values with a comma, more than two decimals or a negative sign are rejected with 400.', 'shipbg-for-woocommerce' ),
+				'validate_callback' => function ( $value ) {
+					if ( null === $value || '' === $value || null !== Money::try_parse_decimal( $value ) ) {
+						return true;
+					}
+
+					return new \WP_Error(
+						'shipbg_invalid_declared_value',
+						__( 'Declared value must be a non-negative number with no more than two decimal places.', 'shipbg-for-woocommerce' ),
+						array( 'status' => 400 )
+					);
 				},
 			),
 			'service_code'               => array(
@@ -275,10 +301,13 @@ class ShipmentsEndpoint extends RestController {
 	public function create_item( $request ) {
 		$order_id = $this->sanitize_integer( $request->get_param( 'order_id' ) );
 
-		if ( null !== $request->get_param( 'cod_amount' ) ) {
+		$cod_amount       = $request->get_param( 'cod_amount' );
+		$cod_amount       = '' === $cod_amount ? null : $cod_amount;
+		$cod_amount_cents = null === $cod_amount ? null : Money::try_parse_positive_decimal( $cod_amount );
+		if ( null !== $cod_amount && null === $cod_amount_cents ) {
 			return $this->error_response(
-				'shipbg_cod_amount_managed_automatically',
-				__( 'Cash on delivery is calculated automatically from the WooCommerce order. Remove the manual COD amount and try again.', 'shipbg-for-woocommerce' ),
+				'shipbg_invalid_cod_amount',
+				__( 'Cash on delivery amount must be a positive number with no more than two decimal places.', 'shipbg-for-woocommerce' ),
 				422
 			);
 		}
@@ -294,12 +323,40 @@ class ShipmentsEndpoint extends RestController {
 			);
 		}
 
+		if ( null !== $cod_amount_cents ) {
+			$is_cod_order = apply_filters( 'shipbg_is_cod_order', 'cod' === $order->get_payment_method(), $order );
+			if ( ! $is_cod_order ) {
+				return $this->error_response(
+					'shipbg_cod_amount_requires_cod_order',
+					__( 'A manual cash on delivery amount can only be used for a cash on delivery order.', 'shipbg-for-woocommerce' ),
+					422
+				);
+			}
+
+			$feature_status = IntegrationFeatures::resolve( IntegrationFeatures::EDITABLE_COD_AMOUNT );
+			if ( is_wp_error( $feature_status ) ) {
+				return $feature_status;
+			}
+
+			if ( ! $feature_status ) {
+				return $this->error_response(
+					'shipbg_feature_disabled',
+					__( 'Editable cash on delivery amounts are not enabled for this integration.', 'shipbg-for-woocommerce' ),
+					403
+				);
+			}
+		}
+
 		$params = array(
 			'order_id'     => $order_id,
 			'courier'      => $this->sanitize_string( $request->get_param( 'courier' ) ),
 			'service_type' => $this->sanitize_string( $request->get_param( 'service_type' ) ),
 			'weight'       => floatval( $request->get_param( 'weight' ) ),
 		);
+
+		if ( null !== $cod_amount_cents ) {
+			$params['cod_amount_cents'] = $cod_amount_cents;
+		}
 
 		$description = $request->get_param( 'description' );
 		if ( ! empty( $description ) ) {
@@ -315,9 +372,19 @@ class ShipmentsEndpoint extends RestController {
 			$params['fragile'] = true;
 		}
 
+		// Major-unit decimal in, integer minor units out, converted once here.
+		// An explicit 0 is kept; an invalid value is an error, never dropped.
 		$declared_value = $request->get_param( 'declared_value' );
-		if ( null !== $declared_value && floatval( $declared_value ) > 0 ) {
-			$params['declared_value'] = floatval( $declared_value );
+		if ( null !== $declared_value && '' !== $declared_value ) {
+			$declared_value_cents = Money::try_parse_decimal( $declared_value );
+			if ( null === $declared_value_cents ) {
+				return $this->error_response(
+					'shipbg_invalid_declared_value',
+					__( 'Declared value must be a non-negative number with no more than two decimal places.', 'shipbg-for-woocommerce' ),
+					400
+				);
+			}
+			$params['declared_value'] = $declared_value_cents;
 		}
 
 		$service_code = $request->get_param( 'service_code' );

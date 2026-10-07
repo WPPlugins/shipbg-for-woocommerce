@@ -52,6 +52,24 @@ class RateService {
 	private static array $request_cache = array();
 
 	/**
+	 * Backend `X-Request-ID` per memoized `/checkout/options` response.
+	 *
+	 * Kept beside $request_cache so a memoized response still reports the id
+	 * of the request that actually produced it — reading it off the client
+	 * after a cache hit would name an unrelated later request.
+	 *
+	 * @var array<string, string>
+	 */
+	private static array $request_id_cache = array();
+
+	/**
+	 * Backend `X-Request-ID` of the delivery options returned last.
+	 *
+	 * @var string
+	 */
+	private string $last_delivery_options_request_id = '';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param  Client $client  API client.
@@ -171,6 +189,10 @@ class RateService {
 
 		$cache_key = md5( wp_json_encode( $request_payload ) );
 		if ( isset( self::$request_cache[ $cache_key ] ) ) {
+			$this->last_delivery_options_request_id = isset( self::$request_id_cache[ $cache_key ] )
+				? self::$request_id_cache[ $cache_key ]
+				: '';
+
 			return self::$request_cache[ $cache_key ];
 		}
 
@@ -186,7 +208,10 @@ class RateService {
 			}
 
 			$this->validate_delivery_options_response( $response );
-			self::$request_cache[ $cache_key ] = $response;
+			self::$request_cache[ $cache_key ]    = $response;
+			self::$request_id_cache[ $cache_key ] = $this->client->last_request_id();
+
+			$this->last_delivery_options_request_id = self::$request_id_cache[ $cache_key ];
 
 			return $response;
 		} catch ( ApiException $exception ) {
@@ -194,6 +219,17 @@ class RateService {
 			error_log( 'ShipBG rate calculation failed: ' . $exception->getMessage() );
 			throw $exception;
 		}
+	}
+
+	/**
+	 * Backend `X-Request-ID` that produced the delivery options returned by
+	 * the last `get_delivery_options()` call, or an empty string when the
+	 * backend sent no identifier.
+	 *
+	 * @return string
+	 */
+	public function last_delivery_options_request_id(): string {
+		return $this->last_delivery_options_request_id;
 	}
 
 	/**
@@ -254,12 +290,18 @@ class RateService {
 	 * Normalize parcel dimensions for API request.
 	 *
 	 * @param  array<string, mixed> $parcel  Raw parcel data.
-	 * @return array<string, float>
+	 * @return array<string, float|int>
 	 */
 	private function normalize_parcel( array $parcel ): array {
 		$normalized = array(
 			'weight' => isset( $parcel['weight'] ) ? (float) $parcel['weight'] : 0.0,
 		);
+
+		// The count is part of what gets priced: N parcels quote as N packages
+		// at the carrier, and the label carries the same N (#381).
+		if ( isset( $parcel['count'] ) && is_numeric( $parcel['count'] ) && (int) $parcel['count'] >= 1 ) {
+			$normalized['count'] = (int) $parcel['count'];
+		}
 
 		if ( isset( $parcel['width'] ) ) {
 			$normalized['width'] = (float) $parcel['width'];
@@ -281,31 +323,35 @@ class RateService {
 	 *
 	 * @param  array<string, mixed> $options  Raw options.
 	 * @return array<string, mixed>
+	 * @throws InvalidMoneyException When an amount is not integer minor units.
 	 */
 	private function normalize_options( array $options ): array {
 		$normalized = array();
 
-		// WooCommerce supplies COD amounts in the store currency's major unit.
-		// Convert once at the API boundary; guessing from the numeric value makes
-		// whole amounts such as 155.00 look like 155 cents.
-		if ( isset( $options['cod_amount'] ) && is_numeric( $options['cod_amount'] ) ) {
-			$normalized['cod_amount'] = (int) round( (float) $options['cod_amount'] * 100 );
-		} elseif ( isset( $options['cod'] ) && is_numeric( $options['cod'] ) ) {
-			$normalized['cod_amount'] = (int) round( (float) $options['cod'] * 100 );
+		// Every amount reaching this service is already integer minor units;
+		// each caller converts once at its own edge through Money. A
+		// major-unit key here is a caller bug, so fail loudly rather than
+		// guess a unit.
+		foreach ( array( 'cod_amount', 'cod' ) as $major_unit_key ) {
+			if ( array_key_exists( $major_unit_key, $options ) ) {
+				throw new InvalidMoneyException( 'Cash on delivery must be passed as cod_amount_cents (integer minor units).' );
+			}
+		}
+		if ( isset( $options['cod_amount_cents'] ) ) {
+			$cod_cents = Money::assert_minor_units( $options['cod_amount_cents'] );
+			if ( $cod_cents > 0 ) {
+				$normalized['cod_amount'] = $cod_cents;
+			}
 		}
 
 		if ( isset( $options['fragile'] ) ) {
 			$normalized['fragile'] = (bool) $options['fragile'];
 		}
 
-		// Mirror cod/declared_value cents-normalization: float-or-cents in,
-		// integer cents out. Carriers (Speedy, BgPost) use this for insurance
-		// premium calculation on rate quotes.
-		if ( isset( $options['declared_value'] ) && is_numeric( $options['declared_value'] ) ) {
-			$amount                       = (float) $options['declared_value'];
-			$normalized['declared_value'] = floor( $amount ) === $amount && 100 <= $amount
-				? (int) $amount
-				: (int) round( $amount * 100 );
+		// Integer minor units in, the same integer out (0 is a valid value).
+		// Carriers (Speedy, BgPost) use it for the insurance premium.
+		if ( array_key_exists( 'declared_value', $options ) ) {
+			$normalized['declared_value'] = Money::assert_minor_units( $options['declared_value'] );
 		}
 
 		if ( isset( $options['declared_value_currency'] ) && is_string( $options['declared_value_currency'] ) ) {

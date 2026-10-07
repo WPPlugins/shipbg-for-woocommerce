@@ -20,7 +20,12 @@ use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\Exceptions\ConnectionException;
 use ShipBG\WooCommerce\API\Exceptions\RateLimitException;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\CarrierOptionDefaults;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\IntegrationFeatures;
+use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\RateSnapshot;
+use ShipBG\WooCommerce\Shipping\CODHandler;
 use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
 use ShipBG\WooCommerce\Services\RateService;
 use ShipBG\WooCommerce\Services\ShipmentService;
@@ -66,6 +71,14 @@ class OrderMetaBox {
 	 * @var array<string, array<string, mixed>>|null
 	 */
 	private $carrier_defaults_cache = null;
+
+	/**
+	 * Shared carrier option resolver, built on first use.
+	 *
+	 * @since 1.8.5
+	 * @var CarrierOptionDefaults|null
+	 */
+	private ?CarrierOptionDefaults $carrier_option_defaults = null;
 
 	/**
 	 * Constructor.
@@ -236,8 +249,23 @@ class OrderMetaBox {
 		$status      = $this->get_tracking_status( $order );
 		$carrier     = $order->get_meta( ShipmentService::META_CARRIER );
 
-		if ( empty( $shipment_id ) ) {
-			echo '<span style="color:#999;">—</span>';
+		// Two cancellations, two different traces. A cancel through the order
+		// endpoint clears `_shipbg_shipment_id`; a carrier webhook confirms one
+		// through ShipmentStatusHandler, which records the status and keeps the
+		// id. Reading only the id left a webhook-cancelled order with no action
+		// at all — no Create, because an id was present, and no Cancel, because
+		// `cancelled` is terminal.
+		if ( empty( $shipment_id ) || $this->is_cancelled( $order ) ) {
+			// An order that never picked a ShipBG carrier cannot be shipped
+			// from the row, because the row has nowhere to pick one. It keeps
+			// the placeholder it had before row actions existed; the metabox
+			// is still the place to ship it.
+			if ( empty( $carrier ) ) {
+				echo '<span style="color:#999;">—</span>';
+				return;
+			}
+
+			$this->render_row_action_create( $order );
 			return;
 		}
 
@@ -280,7 +308,7 @@ class OrderMetaBox {
 
 		$badge_style = isset( $color_map[ $color ] ) ? $color_map[ $color ] : $color_map['yellow'];
 
-		echo '<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">';
+		echo '<div class="shipbg-shipment-cell">';
 
 		if ( ! empty( $carrier ) ) {
 			$this->render_carrier_logo( $carrier );
@@ -303,7 +331,95 @@ class OrderMetaBox {
 			);
 		}
 
+		if ( $this->is_cancellable( $order ) ) {
+			$this->render_row_action_cancel( $order );
+		}
+
 		echo '</div>';
+	}
+
+	/**
+	 * Whether this order's last shipment was cancelled.
+	 *
+	 * True for both cancellation paths: the order endpoint, which clears the
+	 * shipment id, and a carrier webhook, which records the status and keeps
+	 * it. The row treats either as "no live waybill" and offers a replacement.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param \WC_Order $order The WooCommerce order.
+	 *
+	 * @return bool
+	 */
+	private function is_cancelled( \WC_Order $order ): bool {
+		// Deliberately not get_shipment_status(): that answers "what is the
+		// newest thing we know", and tracking wins there. A cancellation
+		// confirmed by the carrier is written to `_shipbg_status` alone, so an
+		// order tracked as `registered` before it was cancelled would keep
+		// offering Cancel on a waybill that no longer exists.
+		$lifecycle = $order->get_meta( '_shipbg_status' );
+
+		if ( is_string( $lifecycle ) && 'cancelled' === $lifecycle ) {
+			return true;
+		}
+
+		return 'cancelled' === $this->get_shipment_status( $order );
+	}
+
+	/**
+	 * Whether this order's shipment can still be cancelled.
+	 *
+	 * Uses the same terminal-state list as the order metabox so a shipment
+	 * that is offered a Cancel link on one surface is offered it on the other.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param \WC_Order $order The WooCommerce order.
+	 *
+	 * @return bool
+	 */
+	private function is_cancellable( \WC_Order $order ): bool {
+		return ! in_array(
+			$this->get_shipment_status( $order ),
+			ShipmentService::NON_CANCELLABLE_STATUSES,
+			true
+		);
+	}
+
+	/**
+	 * Output the Create Shipment control for one orders-list row.
+	 *
+	 * The row carries the order id only; the click handler posts to the same
+	 * `orders/{id}/shipments` endpoint the metabox uses, so no shipment logic
+	 * is duplicated here.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param \WC_Order $order The WooCommerce order.
+	 */
+	private function render_row_action_create( \WC_Order $order ): void {
+		printf(
+			'<button type="button" class="button button-small shipbg-row-action" data-shipbg-action="create" data-order-id="%1$d" data-order-url="%2$s">%3$s</button>',
+			(int) $order->get_id(),
+			esc_url( $order->get_edit_order_url() ),
+			esc_html__( 'Create Shipment', 'shipbg-for-woocommerce' )
+		);
+	}
+
+	/**
+	 * Output the Cancel Shipment control for one orders-list row.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @param \WC_Order $order The WooCommerce order.
+	 */
+	private function render_row_action_cancel( \WC_Order $order ): void {
+		printf(
+			'<button type="button" class="shipbg-row-action shipbg-row-action--icon" data-shipbg-action="cancel" data-order-id="%1$d" data-order-url="%2$s" title="%3$s" aria-label="%3$s"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></button>',
+			(int) $order->get_id(),
+			esc_url( $order->get_edit_order_url() ),
+			esc_attr__( 'Cancel Shipment', 'shipbg-for-woocommerce' )
+		);
 	}
 
 	/**
@@ -589,6 +705,7 @@ class OrderMetaBox {
 
 		$defaults = $this->get_shipment_defaults( $order );
 		$this->register_custom_field_partials( $defaults );
+		$editable_cod_feature = IntegrationFeatures::resolve( IntegrationFeatures::EDITABLE_COD_AMOUNT );
 
 		$template_args = array(
 			'order'                => $order,
@@ -597,6 +714,15 @@ class OrderMetaBox {
 			'carrier_entries'      => $carrier_entries,
 			'carriers'             => $this->get_carriers(),
 			'carrier_account_info' => $this->get_carrier_account_info(),
+			'editable_cod_enabled' => true === $editable_cod_feature,
+			// Nothing to collect on delivery: the backend bills the sender, so the
+			// transport payer is locked once, server-side. A fully-paid COD order
+			// whose merchant types a manual COD amount keeps the sender as well.
+			'payer_locked'         => ! CODHandler::has_amount_to_collect( $order ),
+			// The backend creates a pricing-rule quote with the sender as transport
+			// payer; the template locks only fields flagged `transport_payer`.
+			'pricing_rule_rate'    => RateSnapshot::is_pricing_rule_rate( $order ),
+			'editable_cod_error'   => is_wp_error( $editable_cod_feature ) ? $editable_cod_feature->get_error_message() : '',
 			'upgrade_notice'       => $this->get_upgrade_notice(),
 			'shipment'             => array(
 				'id'            => $shipment_id,
@@ -693,13 +819,44 @@ class OrderMetaBox {
 		$pigeon_defaults = isset( $defaults['pigeon_defaults'] ) && is_array( $defaults['pigeon_defaults'] )
 			? $defaults['pigeon_defaults']
 			: array();
+		$econt_defaults  = isset( $defaults['econt_defaults'] ) && is_array( $defaults['econt_defaults'] )
+			? $defaults['econt_defaults']
+			: array();
+		$speedy_defaults = isset( $defaults['speedy_defaults'] ) && is_array( $defaults['speedy_defaults'] )
+			? $defaults['speedy_defaults']
+			: array();
+		$speedy_parcels  = array();
+		foreach ( $speedy_defaults as $key => $value ) {
+			if ( is_string( $key ) && preg_match( '/^parcels\.(\d+)\.(weight|width|depth|height)$/', $key, $matches ) ) {
+				$speedy_parcels[ (int) $matches[1] ][ $matches[2] ] = $value;
+			}
+		}
+		ksort( $speedy_parcels );
+		$econt_parcels = array();
+		foreach ( $econt_defaults as $key => $value ) {
+			if ( is_string( $key ) && preg_match( '/^parcels\.(\d+)\.(weight|width|length|height)$/', $key, $matches ) ) {
+				$econt_parcels[ (int) $matches[1] ][ $matches[2] ] = $value;
+			}
+		}
+		ksort( $econt_parcels );
 
 		add_action(
 			'shipbg_render_carrier_field_speedy_parcels',
-			static function ( $field, $value, $is_create ) {
-				unset( $field, $value ); // Markup is static; rows are built by JS.
+			static function ( $field, $value, $is_create ) use ( $speedy_parcels ) {
+				unset( $field, $value ); // Rows come from the saved parcels.N.* defaults; new rows are built by JS.
 				$is_create = (bool) $is_create; // Consumed by the included partial.
 				include SHIPBG_PLUGIN_DIR . 'templates/admin/partials/speedy-parcels.php';
+			},
+			10,
+			3
+		);
+
+		add_action(
+			'shipbg_render_carrier_field_econt_parcels',
+			static function ( $field, $value, $is_create ) use ( $econt_parcels ) {
+				unset( $field, $value );
+				$is_create = (bool) $is_create;
+				include SHIPBG_PLUGIN_DIR . 'templates/admin/partials/econt-parcels.php';
 			},
 			10,
 			3
@@ -771,10 +928,19 @@ class OrderMetaBox {
 		);
 
 		\call_user_func(
+			'wp_register_script',
+			'shipbg-money',
+			SHIPBG_PLUGIN_URL . 'assets/js/utils/money.js',
+			array(),
+			$this->asset_version( 'assets/js/utils/money.js' ),
+			true
+		);
+
+		\call_user_func(
 			'wp_enqueue_script',
 			'shipbg-order-metabox',
 			SHIPBG_PLUGIN_URL . 'assets/js/admin/order-metabox.js',
-			array( 'jquery', 'wc-admin-meta-boxes', 'shipbg-rest-client' ),
+			array( 'jquery', 'wc-admin-meta-boxes', 'shipbg-rest-client', 'shipbg-money' ),
 			$this->asset_version( 'assets/js/admin/order-metabox.js' ),
 			true
 		);
@@ -784,13 +950,15 @@ class OrderMetaBox {
 		$speedy_account_id  = $account_ids['speedy'] ?? '';
 		$postone_account_id = $account_ids['postone'] ?? '';
 		$direx_account_id   = $account_ids['direx'] ?? '';
-		$all_defaults       = $this->get_all_carrier_defaults();
-
 		// Derive the WC_Order for the current edit screen (HPOS or legacy CPT).
 		$order_id = 'woocommerce_page_wc-orders' === $screen->id
 			? absint( $_GET['id'] ?? 0 ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			: ( isset( $GLOBALS['post']->ID ) ? absint( $GLOBALS['post']->ID ) : 0 );
 		$order    = $order_id ? wc_get_order( $order_id ) : null;
+
+		// After the order, because the defaults are resolved against the
+		// account it names.
+		$all_defaults = $this->get_all_carrier_defaults( $order instanceof \WC_Order ? $order : null );
 
 		// Warehouse ids are account-specific, so the dropdown has to load from
 		// the same account that rates and ships the order — the one pinned on
@@ -918,28 +1086,6 @@ class OrderMetaBox {
 	}
 
 	/**
-	 * Build a PostOne customs content description from the order's product names.
-	 *
-	 * PostOne requires a non-empty `content` (goods description) at shipment
-	 * creation. Their API docs do not specify a length limit, so we cap at a
-	 * conservative 120 characters (customs descriptions are short) with an
-	 * ellipsis when truncated.
-	 *
-	 * @param array<int, string> $product_names Order line-item names.
-	 * @return string
-	 */
-	private function build_content_default( array $product_names ): string {
-		$names  = array_filter( array_map( 'trim', $product_names ) );
-		$joined = wp_strip_all_tags( implode( ', ', $names ) );
-
-		if ( mb_strlen( $joined ) > 120 ) {
-			$joined = rtrim( mb_substr( $joined, 0, 117 ) ) . '...';
-		}
-
-		return $joined;
-	}
-
-	/**
 	 * Get pre-filled shipment defaults from order data.
 	 *
 	 * Builds form default values from the order's shipping address,
@@ -976,7 +1122,6 @@ class OrderMetaBox {
 		$max_width    = 0.0;
 		$max_height   = 0.0;
 
-		$product_names        = array();
 		$product_descriptions = array();
 
 		foreach ( $order->get_items() as $item ) {
@@ -987,7 +1132,6 @@ class OrderMetaBox {
 			}
 
 			$quantity               = (int) $item->get_quantity();
-			$product_names[]        = $item->get_name();
 			$product_descriptions[] = $item->get_name() . ' x' . $quantity;
 
 			$item_weight = (float) $product->get_weight();
@@ -1070,50 +1214,42 @@ class OrderMetaBox {
 			'service_type'      => ! empty( $service_type ) ? $service_type : 'door_to_door',
 			'service_code'      => ! empty( $service_code ) ? $service_code : '',
 			'recipient'         => array_filter( $recipient ),
-			'weight'            => isset( $saved['weight'] ) && is_numeric( $saved['weight'] ) && (float) $saved['weight'] > 0
-				? round( (float) $saved['weight'], 2 )
-				: round( $total_weight, 2 ),
-			'length'            => isset( $saved['length'] ) && is_numeric( $saved['length'] ) && (float) $saved['length'] > 0
-				? round( (float) $saved['length'], 1 )
-				: round( max( $max_length, $default_length ), 1 ),
-			'width'             => isset( $saved['width'] ) && is_numeric( $saved['width'] ) && (float) $saved['width'] > 0
-				? round( (float) $saved['width'], 1 )
-				: round( max( $max_width, $default_width ), 1 ),
-			'height'            => isset( $saved['height'] ) && is_numeric( $saved['height'] ) && (float) $saved['height'] > 0
-				? round( (float) $saved['height'], 1 )
-				: round( max( $max_height, $default_height ), 1 ),
-			'count'             => isset( $saved['count'] ) && is_numeric( $saved['count'] ) && (int) $saved['count'] > 0
-				? (int) $saved['count']
-				: 1,
-			'description'       => isset( $saved['description'] ) && '' !== (string) $saved['description']
-				? (string) $saved['description']
-				: implode( ', ', $product_descriptions ),
-			'declared_value'    => isset( $saved['declared_value'] ) && is_numeric( $saved['declared_value'] ) && (float) $saved['declared_value'] > 0
-				? (float) $saved['declared_value']
-				: (float) $order->get_subtotal(),
-			'fragile'           => ! empty( $saved['fragile'] ),
-			'note'              => isset( $saved['note'] ) ? (string) $saved['note'] : '',
+			// Store units, unrounded (6 dp only strips float-sum noise): rounding
+			// happens once, after conversion to cm/kg, in UnitConverter.
+			'weight'            => round( $total_weight, 6 ),
+			'length'            => $max_length > 0 ? $max_length : $default_length,
+			'width'             => $max_width > 0 ? $max_width : $default_width,
+			'height'            => $max_height > 0 ? $max_height : $default_height,
+			'count'             => 1,
+			'description'       => implode( ', ', $product_descriptions ),
+			'cod_amount'        => '',
+			'declared_value'    => Money::to_decimal( Money::from_store_amount( $order->get_subtotal() ) ),
+			'fragile'           => false,
+			'note'              => '',
 			'regulated_goods'   => ! empty( $saved['regulated_goods'] ),
 			'notify_receiver'   => ! empty( $saved['notify_receiver'] ),
 			'pickup_point_id'   => ! empty( $pickup_point_id ) ? $pickup_point_id : '',
 			'pickup_point_name' => ! empty( $pickup_point_name ) ? $pickup_point_name : '',
 		);
 
-		$all_defaults     = $this->get_all_carrier_defaults();
+		$defaults = array_replace( $defaults, CarrierOptionDefaults::saved_shipment_fields( $order ) );
+
+		$all_defaults     = $this->get_all_carrier_defaults( $order );
 		$speedy_defaults  = isset( $all_defaults['speedy'] ) && is_array( $all_defaults['speedy'] ) ? $all_defaults['speedy'] : array();
 		$econt_defaults   = isset( $all_defaults['econt'] ) && is_array( $all_defaults['econt'] ) ? $all_defaults['econt'] : array();
 		$postone_defaults = isset( $all_defaults['postone'] ) && is_array( $all_defaults['postone'] ) ? $all_defaults['postone'] : array();
 		$direx_defaults   = isset( $all_defaults['direx'] ) && is_array( $all_defaults['direx'] ) ? $all_defaults['direx'] : array();
 
-		// PostOne requires a customs goods description ('content'). When the
-		// merchant has not configured a default, derive it from the order's
-		// product names so a normal create succeeds with the real goods
-		// description instead of a 400 "requires content".
-		if ( empty( $postone_defaults['default_content'] ) && ! empty( $product_names ) ) {
-			$postone_defaults['default_content'] = $this->build_content_default( $product_names );
+		// PostOne and Direx require a customs goods description ('content')
+		// and give the merchant no field to type it in. When no default is
+		// configured it is derived from the order's line items, through
+		// CarrierOptionDefaults so the orders-list row derives the same
+		// string — a second copy here is how the two surfaces drifted before.
+		if ( empty( $postone_defaults['default_content'] ) ) {
+			$postone_defaults['default_content'] = $this->carrier_option_defaults()->content_from_items( $order );
 		}
-		if ( empty( $direx_defaults['default_content'] ) && ! empty( $product_names ) ) {
-			$direx_defaults['default_content'] = $this->build_content_default( $product_names );
+		if ( empty( $direx_defaults['default_content'] ) ) {
+			$direx_defaults['default_content'] = $this->carrier_option_defaults()->content_from_items( $order );
 		}
 
 		/*
@@ -1127,10 +1263,11 @@ class OrderMetaBox {
 		 */
 		$pigeon_defaults  = isset( $all_defaults['pigeon'] ) && is_array( $all_defaults['pigeon'] ) ? $all_defaults['pigeon'] : array();
 		$sameday_defaults = isset( $all_defaults['sameday'] ) && is_array( $all_defaults['sameday'] ) ? $all_defaults['sameday'] : array();
-		// Keep the retired cod_amount key quarantined from carrier option bags
-		// when loading order metadata saved by older plugin versions.
-		$structural_keys = array( 'courier', 'service_type', 'service_code', 'pickup_point_id', 'pickup_point_name', 'weight', 'length', 'width', 'height', 'count', 'description', 'cod_amount', 'declared_value', 'fragile', 'note' );
-		$carrier_bags    = array(
+		// Which keys belong to a carrier bag, and which per-order values
+		// outrank the account default, are decided once in
+		// CarrierOptionDefaults so the orders-list row resolves them exactly
+		// the way this form does.
+		$carrier_bags  = array(
 			'speedy'  => &$speedy_defaults,
 			'econt'   => &$econt_defaults,
 			'postone' => &$postone_defaults,
@@ -1138,15 +1275,14 @@ class OrderMetaBox {
 			'pigeon'  => &$pigeon_defaults,
 			'sameday' => &$sameday_defaults,
 		);
-		$saved_carrier   = sanitize_title( (string) ( $saved['courier'] ?? '' ) );
-		$saved_overrides = array();
+		$saved_carrier = sanitize_title( (string) ( $saved['courier'] ?? '' ) );
+
+		$saved_overrides = $this->carrier_option_defaults()->saved_for_order( $order, $saved_carrier );
 		if ( isset( $carrier_bags[ $saved_carrier ] ) ) {
-			foreach ( $saved as $sk => $sv ) {
-				if ( is_scalar( $sv ) && ! in_array( $sk, $structural_keys, true ) ) {
-					$carrier_bags[ $saved_carrier ][ $sk ] = $sv;
-					$saved_overrides[ $sk ]                = $sv;
-				}
-			}
+			$carrier_bags[ $saved_carrier ] = array_replace(
+				$carrier_bags[ $saved_carrier ],
+				$saved_overrides
+			);
 		}
 
 		// Sameday's bespoke order.* inputs post as dotted keys; the template
@@ -1338,24 +1474,30 @@ class OrderMetaBox {
 	}
 
 	/**
-	 * Get all active carrier defaults from the ShipBG API.
+	 * Get all active carrier defaults, resolved per courier account.
 	 *
-	 * Uses the unified GET /carrier-accounts/defaults endpoint.
+	 * Goes through CarrierOptionDefaults so this form and the orders-list row
+	 * answer from one implementation.
 	 *
 	 * @since 1.7.0
 	 *
+	 * @param \WC_Order|null $order Order whose account decides its carrier's
+	 *                              defaults; null on screens without one.
+	 *
 	 * @return array<string, array<string, mixed>> Map of carrier slug to defaults.
 	 */
-	private function get_all_carrier_defaults(): array {
+	private function get_all_carrier_defaults( ?\WC_Order $order = null ): array {
 		if ( null !== $this->carrier_defaults_cache ) {
 			return $this->carrier_defaults_cache;
 		}
 
 		try {
-			$this->carrier_defaults_cache = array_merge(
-				$this->carrier_service->get_defaults( 'live' ),
-				$this->carrier_service->get_defaults( 'test' )
-			);
+			// Through the shared resolver, so this form and the orders-list
+			// row answer "what are this order's carrier options?" the same
+			// way. Merging the live and the sandbox bag here was the same
+			// defect the row had: the last bag won the slug, and a sandbox
+			// account could decide the payer on a live order.
+			$this->carrier_defaults_cache = $this->carrier_option_defaults()->defaults_by_carrier( $order );
 
 			return $this->carrier_defaults_cache;
 		} catch ( \Throwable $e ) {
@@ -1368,7 +1510,24 @@ class OrderMetaBox {
 		return $this->carrier_defaults_cache;
 	}
 
+	/**
+	 * The shared resolver for carrier option values.
+	 *
+	 * Built lazily from the same CarrierService this metabox already holds,
+	 * so the form and the orders-list row answer "what are this order's
+	 * carrier options?" from one implementation.
+	 *
+	 * @since 1.8.5
+	 *
+	 * @return CarrierOptionDefaults
+	 */
+	private function carrier_option_defaults(): CarrierOptionDefaults {
+		if ( ! $this->carrier_option_defaults instanceof CarrierOptionDefaults ) {
+			$this->carrier_option_defaults = new CarrierOptionDefaults( $this->carrier_service );
+		}
 
+		return $this->carrier_option_defaults;
+	}
 
 	/**
 	 * Get the internal shipment state used by the metabox workflow.
@@ -1499,6 +1658,36 @@ class OrderMetaBox {
 			'labelError'                 => __( 'Error generating label.', 'shipbg-for-woocommerce' ),
 			'cancelError'                => __( 'Error cancelling shipment.', 'shipbg-for-woocommerce' ),
 			'returnError'                => __( 'Error creating return.', 'shipbg-for-woocommerce' ),
+			/* translators: %s: carrier name. */
+			'adjTitle'                   => __( '%s changed the delivery point', 'shipbg-for-woocommerce' ),
+			'adjTypeApt'                 => __( 'locker', 'shipbg-for-woocommerce' ),
+			'adjTypeOffice'              => __( 'office', 'shipbg-for-woocommerce' ),
+			'adjTypeAddress'             => __( "the recipient's address", 'shipbg-for-woocommerce' ),
+			/* translators: 1: requested point (type, id, name). 2: carrier name. */
+			'adjIntroBefore'             => __( 'You requested %1$s, but %2$s saved the shipment to ', 'shipbg-for-woocommerce' ),
+			/* translators: %s: carrier name. */
+			'adjReasonApt'               => __( 'The locker is probably not accepting parcels right now and %s redirected the shipment to a nearby point.', 'shipbg-for-woocommerce' ),
+			/* translators: %s: carrier name. */
+			'adjReasonOffice'            => __( 'The office is probably not accepting parcels right now and %s redirected the shipment to a nearby point.', 'shipbg-for-woocommerce' ),
+			/* translators: 1: actual delivery price. 2: requested delivery price. 3: price difference. */
+			'adjCostCompare'             => __( 'Delivery costs %1$s instead of %2$s (%3$s).', 'shipbg-for-woocommerce' ),
+			/* translators: %s: delivery price. */
+			'adjCostSame'                => __( 'The delivery price does not change: %s.', 'shipbg-for-woocommerce' ),
+			/* translators: %s: actual delivery price. */
+			'adjCostActual'              => __( 'Delivery costs %s.', 'shipbg-for-woocommerce' ),
+			'adjPayerRecipient'          => __( 'The difference is paid by the recipient.', 'shipbg-for-woocommerce' ),
+			'adjPayerSender'             => __( 'The difference is paid by you.', 'shipbg-for-woocommerce' ),
+			'adjCancel'                  => __( 'Cancel shipment', 'shipbg-for-woocommerce' ),
+			'adjCancelling'              => __( 'Cancelling…', 'shipbg-for-woocommerce' ),
+			'adjRetry'                   => __( 'Try again', 'shipbg-for-woocommerce' ),
+			'adjKeep'                    => __( 'Keep', 'shipbg-for-woocommerce' ),
+			/* translators: 1: carrier name. 2: tracking number. */
+			'adjCancelFailedTracking'    => __( 'We could not confirm the cancellation of the shipment at %1$s (%2$s). Check at %1$s or try again.', 'shipbg-for-woocommerce' ),
+			/* translators: 1: carrier name. */
+			'adjCancelFailed'            => __( 'We could not confirm the cancellation of the shipment at %1$s. Check at %1$s or try again.', 'shipbg-for-woocommerce' ),
+			/* translators: 1: carrier name. 2: requested point id. 3: actual point (id or type). 4: optional price difference, e.g. " (+1.05 €)". */
+			'adjBanner'                  => __( '%1$s changed the delivery point: %2$s → %3$s%4$s.', 'shipbg-for-woocommerce' ),
+			'adjDetails'                 => __( 'Details', 'shipbg-for-woocommerce' ),
 			'trackingError'              => __( 'Error refreshing tracking.', 'shipbg-for-woocommerce' ),
 			'speedyOfficePlaceholder'    => __( '— Use default sender office —', 'shipbg-for-woocommerce' ),
 			'samedayWarehouseUnverified' => __( 'The selected sender warehouse could not be confirmed with Sameday. Recalculate to try again — creating a shipment now could ship from a different warehouse than the one this price was quoted for.', 'shipbg-for-woocommerce' ),

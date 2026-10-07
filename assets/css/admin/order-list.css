@@ -1,0 +1,52 @@
+/**
+ * ShipBG controls inside the WooCommerce orders list Shipment column.
+ *
+ * The column is narrow (~160px). A bordered button pushes the cell onto a
+ * second line and costs roughly a third of the visible rows, so the cancel
+ * control matches the existing print-label affordance: an icon with an
+ * accessible name. The destructive action stays guarded by its confirmation
+ * prompt, not by the width of its label.
+ */
+
+.shipbg-shipment-cell {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+
+.shipbg-row-action {
+	flex: 0 0 auto;
+}
+
+.shipbg-row-action--icon {
+	background: none;
+	border: none;
+	padding: 0;
+	cursor: pointer;
+	color: #2271b1;
+	display: inline-flex;
+	align-items: center;
+	line-height: 1;
+}
+
+.shipbg-row-action--icon .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	line-height: 16px;
+}
+
+.shipbg-row-action--icon:hover:not( :disabled ) {
+	color: #135e96;
+}
+
+.shipbg-row-action--icon:disabled {
+	color: #a7aaad;
+	cursor: default;
+}
+
+.shipbg-row-action--icon:focus-visible {
+	outline: 2px solid #2271b1;
+	outline-offset: 1px;
+}

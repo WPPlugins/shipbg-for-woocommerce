@@ -65,6 +65,8 @@ use ShipBG\WooCommerce\Frontend\TrackingDisplay;
 use ShipBG\WooCommerce\Frontend\ShippingDetailsDisplay;
 use ShipBG\WooCommerce\Privacy\PrivacyHandler;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\CarrierOptionDefaults;
+use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\OrderAddressService;
 use ShipBG\WooCommerce\Services\OrderShipmentService;
@@ -433,10 +435,11 @@ class Plugin {
 		 * @param bool $render Default true.
 		 */
 		if ( \apply_filters( 'shipbg_render_checkout_ui', true ) ) {
+			$checkout_features = new IntegrationFeatures( $client );
 			( new FunnelKitAdapter() )->init_hooks();
-			( new OptimizedFieldsMutator() )->init_hooks();
+			( new OptimizedFieldsMutator( $checkout_features ) )->init_hooks();
 			( new OptimizedCheckoutPresentation() )->init_hooks();
-			( new OptimizedSubFormRenderer() )->init_hooks();
+			( new OptimizedSubFormRenderer( $checkout_features ) )->init_hooks();
 			( new RateRowRenderer() )->init_hooks();
 			( new OptimizedAssetsLoader() )->init_hooks();
 		}
@@ -515,15 +518,17 @@ class Plugin {
 			new ConciergeEndpoint(),
 		);
 
-		$client = $this->get_api_client();
+		$client                  = $this->get_api_client();
+		$carrier_option_defaults = null;
 		if ( $client ) {
-			$carrier_service = new CarrierService( $client );
-			$endpoints[]     = new CarriersEndpoint( $carrier_service );
+			$carrier_service         = new CarrierService( $client );
+			$endpoints[]             = new CarriersEndpoint( $carrier_service );
+			$carrier_option_defaults = new CarrierOptionDefaults( $carrier_service );
 		}
 
 		$sender_settings        = new SenderSettings();
 		$order_address_service  = new OrderAddressService();
-		$order_shipment_service = new OrderShipmentService( $sender_settings, $order_address_service );
+		$order_shipment_service = new OrderShipmentService( $sender_settings, $order_address_service, $carrier_option_defaults );
 		$endpoints[]            = new OrderShipmentsEndpoint( $order_shipment_service );
 
 		$endpoints[] = new OrderAddressEndpoint( $order_address_service );
@@ -809,7 +814,6 @@ class Plugin {
 			'shipbg_setup_wizard_completed',
 			'shipbg_wizard_step',
 			'shipbg_wizard_selected_carriers',
-			CarrierService::OPTION_CHECKOUT_CARRIERS,
 			'shipbg_shipping_zone_setup_done',
 			'shipbg_econt_settings',
 			'shipbg_webhook_secret',

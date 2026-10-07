@@ -124,6 +124,9 @@ class OrderMetaWriter {
 		if ( null !== $chosen_option && true === ( $chosen_option['metadata']['fallback'] ?? false ) ) {
 			return 'fallback';
 		}
+		if ( 'yes' === (string) $item->get_meta( ShipBGShippingMethod::FALLBACK_RATE_META_KEY, true ) ) {
+			return 'fallback';
+		}
 		if ( null !== $chosen_option && isset( $chosen_option['carrier'] ) && '' !== (string) $chosen_option['carrier'] ) {
 			return (string) $chosen_option['carrier'];
 		}

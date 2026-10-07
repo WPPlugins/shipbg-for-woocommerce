@@ -41,7 +41,7 @@ class Client {
 	/**
 	 * Backend-controlled features this plugin can render.
 	 */
-	private const SUPPORTED_FEATURES = 'integration_pilot_badge';
+	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review';
 
 	/**
 	 * Base API URL.
@@ -56,6 +56,18 @@ class Client {
 	 * @var string
 	 */
 	private $token;
+
+	/**
+	 * `X-Request-ID` of the most recent backend response.
+	 *
+	 * The backend stamps every API response with it and keys its own request
+	 * log by the same value, so it is the identifier a merchant or operator
+	 * quotes when a checkout rejection has to be traced back to the carrier
+	 * request that caused it.
+	 *
+	 * @var string
+	 */
+	private $last_request_id = '';
 
 	/**
 	 * Constructor.
@@ -126,6 +138,16 @@ class Client {
 	}
 
 	/**
+	 * `X-Request-ID` of the most recent backend response, or an empty string
+	 * when no request has been made or the header was absent.
+	 *
+	 * @return string
+	 */
+	public function last_request_id(): string {
+		return $this->last_request_id;
+	}
+
+	/**
 	 * Execute POST request.
 	 *
 	 * @param string               $endpoint API endpoint.
@@ -189,6 +211,18 @@ class Client {
 			'links' => isset( $response['links'] ) && is_array( $response['links'] ) ? $response['links'] : array(),
 			'meta'  => isset( $response['meta'] ) && is_array( $response['meta'] ) ? $response['meta'] : array(),
 		);
+	}
+
+	/**
+	 * Execute GET and include API response metadata.
+	 *
+	 * @param string               $endpoint API endpoint.
+	 * @param array<string, mixed> $query Query params.
+	 * @param array<string, mixed> $args Additional request args.
+	 * @return array<string, mixed>
+	 */
+	public function get_with_meta( $endpoint, array $query = array(), array $args = array() ) {
+		return $this->request( 'GET', $endpoint, null, $query, $args, true );
 	}
 
 	/**
@@ -293,8 +327,9 @@ class Client {
 				throw new ConnectionException( $error_message, 0 );
 			}
 
-			$status_code = (int) $this->call_wp_function( 'wp_remote_retrieve_response_code', array( $response ) );
-			$body_data   = $this->decode_response_body( (string) $this->call_wp_function( 'wp_remote_retrieve_body', array( $response ) ) );
+			$status_code           = (int) $this->call_wp_function( 'wp_remote_retrieve_response_code', array( $response ) );
+			$body_data             = $this->decode_response_body( (string) $this->call_wp_function( 'wp_remote_retrieve_body', array( $response ) ) );
+			$this->last_request_id = (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'X-Request-ID' ) );
 
 			if ( 429 === $status_code && ! $has_retried ) {
 				$retry_after = $this->get_retry_after_seconds( $response );
@@ -328,6 +363,12 @@ class Client {
 			}
 
 			$parsed_response = $this->parse_success_response( $body_data, $include_meta );
+			if ( $include_meta && is_array( $parsed_response ) ) {
+				$parsed_response['response'] = array(
+					'api_version'    => (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'ShipBG-API-Version' ) ),
+					'integration_id' => (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'ShipBG-Integration-ID' ) ),
+				);
+			}
 
 			/**
 			 * Filters ShipBG API parsed response.

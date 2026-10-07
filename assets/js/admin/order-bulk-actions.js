@@ -168,4 +168,123 @@
 				} );
 		} );
 	} );
+
+	// API\Client escapes a message when it builds the exception, so a reason
+	// can arrive already HTML-encoded while a WP_Error one arrives raw. The
+	// modal template escapes on output, so an encoded reason would be escaped
+	// twice and the merchant would read `&quot;econt&quot;`. Decoding through a
+	// detached textarea normalises both shapes to plain text; it parses
+	// character data only, so nothing in the string can execute.
+	function decodeEntities( text ) {
+		const holder = document.createElement( 'textarea' );
+		holder.innerHTML = text;
+
+		return holder.value;
+	}
+
+	// The endpoint answers in two shapes: the service result
+	// ({ success: false, error }) and WP_Error ({ code, message }). Both are
+	// this plugin's own, so both are read directly. A response with neither
+	// still surfaces its HTTP status rather than an invented explanation.
+	function rowFailureReason( xhr ) {
+		const body = xhr && xhr.responseJSON ? xhr.responseJSON : null;
+
+		if ( body ) {
+			if ( typeof body.error === 'string' && body.error ) {
+				return decodeEntities( body.error );
+			}
+			if ( typeof body.message === 'string' && body.message ) {
+				return decodeEntities( body.message );
+			}
+		}
+
+		return shipbgBulkActions.i18n.error + ' (HTTP ' + ( xhr ? xhr.status : 0 ) + ')';
+	}
+
+	// The same modal reports a refused create and a refused cancel. Saying
+	// "was not created" after a failed cancel would be false — the shipment is
+	// still there — so the title and hint follow the action.
+	function showRowFailure( action, orderId, orderUrl, reason ) {
+		if ( ! $( document.body ).WCBackboneModal ) {
+			window.alert( reason );
+			return;
+		}
+
+		const cancelling = 'cancel' === action;
+
+		$( document.body ).WCBackboneModal( {
+			template: 'shipbg-row-error-modal',
+			variable: {
+				title: cancelling
+					? shipbgBulkActions.i18n.rowCancelFailedTitle
+					: shipbgBulkActions.i18n.rowFailedTitle,
+				order_label: shipbgBulkActions.i18n.rowFailedOrder.replace( '%d', orderId ),
+				reason: reason,
+				hint: cancelling
+					? shipbgBulkActions.i18n.rowCancelFailedHint
+					: shipbgBulkActions.i18n.rowFailedHint,
+				order_url: orderUrl,
+				open_label: shipbgBulkActions.i18n.rowFailedOpen.replace( '%d', orderId ),
+			},
+		} );
+	}
+
+	function rowRequest( path ) {
+		return $.ajax( {
+			url: shipbgBulkActions.restUrl + path,
+			method: 'POST',
+			beforeSend: function ( xhr ) {
+				xhr.setRequestHeader( 'X-WP-Nonce', shipbgBulkActions.nonce );
+			},
+			contentType: 'application/json',
+			// Names the surface so the shipment records where it came from
+			// instead of claiming the metabox created it.
+			data: JSON.stringify( { source: 'order_list' } ),
+		} );
+	}
+
+	$( function () {
+		// Delegated so it survives the list table redrawing itself.
+		$( document ).on( 'click', '.shipbg-row-action', function ( event ) {
+			event.preventDefault();
+
+			const $btn = $( this );
+
+			// Disabling before anything async runs is what stops a second
+			// click: Idempotency-Key is minted per call, so two clicks would
+			// be two distinct attempts and two real waybills.
+			if ( $btn.prop( 'disabled' ) ) {
+				return;
+			}
+
+			const action   = $btn.data( 'shipbg-action' );
+			const orderId  = parseInt( $btn.data( 'order-id' ), 10 );
+			const orderUrl = $btn.data( 'order-url' ) || '';
+
+			if ( ! orderId ) {
+				return;
+			}
+
+			if ( 'cancel' === action && ! window.confirm( shipbgBulkActions.i18n.rowCancelConfirm ) ) {
+				return;
+			}
+
+			$btn.prop( 'disabled', true );
+
+			const path = 'cancel' === action
+				? 'orders/' + orderId + '/shipments/cancel'
+				: 'orders/' + orderId + '/shipments';
+
+			rowRequest( path )
+				.done( function () {
+					// The column is rendered server-side; reloading is how the
+					// existing bulk actions refresh it too.
+					window.location.reload();
+				} )
+				.fail( function ( xhr ) {
+					$btn.prop( 'disabled', false );
+					showRowFailure( action, orderId, orderUrl, rowFailureReason( xhr ) );
+				} );
+		} );
+	} );
 }( jQuery ) );

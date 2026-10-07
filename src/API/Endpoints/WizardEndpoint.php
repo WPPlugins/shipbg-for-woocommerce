@@ -262,11 +262,6 @@ class WizardEndpoint extends RestController {
 	 * @return \WP_REST_Response
 	 */
 	public function finish() {
-		$selected = $this->get_wizard_selected_carriers();
-		if ( ! empty( $selected ) ) {
-			update_option( CarrierService::OPTION_CHECKOUT_CARRIERS, $selected );
-		}
-
 		update_option( 'shipbg_setup_wizard_completed', 'yes' );
 		delete_option( 'shipbg_wizard_selected_carriers' );
 

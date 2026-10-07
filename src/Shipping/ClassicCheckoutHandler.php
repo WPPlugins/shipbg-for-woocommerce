@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Services\Money;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -380,6 +382,22 @@ class ClassicCheckoutHandler {
 	 * @return void
 	 */
 	private function validate_optimized_checkout( string $chosen, \WP_Error $errors ): void {
+		// A home rate kept on screen after the carrier refused the address (see
+		// ShipBGShippingMethod::keep_rejected_home_options) is orientation only.
+		// The session map describes the latest quote, so a fixed address clears it.
+		$unavailable_reason = UnavailableRate::reason_for_rate( $this->get_session_value( UnavailableRate::SESSION_KEY, array() ), $chosen );
+		if ( '' !== $unavailable_reason ) {
+			$errors->add(
+				'shipbg_rate_unavailable',
+				sprintf(
+					/* translators: %s: the carrier's reason followed by what the customer can do. */
+					__( 'Home delivery is not possible: %s', 'shipbg-for-woocommerce' ),
+					UnavailableRate::customer_notice( $unavailable_reason )
+				)
+			);
+			return;
+		}
+
 		if ( ! $this->is_optimized_pickup_method( $chosen ) ) {
 			if ( ! $this->has_optimized_address_rate_meta( $chosen ) ) {
 				$errors->add( 'shipbg_option_required', __( 'Please select a shipping option.', 'shipbg-for-woocommerce' ) );
@@ -451,7 +469,7 @@ class ClassicCheckoutHandler {
 
 		$is_pickup_option = isset( $selected['delivery_type'] ) && $this->is_pickup_delivery_option_type( (string) $selected['delivery_type'] );
 		$target_rate_id   = $is_pickup_option ? 'shipbg_pickup_point' : 'shipbg_to_address';
-		$new_cost         = (string) ( (int) $selected['price']['amount'] / 100 );
+		$new_cost         = Money::to_decimal( (int) $selected['price']['amount'] );
 		foreach ( $packages as &$package ) {
 			if ( empty( $package['rates'] ) ) {
 				continue;
@@ -478,9 +496,27 @@ class ClassicCheckoutHandler {
 	 * @param  string               $_chosen_method  Previously chosen method.
 	 * @return string
 	 */
-	public function handle_woocommerce_shipping_chosen_method( $default_method, $rates, $_chosen_method ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
+	public function handle_woocommerce_shipping_chosen_method( $default_method, $rates, $_chosen_method ): string {
+		if ( ! is_array( $rates ) ) {
+			return (string) $default_method;
+		}
+
 		$posted_method = $this->get_posted_shipbg_shipping_method();
-		if ( '' === $posted_method || ! is_array( $rates ) ) {
+		if ( '' === $posted_method ) {
+			// Nothing posted (block checkout / Store API): WooCommerce has just
+			// reset to the first rate because the set of rates changed. Keep the
+			// customer's rate only when it is one we kept on screen after the
+			// carrier refused the address — losing it would flip the checkout to
+			// another carrier and hide the reason. Ordinary choices follow Woo.
+			$previous = (string) $_chosen_method;
+			if (
+				'' !== $previous
+				&& isset( $rates[ $previous ] )
+				&& '' !== UnavailableRate::reason_for_rate( $this->get_session_value( UnavailableRate::SESSION_KEY, array() ), $previous )
+			) {
+				return $previous;
+			}
+
 			return (string) $default_method;
 		}
 
