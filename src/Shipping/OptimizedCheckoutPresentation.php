@@ -235,13 +235,32 @@ class OptimizedCheckoutPresentation {
 			);
 		}
 
-		if ( 0.0 === (float) $method->get_cost() ) {
+		if ( $this->is_unpriced_unavailable( $method ) ) {
+			// No price was ever quoted for this cart: label and reason only.
+			$label = (string) preg_replace( '/:\s*(?=<span[^>]*woocommerce-Price-amount)/', '', $label, 1 );
+		} elseif ( 0.0 === (float) $method->get_cost() ) {
 			$label .= '<span class="shipbg-enhanced-rate-price">' . \esc_html__( 'Free', 'shipbg-for-woocommerce' ) . '</span>';
 		} else {
 			$label = (string) preg_replace( '/:\s*(?=<span[^>]*woocommerce-Price-amount)/', '', $label, 1 );
 		}
 
 		return $label . $this->unavailable_reason_markup( $method );
+	}
+
+	/**
+	 * True for a refused rate emitted without any known price.
+	 *
+	 * @param object $method WooCommerce shipping rate.
+	 * @return bool
+	 */
+	private function is_unpriced_unavailable( object $method ): bool {
+		if ( ! method_exists( $method, 'get_meta_data' ) ) {
+			return false;
+		}
+
+		$meta = (array) $method->get_meta_data();
+
+		return 'yes' === ( $meta[ UnavailableRate::UNPRICED_META_KEY ] ?? '' ) && ! empty( $meta[ UnavailableRate::META_KEY ] );
 	}
 
 	/**

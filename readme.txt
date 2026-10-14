@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.0
+Stable tag: 1.9.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,10 +122,16 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.9.1 =
+* Keeps home delivery visible with the carrier's reason when an address is rejected, so customers can correct it.
+* Refreshes delivery prices when a product is removed directly from the checkout.
+* Tracking emails can carry your own text and store colour, and are sent when a label is generated.
+* Fixes office search by city, office addresses on orders and delivery names in the site language.
+
 = 1.9.0 =
-* Uses all active carriers at checkout and shows the carrier's reason when a home-delivery rate is rejected.
-* Adds Econt multi-parcel shipments, editable COD amounts and an optional Econt declared value.
-* Prepaid orders are quoted and shipped with the sender paying; the order screen locks the payer to the sender.
+* Uses all active carriers at checkout, shows the carrier's reason for a rejected home rate and applies Classic labels.
+* Adds Econt multi-parcel shipments, editable COD amounts, an optional Econt declared value and a working tracking email.
+* Prepaid orders are quoted and shipped with the sender paying (payer locked); orders and emails show the shipping amount.
 * Fixes optimized checkout address, metre/yard sizes, fallback currency and carrier options in quotes and recalculation.
 
 = 1.8.4 =
@@ -156,10 +162,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 * Adds a checkout exposure summary before finishing setup.
 * Adds direct setup links to carrier settings, pricing rules, and carrier routing.
 * Aligns sender and checkout setup wording between the wizard and carrier settings.
-
-= 1.7.4 =
-* Added Pigeon carrier support.
-* Updated carrier settings and defaults flow.
 
 
 == Upgrade Notice ==

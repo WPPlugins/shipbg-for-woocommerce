@@ -17,46 +17,19 @@ defined( 'ABSPATH' ) || exit;
 
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\Core\Logger;
 
 /**
  * Label generation and retrieval service.
  *
  * Provides methods for generating shipping labels via the ShipBG API,
- * retrieving label download URLs, storing tracking data in WooCommerce
- * order meta, and proxying label PDF downloads to avoid exposing
- * ShipBG URLs directly to the browser.
+ * announcing a newly ready label to listeners, retrieving label download
+ * URLs, and proxying label PDF downloads to avoid exposing ShipBG URLs
+ * directly to the browser.
  *
  * @since 1.0.0
  */
 class LabelService {
-
-	/**
-	 * Order meta key for the tracking code.
-	 *
-	 * @var string
-	 */
-	const META_TRACKING_CODE = '_shipbg_tracking_code';
-
-	/**
-	 * Order meta key for the label URL.
-	 *
-	 * @var string
-	 */
-	const META_LABEL_URL = '_shipbg_label_url';
-
-	/**
-	 * Order meta key for the carrier shipment ID.
-	 *
-	 * @var string
-	 */
-	const META_CARRIER_SHIPMENT_ID = '_shipbg_carrier_shipment_id';
-
-	/**
-	 * Order meta key for the last error message.
-	 *
-	 * @var string
-	 */
-	const META_LAST_ERROR = '_shipbg_last_error';
 
 	/**
 	 * API client instance.
@@ -154,77 +127,35 @@ class LabelService {
 	}
 
 	/**
-	 * Generate a label and store tracking data in a WooCommerce order.
+	 * Tell listeners that a shipment's label has just become ready.
 	 *
-	 * Higher-level method that:
-	 * 1. Calls generate() to create the label via ShipBG API.
-	 * 2. Stores tracking code, label URL, and carrier shipment ID in order meta.
-	 * 3. Adds a WooCommerce order note with the tracking code.
-	 * 4. Fires the 'shipbg_label_generated' action for downstream integrations.
+	 * Call this after the order has saved the label state, and only once per
+	 * label: the listeners include the customer's tracking email. A failing
+	 * listener is logged, not thrown, because the shipment and its label
+	 * already exist at the carrier.
 	 *
-	 * On failure, stores the error message in order meta and adds an error order note.
+	 * @since 1.8.5
 	 *
-	 * @since 1.0.0
+	 * @param array<string, mixed> $shipment    Shipment payload from the ShipBG API.
+	 * @param \WC_Order            $order       Order that owns the shipment.
+	 * @param string               $shipment_id ShipBG shipment UUID.
 	 *
-	 * @param string    $shipment_id ShipBG shipment UUID.
-	 * @param \WC_Order $order       WooCommerce order instance.
-	 *
-	 * @return array<string, mixed> Shipment data with tracking info on success.
-	 *
-	 * @throws ApiException Re-thrown after storing error data in order meta.
+	 * @return void
 	 */
-	public function generate_and_store( string $shipment_id, \WC_Order $order ): array {
+	public function announce_generated( array $shipment, \WC_Order $order, string $shipment_id ): void {
 		try {
-			$shipment = $this->generate( $shipment_id );
-
-			$tracking_code       = isset( $shipment['tracking_code'] ) ? (string) $shipment['tracking_code'] : '';
-			$label_url           = isset( $shipment['label_url'] ) ? (string) $shipment['label_url'] : '';
-			$carrier_shipment_id = isset( $shipment['carrier_shipment_id'] ) ? (string) $shipment['carrier_shipment_id'] : '';
-
-			$order->update_meta_data( self::META_TRACKING_CODE, $tracking_code );
-			$order->update_meta_data( self::META_LABEL_URL, $label_url );
-			$order->update_meta_data( self::META_CARRIER_SHIPMENT_ID, $carrier_shipment_id );
-
-			// Clear any previous error.
-			$order->delete_meta_data( self::META_LAST_ERROR );
-
-			$order->save();
-
-			$order->add_order_note(
-				sprintf(
-					/* translators: %s: Tracking code from the shipping carrier. */
-					__( 'Shipment label generated. Tracking: %s', 'shipbg-for-woocommerce' ),
-					$tracking_code
-				)
-			);
-
 			/**
-			 * Fires after a shipping label is successfully generated and stored.
+			 * Fires after a shipment's label becomes ready.
 			 *
 			 * @since 1.0.0
 			 *
-			 * @param array<string, mixed> $shipment The shipment data from ShipBG API.
-			 * @param \WC_Order            $order    The WooCommerce order.
-			 * @param string               $shipment_id The ShipBG shipment UUID.
+			 * @param array<string, mixed> $shipment    Shipment payload from the ShipBG API.
+			 * @param \WC_Order            $order       Order that owns the shipment.
+			 * @param string               $shipment_id ShipBG shipment UUID.
 			 */
 			do_action( 'shipbg_label_generated', $shipment, $order, $shipment_id );
-
-			return $shipment;
-		} catch ( ApiException $exception ) {
-			$error_message = $exception->getMessage();
-
-			$order->update_meta_data( self::META_LAST_ERROR, $error_message );
-			$order->save();
-
-			$order->add_order_note(
-				sprintf(
-					/* translators: %s: Error message from the shipping API. */
-					__( 'Label generation failed: %s', 'shipbg-for-woocommerce' ),
-					$error_message
-				)
-			);
-
-			throw $exception;
+		} catch ( \Throwable $e ) {
+			Logger::error( 'shipbg_label_generated listener failed: ' . $e->getMessage() );
 		}
 	}
 

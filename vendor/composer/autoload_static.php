@@ -124,6 +124,7 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
         'ShipBG\\WooCommerce\\Shipping\\CODHandler' => __DIR__ . '/../..' . '/src/Shipping/CODHandler.php',
         'ShipBG\\WooCommerce\\Shipping\\CheckoutRateErrorLog' => __DIR__ . '/../..' . '/src/Shipping/CheckoutRateErrorLog.php',
         'ShipBG\\WooCommerce\\Shipping\\ClassicCheckoutHandler' => __DIR__ . '/../..' . '/src/Shipping/ClassicCheckoutHandler.php',
+        'ShipBG\\WooCommerce\\Shipping\\DeliveryLabel' => __DIR__ . '/../..' . '/src/Shipping/DeliveryLabel.php',
         'ShipBG\\WooCommerce\\Shipping\\OptimizedAssetsLoader' => __DIR__ . '/../..' . '/src/Shipping/OptimizedAssetsLoader.php',
         'ShipBG\\WooCommerce\\Shipping\\OptimizedCheckoutPresentation' => __DIR__ . '/../..' . '/src/Shipping/OptimizedCheckoutPresentation.php',
         'ShipBG\\WooCommerce\\Shipping\\OptimizedFieldsMutator' => __DIR__ . '/../..' . '/src/Shipping/OptimizedFieldsMutator.php',

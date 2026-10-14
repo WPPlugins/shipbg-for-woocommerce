@@ -67,60 +67,67 @@ class PickupPointsEndpoint extends RestController {
 	 */
 	public function get_collection_params() {
 		return array(
-			'carrier'          => array(
+			'carrier'                => array(
 				'required'          => false,
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'courier'          => array(
+			'courier'                => array(
 				'required'          => false,
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'account_id'       => array(
+			'account_id'             => array(
 				'required'          => false,
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'city'             => array(
+			'city'                   => array(
 				'required'          => false,
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'type'             => array(
+			'type'                   => array(
 				'required'          => false,
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'query'            => array(
+			'query'                  => array(
 				'required'          => false,
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'carrier_point_id' => array(
+			'carrier_point_id'       => array(
 				'required'          => false,
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'lat'              => array(
+			// The customer's country. The backend leaves out points it records in
+			// another country (Speedy lists its partners' lockers abroad too).
+			'recipient_country_code' => array(
+				'required'          => false,
+				'type'              => 'string',
+				'sanitize_callback' => 'sanitize_text_field',
+			),
+			'lat'                    => array(
 				'required'          => false,
 				'type'              => 'number',
 				'sanitize_callback' => static function ( $value ) {
 					return (float) $value; },
 			),
-			'lng'              => array(
+			'lng'                    => array(
 				'required'          => false,
 				'type'              => 'number',
 				'sanitize_callback' => static function ( $value ) {
 					return (float) $value; },
 			),
-			'radius_km'        => array(
+			'radius_km'              => array(
 				'required'          => false,
 				'type'              => 'number',
 				'sanitize_callback' => static function ( $value ) {
 					return (float) $value; },
 			),
-			'per_page'         => array(
+			'per_page'               => array(
 				'required'          => false,
 				'type'              => 'integer',
 				'sanitize_callback' => static function ( $value ) {
@@ -153,6 +160,11 @@ class PickupPointsEndpoint extends RestController {
 			if ( ! empty( $value ) ) {
 				$params[ $key ] = $this->sanitize_string( $value );
 			}
+		}
+
+		$country = (string) $request->get_param( 'recipient_country_code' );
+		if ( '' !== $country ) {
+			$params['recipient_country_code'] = strtoupper( $country );
 		}
 
 		$lat = $request->get_param( 'lat' );

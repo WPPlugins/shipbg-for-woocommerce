@@ -67,6 +67,22 @@
 		return labels[ key ] || fallback || '';
 	}
 
+	/**
+	 * Country of the address the order ships to. Sent with every pickup-point
+	 * search so points abroad (Speedy's partner lockers) are left out.
+	 *
+	 * @return {string} Two-letter country code, '' while none is chosen.
+	 */
+	function deliveryCountry() {
+		const section = $( '#ship-to-different-address-checkbox' ).is(
+			':checked'
+		)
+			? 'shipping'
+			: 'billing';
+
+		return String( $( '#' + section + '_country' ).val() || '' ).trim();
+	}
+
 	function carrierIcon( carrier ) {
 		const icons = params.carrier_icons || {};
 		return icons[ carrier ] || '';
@@ -574,7 +590,11 @@
 				method: 'GET',
 				dataType: 'json',
 				headers: { 'X-WP-Nonce': params.rest_nonce || '' },
-				data: { query, per_page: 15 },
+				data: {
+					query,
+					recipient_country_code: deliveryCountry(),
+					per_page: 15,
+				},
 			} )
 				.done( function ( response ) {
 					self.renderResults( response, query );
@@ -1156,7 +1176,11 @@
 					method: 'GET',
 					dataType: 'json',
 					headers: { 'X-WP-Nonce': params.rest_nonce || '' },
-					data: { query, per_page: 8 },
+					data: {
+						query,
+						recipient_country_code: deliveryCountry(),
+						per_page: 8,
+					},
 				} );
 
 				$.when( addressReq, officeReq ).then(
@@ -1477,6 +1501,7 @@
 					lat: center.lat,
 					lng: center.lng,
 					radius_km: radiusKm,
+					recipient_country_code: deliveryCountry(),
 					per_page: 100,
 				},
 			} )

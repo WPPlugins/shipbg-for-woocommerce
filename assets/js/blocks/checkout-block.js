@@ -215,6 +215,16 @@ const customerAddressKey = ( address ) =>
 		.map( ( value ) => String( value ).trim().toLowerCase() )
 		.join( '|' );
 
+// Leaves out pickup points abroad (Speedy's partner lockers) for the country
+// the order ships to.
+const recipientCountryParam = ( address = currentCustomerAddress() ) => {
+	const country = String( address?.country || '' ).trim();
+
+	return country
+		? `&recipient_country_code=${ encodeURIComponent( country ) }`
+		: '';
+};
+
 const geocodeUrl = ( query, address = currentCustomerAddress() ) => {
 	const city = String( address?.city || '' ).trim();
 	const postcode = String( address?.postcode || '' ).trim();
@@ -486,7 +496,7 @@ const ShipBGCheckoutBlock = () => {
 		setMapFocus( { lat, lng, label } );
 
 		return apiFetch( {
-			url: `${ restBase() }pickup-points?lat=${ lat }&lng=${ lng }&radius_km=20`,
+			url: `${ restBase() }pickup-points?lat=${ lat }&lng=${ lng }&radius_km=20${ recipientCountryParam() }`,
 		} ).then( ( response ) => {
 			const points = resolvePoints( response )
 				.map( normalizePoint )
@@ -748,7 +758,7 @@ const ShipBGCheckoutBlock = () => {
 			return;
 		}
 
-		const endpoint = `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }`;
+		const endpoint = `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }${ recipientCountryParam() }`;
 		const controller = new AbortController();
 		abortRef.current = controller;
 
@@ -885,7 +895,7 @@ const ShipBGCheckoutBlock = () => {
 				.catch( () => [] );
 
 			const pickupRequest = apiFetch( {
-				url: `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }`,
+				url: `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }${ recipientCountryParam() }`,
 			} )
 				.then( ( response ) =>
 					resolvePoints( response )

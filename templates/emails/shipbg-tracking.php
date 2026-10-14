@@ -13,9 +13,12 @@ defined( 'ABSPATH' ) || exit;
 
  * @var \WC_Order $order
  * @var string    $tracking_code
- * @var string    $carrier
+ * @var string    $carrier       Carrier slug, e.g. "speedy".
+ * @var string    $carrier_name  Carrier name for display, e.g. "Speedy".
  * @var string    $tracking_url
+ * @var string    $button_style
  * @var string    $email_heading
+ * @var string    $additional_content
  * @var bool      $sent_to_admin
  * @var bool      $plain_text
  * @var \WC_Email $email
@@ -49,7 +52,7 @@ do_action( 'woocommerce_email_header', $email_heading, $email ); ?>
 			<?php esc_html_e( 'Carrier', 'shipbg-for-woocommerce' ); ?>
 		</th>
 		<td style="padding: 12px; border-color: #e5e5e5;">
-			<?php echo esc_html( ucfirst( $carrier ) ); ?>
+			<?php echo esc_html( $carrier_name ); ?>
 		</td>
 	</tr>
 	<tr>
@@ -68,7 +71,7 @@ do_action( 'woocommerce_email_header', $email_heading, $email ); ?>
 
 <?php if ( $tracking_url ) : ?>
 <p>
-	<a href="<?php echo esc_url( $tracking_url ); ?>" style="display: inline-block; padding: 10px 20px; background-color: #7f54b3; color: #ffffff; text-decoration: none; border-radius: 4px;">
+	<a href="<?php echo esc_url( $tracking_url ); ?>" style="<?php echo esc_attr( $button_style ); ?>">
 		<?php esc_html_e( 'Track Your Shipment', 'shipbg-for-woocommerce' ); ?>
 	</a>
 </p>
@@ -79,5 +82,10 @@ do_action( 'woocommerce_email_header', $email_heading, $email ); ?>
 do_action( 'woocommerce_email_order_details', $order, $sent_to_admin, $plain_text, $email );
 do_action( 'woocommerce_email_order_meta', $order, $sent_to_admin, $plain_text, $email );
 do_action( 'woocommerce_email_customer_details', $order, $sent_to_admin, $plain_text, $email );
+
+// The merchant's own text from this email's settings.
+if ( $additional_content ) {
+	echo wp_kses_post( wpautop( wptexturize( $additional_content ) ) );
+}
 
 do_action( 'woocommerce_email_footer', $email );

@@ -198,6 +198,7 @@ class Plugin {
 
 		// Register tracking email class with WooCommerce.
 		add_filter( 'woocommerce_email_classes', array( $this, 'register_tracking_email' ) );
+		add_filter( 'woocommerce_prepare_email_for_preview', array( TrackingEmail::class, 'prepare_preview' ) );
 
 		// Trigger tracking email when a label is generated.
 		add_action( 'shipbg_label_generated', array( $this, 'trigger_tracking_email' ), 20, 3 );
@@ -406,15 +407,16 @@ class Plugin {
 		$order_integration = new OrderIntegration();
 		$order_integration->init_hooks();
 
+		$carrier_service = $client ? new CarrierService( $client ) : null;
+
 		// Order admin meta box (admin only).
-		if ( is_admin() && $client ) {
-			$carrier_service = new CarrierService( $client );
-			$order_meta_box  = new OrderMetaBox( $sender_settings, $carrier_service );
+		if ( is_admin() && $carrier_service ) {
+			$order_meta_box = new OrderMetaBox( $sender_settings, $carrier_service );
 			$order_meta_box->init_hooks();
 		}
 
 		// Checkout fields notice — detects disabled/hidden required fields and warns admin.
-		$checkout_fields_notice = new CheckoutFieldsNotice();
+		$checkout_fields_notice = new CheckoutFieldsNotice( $carrier_service );
 		$checkout_fields_notice->init_hooks();
 
 		// Merchant-owned customs metadata is stored on products and snapshotted

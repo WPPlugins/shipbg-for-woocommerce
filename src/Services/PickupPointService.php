@@ -61,6 +61,7 @@ class PickupPointService {
 	 *   - type              (string) office | locker | apm.
 	 *   - query             (string) Free-text search.
 	 *   - carrier_point_id  (string) Exact-match carrier native ID lookup.
+	 *   - recipient_country_code (string) Two-letter country; points recorded in another country are left out.
 	 *   - lat / lng         (float)  Geo search anchor.
 	 *   - radius_km         (float)  Geo radius (requires lat+lng).
 	 *   - per_page          (int)    Page size (default backend = 50, max 100).
@@ -249,7 +250,7 @@ class PickupPointService {
 	private function sanitize_search_params( array $params ): array {
 		$sanitized = array();
 
-		$string_keys = array( 'carrier', 'account_id', 'city', 'type', 'query', 'carrier_point_id' );
+		$string_keys = array( 'carrier', 'account_id', 'city', 'type', 'query', 'carrier_point_id', 'recipient_country_code' );
 
 		foreach ( $string_keys as $key ) {
 			if ( isset( $params[ $key ] ) && '' !== (string) $params[ $key ] ) {

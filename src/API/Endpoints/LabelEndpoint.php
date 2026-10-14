@@ -171,8 +171,24 @@ class LabelEndpoint extends RestController {
 			// different: it is a per-print merchant choice, so it travels.
 			$label_format = $this->sanitize_string( $request->get_param( 'label_format' ) );
 			$label        = $label_service->generate( $shipment_id, $label_format );
+			$order        = $this->resolve_order( $shipment_id );
 
-			$this->project_lifecycle_meta_for_shipment( $shipment_id, $label );
+			// Standalone generation (bulk-created drafts) must leave the order
+			// meta as truthful as the chained create+generate path does.
+			if ( null !== $order ) {
+				// `_shipbg_status = label_generated` is the pre-1.8.3 readiness marker.
+				$label_was_ready = ! empty( $order->get_meta( '_shipbg_label_ready' ) )
+					|| 'label_generated' === (string) $order->get_meta( '_shipbg_status' );
+
+				ShipmentService::project_lifecycle_meta( $order, $label );
+				$order->save();
+
+				// Re-rendering an existing label must not tell the customer again
+				// that the parcel has shipped.
+				if ( ! $label_was_ready && ! empty( $label['label_ready'] ) ) {
+					$label_service->announce_generated( $label, $order, $shipment_id );
+				}
+			}
 
 			/**
 			 * Fires after successful label generation.
@@ -254,29 +270,5 @@ class LabelEndpoint extends RestController {
 		}
 
 		return $orders[0];
-	}
-
-	/**
-	 * Project the generate response's lifecycle facts onto the owning order.
-	 *
-	 * Standalone label generation (bulk-created drafts) must leave the order
-	 * meta as truthful as the chained create+generate path does.
-	 *
-	 * @since 1.8.3
-	 *
-	 * @param string               $shipment_id ShipBG shipment UUID.
-	 * @param array<string, mixed> $shipment    Shipment payload from the API.
-	 *
-	 * @return void
-	 */
-	private function project_lifecycle_meta_for_shipment( string $shipment_id, array $shipment ): void {
-		$order = $this->resolve_order( $shipment_id );
-
-		if ( null === $order ) {
-			return;
-		}
-
-		ShipmentService::project_lifecycle_meta( $order, $shipment );
-		$order->save();
 	}
 }

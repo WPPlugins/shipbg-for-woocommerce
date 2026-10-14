@@ -9,6 +9,8 @@
 declare(strict_types=1);
 namespace ShipBG\WooCommerce\Frontend;
 
+use ShipBG\WooCommerce\Services\CarrierService;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -32,8 +34,42 @@ class ShippingDetailsDisplay {
 		// Order emails (after order table).
 		add_action( 'woocommerce_email_after_order_table', array( $this, 'render_shipping_details_email' ), 10, 4 );
 
-		// Override shipping method label in order details table.
-		add_filter( 'woocommerce_order_shipping_to_display', array( $this, 'filter_shipping_display' ), 10, 2 );
+		// Say "Free" where WooCommerce would repeat the method name.
+		add_filter( 'woocommerce_order_shipping_to_display', array( $this, 'filter_free_shipping_display' ), 10, 2 );
+
+		// Office and locker orders: no shipping address, as for WooCommerce's local pickup.
+		add_filter( 'woocommerce_order_needs_shipping_address', array( $this, 'needs_shipping_address' ), 10, 3 );
+	}
+
+	/**
+	 * An office or locker order needs no shipping address.
+	 *
+	 * The parcel goes to the pickup point that Shipping Details names; the
+	 * order's shipping address is the customer's street, or empty and shown as
+	 * "N/A". WooCommerce asks this after its own local-pickup check. The stored
+	 * address is not changed.
+	 *
+	 * @param bool  $needs_address Whether WooCommerce shows the shipping address.
+	 * @param mixed $hide          Shipping method IDs whose orders show none.
+	 * @param mixed $order         The order.
+	 * @return bool
+	 */
+	public function needs_shipping_address( $needs_address, $hide, $order ): bool {
+		unset( $hide );
+
+		return (bool) $needs_address && ! ( $order instanceof \WC_Order && self::is_pickup( $order ) );
+	}
+
+	/**
+	 * Whether the order ships to an office or a locker.
+	 *
+	 * @param \WC_Order $order The order object.
+	 *
+	 * @return bool
+	 */
+	private static function is_pickup( \WC_Order $order ): bool {
+		// The backend names every pickup, office or locker, `<sender>_to_office`.
+		return in_array( (string) $order->get_meta( '_shipbg_service_type' ), array( 'door_to_office', 'office_to_office' ), true );
 	}
 
 	/**
@@ -53,11 +89,10 @@ class ShippingDetailsDisplay {
 			return;
 		}
 
-		$carrier_label     = ucfirst( $carrier );
+		$carrier_label     = CarrierService::display_name( (string) $carrier );
 		$tracking_code     = $order->get_meta( '_shipbg_tracking_code' );
 		$pickup_point_name = $order->get_meta( '_shipbg_pickup_point_name' );
-		$service_type      = $order->get_meta( '_shipbg_service_type' );
-		$is_pickup         = in_array( $service_type, array( 'door_to_office', 'office_to_office' ), true );
+		$is_pickup         = self::is_pickup( $order );
 
 		echo '<section class="shipbg-shipping-details">';
 		echo '<h2>' . esc_html__( 'Shipping Details', 'shipbg-for-woocommerce' ) . '</h2>';
@@ -99,11 +134,10 @@ class ShippingDetailsDisplay {
 			return;
 		}
 
-		$carrier_label     = ucfirst( $carrier );
+		$carrier_label     = CarrierService::display_name( (string) $carrier );
 		$tracking_code     = $order->get_meta( '_shipbg_tracking_code' );
 		$pickup_point_name = $order->get_meta( '_shipbg_pickup_point_name' );
-		$service_type      = $order->get_meta( '_shipbg_service_type' );
-		$is_pickup         = in_array( $service_type, array( 'door_to_office', 'office_to_office' ), true );
+		$is_pickup         = self::is_pickup( $order );
 
 		if ( $plain_text ) {
 			echo "\n" . esc_html__( 'Shipping Details', 'shipbg-for-woocommerce' ) . "\n";
@@ -137,38 +171,25 @@ class ShippingDetailsDisplay {
 	}
 
 	/**
-	 * Filter shipping method display to include carrier and pickup point
+	 * Show "Free" when a ShipBG order's shipping cost nothing.
 	 *
-	 * @param string    $shipping The formatted shipping string.
+	 * WooCommerce shows a charged amount itself ("€5.73 via …"), but for free
+	 * shipping it shows only the method name, which emails already print next
+	 * to the row's label. The carrier and pickup point are in the order's
+	 * Shipping Details.
+	 *
+	 * @param string    $shipping WooCommerce's display: the formatted amount when
+	 *                            shipping was charged, otherwise the method name.
 	 * @param \WC_Order $order    The order object.
 	 *
 	 * @return string
 	 */
-	public function filter_shipping_display( string $shipping, \WC_Order $order ): string {
-		$carrier = $order->get_meta( '_shipbg_carrier' );
-		if ( empty( $carrier ) ) {
+	public function filter_free_shipping_display( string $shipping, \WC_Order $order ): string {
+		// The same test WooCommerce uses to decide whether $shipping holds an amount.
+		if ( empty( $order->get_meta( '_shipbg_carrier' ) ) || 0 < abs( (float) $order->get_shipping_total() ) ) {
 			return $shipping;
 		}
 
-		$carrier_label     = ucfirst( $carrier );
-		$pickup_point_name = $order->get_meta( '_shipbg_pickup_point_name' );
-		$service_type      = $order->get_meta( '_shipbg_service_type' );
-		$is_pickup         = in_array( $service_type, array( 'door_to_office', 'office_to_office' ), true );
-
-		// Extract the price portion from the original string.
-		// WC format: "Method name: <amount>" or just "<amount>".
-		preg_match( '/[€$£]\s*[\d.,]+/', $shipping, $price_match );
-		$price = ! empty( $price_match[0] ) ? $price_match[0] : '';
-
-		$label = $carrier_label;
-		if ( $is_pickup && ! empty( $pickup_point_name ) ) {
-			$label .= ' — ' . $pickup_point_name;
-		}
-
-		if ( $price ) {
-			return $label . ': ' . $price;
-		}
-
-		return $label;
+		return esc_html__( 'Free', 'shipbg-for-woocommerce' );
 	}
 }

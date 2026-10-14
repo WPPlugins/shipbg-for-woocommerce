@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Services\CarrierService;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -114,7 +116,7 @@ class OrderIntegration {
 
 		// Extract tracking code and carrier.
 		$tracking_code = isset( $shipment['tracking_code'] ) ? $shipment['tracking_code'] : '';
-		$carrier       = isset( $shipment['carrier'] ) ? $shipment['carrier'] : 'Unknown';
+		$carrier       = isset( $shipment['carrier'] ) ? CarrierService::display_name( (string) $shipment['carrier'] ) : 'Unknown';
 
 		if ( ! $tracking_code ) {
 			return;

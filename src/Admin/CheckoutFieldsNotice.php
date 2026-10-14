@@ -8,6 +8,9 @@
 
 namespace ShipBG\WooCommerce\Admin;
 
+use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\Core\Logger;
+use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
 
 defined( 'ABSPATH' ) || exit;
@@ -26,10 +29,12 @@ class CheckoutFieldsNotice {
 	/**
 	 * Transient key for cached field-state snapshot.
 	 * Expires after 1 hour; cleared when WC settings are saved.
+	 * The suffix changes with the cached issue format, so an update never
+	 * shows issues computed by older checks.
 	 *
 	 * @var string
 	 */
-	const TRANSIENT_KEY = 'shipbg_checkout_field_issues';
+	const TRANSIENT_KEY = 'shipbg_checkout_field_issues_v2';
 
 	/**
 	 * Stable identifier for the persistent-dismiss mechanism.
@@ -45,7 +50,13 @@ class CheckoutFieldsNotice {
 	 */
 	const TRANSIENT_TTL = HOUR_IN_SECONDS;
 
-
+	/**
+	 * Reads the store's carriers and what each needs; null where the store is
+	 * not connected to ShipBG.
+	 *
+	 * @var CarrierService|null
+	 */
+	private $carrier_service;
 
 	/**
 	 * Fully-filtered checkout fields captured at priority 9999.
@@ -55,6 +66,15 @@ class CheckoutFieldsNotice {
 	 * @phpstan-ignore property.onlyWritten
 	 */
 	private $captured_fields = null;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param CarrierService|null $carrier_service Reads the store's carriers; null where the store is not connected.
+	 */
+	public function __construct( ?CarrierService $carrier_service = null ) {
+		$this->carrier_service = $carrier_service;
+	}
 
 	/**
 	 * Register WordPress hooks.
@@ -261,20 +281,79 @@ class CheckoutFieldsNotice {
 	 * exposes as native settings (phone, company, address_2).
 	 *
 	 * @since  1.0.0
-	 * @return array<int, array{label: string, detail: string, fix_phone?: bool}> Issue list.
+	 * @return array<int, array{label: string, detail: string, fix_phone?: bool, recipient_email?: bool}> Issue list.
 	 */
 	public function get_issues(): array {
 		// Try the transient captured from the last live checkout page load.
 		$cached = get_transient( self::TRANSIENT_KEY );
 
-		if ( is_array( $cached ) ) {
-			return $cached;
+		// Transient not set yet (no one has visited checkout since last clear):
+		// fall back to checking the WooCommerce native options only — these
+		// cover the most common cases without needing the filter pipeline.
+		$issues = is_array( $cached ) ? $cached : $this->analyse_native_options();
+
+		return $this->for_active_carriers( $issues );
+	}
+
+	/**
+	 * Name the carriers behind the recipient-email issue, or drop the issue
+	 * when the store uses none of them.
+	 *
+	 * The carrier manifest says which carriers need the email and the store's
+	 * carrier accounts say which it uses; CarrierService caches both. When
+	 * either cannot be read, or the manifest does not say it for a carrier the
+	 * store uses (a backend from before the rule was published), the issue
+	 * stays as captured.
+	 *
+	 * @param  array<int, array{label: string, detail: string, fix_phone?: bool, recipient_email?: bool}> $issues Issues.
+	 * @return array<int, array{label: string, detail: string, fix_phone?: bool, recipient_email?: bool}>
+	 */
+	private function for_active_carriers( array $issues ): array {
+		if ( null === $this->carrier_service || ! in_array( true, array_column( $issues, 'recipient_email' ), true ) ) {
+			return $issues;
 		}
 
-		// Transient not set yet (no one has visited checkout since last clear).
-		// Fall back to checking the WooCommerce native options only — these
-		// cover the most common cases without needing the filter pipeline.
-		return $this->analyse_native_options();
+		$manifest = $this->carrier_service->get_carrier_manifest();
+		if ( array() === $manifest ) {
+			return $issues;
+		}
+
+		try {
+			$accounts = $this->carrier_service->get_active_carriers();
+		} catch ( ApiException $e ) {
+			Logger::error( 'Checkout field check could not read the carrier accounts: ' . $e->getMessage() );
+
+			return $issues;
+		}
+
+		$carriers = array();
+		foreach ( $accounts as $account ) {
+			$slug  = isset( $account['carrier'] ) ? (string) $account['carrier'] : '';
+			$entry = isset( $manifest[ $slug ] ) && is_array( $manifest[ $slug ] ) ? $manifest[ $slug ] : array();
+			if ( ! array_key_exists( 'requires_recipient_email', $entry ) ) {
+				return $issues;
+			}
+			if ( true === $entry['requires_recipient_email'] ) {
+				$carriers[ $slug ] = (string) ( $entry['name'] ?? $slug );
+			}
+		}
+
+		$kept = array();
+		foreach ( $issues as $issue ) {
+			if ( ! empty( $issue['recipient_email'] ) ) {
+				if ( array() === $carriers ) {
+					continue;
+				}
+				$issue['detail'] = sprintf(
+					/* translators: %s: carrier names, e.g. BoxNow. */
+					__( '%s needs the recipient\'s email to create shipments.', 'shipbg-for-woocommerce' ),
+					implode( ', ', $carriers )
+				);
+			}
+			$kept[] = $issue;
+		}
+
+		return $kept;
 	}
 
 	/**
@@ -397,31 +476,26 @@ class CheckoutFieldsNotice {
 	 *
 	 * @since  1.0.0
 	 * @param  array<string, array<string, mixed>> $fields All checkout fields keyed by section.
-	 * @return array<int, array{label: string, detail: string, fix_phone?: bool}> Issues found.
+	 * @return array<int, array{label: string, detail: string, fix_phone?: bool, recipient_email?: bool}> Issues found.
 	 */
 	private function analyse_classic_fields( array $fields ): array {
 		$billing  = isset( $fields['billing'] ) && is_array( $fields['billing'] ) ? $fields['billing'] : array();
 		$shipping = isset( $fields['shipping'] ) && is_array( $fields['shipping'] ) ? $fields['shipping'] : array();
 		$issues   = array();
 
-		// --- Name (first + last) ---
-		// Required: at least one of billing or shipping must have name fields.
-		foreach ( array( 'first_name', 'last_name' ) as $name_part ) {
-			$billing_key  = 'billing_' . $name_part;
-			$shipping_key = 'shipping_' . $name_part;
-			$label        = 'first_name' === $name_part
-				? __( 'First name', 'shipbg-for-woocommerce' )
-				: __( 'Last name', 'shipbg-for-woocommerce' );
+		// --- Name ---
+		// The label carries first and last name joined, so one active name
+		// field (e.g. a single "full name" field) is enough.
+		$name_ok = $this->is_field_active( $billing, 'billing_first_name' )
+			|| $this->is_field_active( $billing, 'billing_last_name' )
+			|| $this->is_field_active( $shipping, 'shipping_first_name' )
+			|| $this->is_field_active( $shipping, 'shipping_last_name' );
 
-			$billing_ok  = $this->is_field_active( $billing, $billing_key );
-			$shipping_ok = $this->is_field_active( $shipping, $shipping_key );
-
-			if ( ! $billing_ok && ! $shipping_ok ) {
-				$issues[] = array(
-					'label'  => $label,
-					'detail' => __( 'Neither billing nor shipping name field is active. Recipients will have no name on their shipment label.', 'shipbg-for-woocommerce' ),
-				);
-			}
+		if ( ! $name_ok ) {
+			$issues[] = array(
+				'label'  => __( 'Name', 'shipbg-for-woocommerce' ),
+				'detail' => __( 'Neither billing nor shipping name field is active. Recipients will have no name on their shipment label.', 'shipbg-for-woocommerce' ),
+			);
 		}
 
 		// --- Phone (billing only — WC has no shipping phone) ---
@@ -434,10 +508,13 @@ class CheckoutFieldsNotice {
 		}
 
 		// --- Email (billing only) ---
+		// Only some carriers need it; get_issues() names them, and drops this
+		// issue when the store uses none of them.
 		if ( ! $this->is_field_active( $billing, 'billing_email' ) ) {
 			$issues[] = array(
-				'label'  => __( 'Billing email', 'shipbg-for-woocommerce' ),
-				'detail' => __( 'Email is required for shipment notifications and carrier communications.', 'shipbg-for-woocommerce' ),
+				'label'           => __( 'Billing email', 'shipbg-for-woocommerce' ),
+				'detail'          => __( 'Some carriers need the recipient\'s email to create shipments.', 'shipbg-for-woocommerce' ),
+				'recipient_email' => true,
 			);
 		}
 
@@ -612,7 +689,7 @@ class CheckoutFieldsNotice {
 	 * problems persist; a different/new issue produces a new signature and the
 	 * notice returns.
 	 *
-	 * @param  array<int, array{label: string, detail: string, fix_phone?: bool}> $issues Issue list.
+	 * @param  array<int, array{label: string, detail: string, fix_phone?: bool, recipient_email?: bool}> $issues Issue list.
 	 * @return string Hash of the sorted issue labels.
 	 */
 	private function issues_signature( array $issues ): string {

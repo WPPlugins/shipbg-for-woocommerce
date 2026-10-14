@@ -298,7 +298,9 @@ class WizardEndpoint extends RestController {
 	 * @return \WP_REST_Response
 	 */
 	public function check_preflight() {
-		$checks = ( new CheckoutFieldsNotice() )->get_preflight_checks();
+		$token           = ( new AuthService() )->get_token();
+		$carrier_service = empty( $token ) ? null : new CarrierService( new Client( Plugin::get_api_url(), $token ) );
+		$checks          = ( new CheckoutFieldsNotice( $carrier_service ) )->get_preflight_checks();
 
 		return $this->success_response( $checks );
 	}

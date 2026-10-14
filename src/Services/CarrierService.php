@@ -938,13 +938,26 @@ class CarrierService {
 	}
 
 	/**
+	 * The carrier's display name, e.g. "BoxNow" for "boxnow".
+	 *
+	 * A slug this plugin version does not know is shown as it is: it is the
+	 * carrier's real identifier, not an invented name.
+	 *
+	 * @param string $carrier Carrier slug.
+	 * @return string
+	 */
+	public static function display_name( string $carrier ): string {
+		return self::CARRIERS[ strtolower( $carrier ) ] ?? $carrier;
+	}
+
+	/**
 	 * Get the unavailable carrier error message.
 	 *
 	 * @param string $carrier Carrier slug.
 	 * @return string Merchant-facing message.
 	 */
 	public static function get_unavailable_message( string $carrier ): string {
-		$name = self::CARRIERS[ strtolower( $carrier ) ] ?? $carrier;
+		$name = self::display_name( $carrier );
 
 		return sprintf(
 			/* translators: %s: carrier name */

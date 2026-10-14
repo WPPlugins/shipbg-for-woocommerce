@@ -737,19 +737,29 @@ class OrderShipmentService {
 		$pickup_point_id   = $is_pickup && isset( $selection['pickup_point_id'] ) ? sanitize_text_field( (string) $selection['pickup_point_id'] ) : '';
 		$pickup_point_name = $is_pickup && isset( $selection['pickup_point_name'] ) ? sanitize_text_field( (string) $selection['pickup_point_name'] ) : '';
 
+		// Read before the line and the order's choice are replaced below.
+		$previous_title = '';
 		foreach ( $order->get_shipping_methods() as $item_id => $item ) {
 			$mid = (string) $item->get_method_id();
 			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
+				if ( '' === $previous_title ) {
+					$previous_title = (string) $item->get_method_title();
+				}
 				$order->remove_item( $item_id );
 			}
 		}
+		$same_choice = (string) $order->get_meta( '_shipbg_carrier' ) === $selected_rate['carrier']
+			&& (string) $order->get_meta( '_shipbg_service_type' ) === $service_type
+			&& (string) $order->get_meta( '_shipbg_pickup_point_id' ) === $pickup_point_id;
 
 		$shipping_item = new \WC_Order_Item_Shipping();
 		$shipping_item->set_method_id( $is_pickup ? 'shipbg_pickup_point' : 'shipbg_to_address' );
+		// A recalculation that changes only the price keeps the checkout's name
+		// for the line, the wording on the order page, in emails and on invoices.
+		// Another carrier, service or pickup point gets the carrier's name: the
+		// old one can name the old carrier or office.
 		$shipping_item->set_method_title(
-			$is_pickup
-				? __( 'ShipBG — To Pickup Point', 'shipbg-for-woocommerce' )
-				: __( 'ShipBG — To Address', 'shipbg-for-woocommerce' )
+			$same_choice && '' !== $previous_title ? $previous_title : CarrierService::display_name( $selected_rate['carrier'] )
 		);
 		$shipping_item->set_total( Money::to_decimal( $selected_rate['price'] ) );
 		$shipping_item->add_meta_data( 'carrier', $selected_rate['carrier'] );
@@ -1058,15 +1068,10 @@ class OrderShipmentService {
 				sprintf(
 					/* translators: 1: carrier name. 2: service type. */
 					__( 'ShipBG: Shipment created — %1$s %2$s.', 'shipbg-for-woocommerce' ),
-					ucfirst( $carrier_meta ),
+					CarrierService::display_name( $carrier_meta ),
 					str_replace( '_', ' ', $service_type_meta )
 				),
 			);
-
-			if ( ! empty( $shipment['tracking_code'] ) ) {
-				/* translators: %s: carrier tracking code. */
-				$note_parts[] = sprintf( __( 'Tracking: %s.', 'shipbg-for-woocommerce' ), $shipment['tracking_code'] );
-			}
 
 			// The backend's POST /shipments only persists the shipment record;
 			// it does NOT call the carrier's separate "render label" endpoint
@@ -1074,10 +1079,11 @@ class OrderShipmentService {
 			// dedicated POST /shipments/{id}:generate-label call. Plugin must
 			// chain the generate-label step here so /shipments/{id}/label
 			// can actually return PDF bytes when the user clicks Print Label.
-			$label_url = '';
+			$label_url    = '';
+			$label_result = array();
+			$label_svc    = new LabelService( $client );
 			if ( ! empty( $shipment_id ) ) {
 				try {
-					$label_svc    = new LabelService( $client );
 					$label_result = $label_svc->generate( $shipment_id );
 
 					$label_url = rest_url( 'shipbg/v1/shipments/' . $shipment_id . '/label' )
@@ -1094,6 +1100,13 @@ class OrderShipmentService {
 				}
 			}
 
+			// A ready label's listeners note the tracking number themselves.
+			$label_ready = ! empty( $label_result['label_ready'] );
+			if ( ! empty( $shipment['tracking_code'] ) && ! $label_ready ) {
+				/* translators: %s: carrier tracking code. */
+				$note_parts[] = sprintf( __( 'Tracking: %s.', 'shipbg-for-woocommerce' ), $shipment['tracking_code'] );
+			}
+
 			$order->add_order_note( implode( ' ', $note_parts ) );
 
 			if ( ! empty( $shipment['tracking_code'] ) ) {
@@ -1101,6 +1114,10 @@ class OrderShipmentService {
 			}
 
 			$order->save();
+
+			if ( $label_ready ) {
+				$label_svc->announce_generated( $label_result, $order, $shipment_id );
+			}
 
 			return array(
 				'success'            => true,

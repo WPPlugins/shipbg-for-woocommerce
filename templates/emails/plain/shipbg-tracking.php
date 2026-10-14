@@ -13,9 +13,11 @@ defined( 'ABSPATH' ) || exit;
 
  * @var \WC_Order $order
  * @var string    $tracking_code
- * @var string    $carrier
+ * @var string    $carrier       Carrier slug, e.g. "speedy".
+ * @var string    $carrier_name  Carrier name for display, e.g. "Speedy".
  * @var string    $tracking_url
  * @var string    $email_heading
+ * @var string    $additional_content
  * @var bool      $sent_to_admin
  * @var bool      $plain_text
  * @var \WC_Email $email
@@ -46,7 +48,7 @@ echo "\n";
 printf(
 	/* translators: %s: Carrier name. */
 	esc_html__( 'Carrier: %s', 'shipbg-for-woocommerce' ),
-	esc_html( ucfirst( $carrier ) )
+	esc_html( $carrier_name )
 );
 echo "\n";
 
@@ -74,4 +76,12 @@ echo "\n----------------------------------------\n\n";
 
 do_action( 'woocommerce_email_order_meta', $order, $sent_to_admin, $plain_text, $email );
 do_action( 'woocommerce_email_customer_details', $order, $sent_to_admin, $plain_text, $email );
+
+// The merchant's own text from this email's settings.
+if ( $additional_content ) {
+	echo "\n\n----------------------------------------\n\n";
+	echo esc_html( wp_strip_all_tags( wptexturize( $additional_content ) ) );
+	echo "\n\n";
+}
+
 do_action( 'woocommerce_email_footer', $email );

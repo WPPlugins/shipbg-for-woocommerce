@@ -345,7 +345,7 @@ class SetupWizard {
 			}
 		}
 
-		$preflight       = $this->run_preflight_checks();
+		$preflight       = $this->run_preflight_checks( $carrier_service );
 		$stored_selected = get_option( self::OPTION_SELECTED_CARRIERS, null );
 		$selected        = is_array( $stored_selected ) ? CarrierService::normalize_carrier_slugs( $stored_selected ) : array();
 		if ( ! is_array( $stored_selected ) && 'yes' === get_option( self::OPTION_COMPLETED ) ) {
@@ -685,10 +685,11 @@ class SetupWizard {
 	/**
 	 * Run preflight checks for step 5.
 	 *
+	 * @param CarrierService|null $carrier_service Reads the store's carriers; null when not connected.
 	 * @return array<string, mixed>
 	 */
-	private function run_preflight_checks(): array {
-		return ( new CheckoutFieldsNotice() )->get_preflight_checks();
+	private function run_preflight_checks( ?CarrierService $carrier_service ): array {
+		return ( new CheckoutFieldsNotice( $carrier_service ) )->get_preflight_checks();
 	}
 
 	/**

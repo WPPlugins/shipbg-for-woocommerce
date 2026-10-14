@@ -109,6 +109,7 @@ return array(
     'ShipBG\\WooCommerce\\Shipping\\CODHandler' => $baseDir . '/src/Shipping/CODHandler.php',
     'ShipBG\\WooCommerce\\Shipping\\CheckoutRateErrorLog' => $baseDir . '/src/Shipping/CheckoutRateErrorLog.php',
     'ShipBG\\WooCommerce\\Shipping\\ClassicCheckoutHandler' => $baseDir . '/src/Shipping/ClassicCheckoutHandler.php',
+    'ShipBG\\WooCommerce\\Shipping\\DeliveryLabel' => $baseDir . '/src/Shipping/DeliveryLabel.php',
     'ShipBG\\WooCommerce\\Shipping\\OptimizedAssetsLoader' => $baseDir . '/src/Shipping/OptimizedAssetsLoader.php',
     'ShipBG\\WooCommerce\\Shipping\\OptimizedCheckoutPresentation' => $baseDir . '/src/Shipping/OptimizedCheckoutPresentation.php',
     'ShipBG\\WooCommerce\\Shipping\\OptimizedFieldsMutator' => $baseDir . '/src/Shipping/OptimizedFieldsMutator.php',

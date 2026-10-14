@@ -546,10 +546,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'_shipbg_rate_snapshot'      => is_array( $home_pick ) ? $this->build_rate_snapshot( $home_pick, $home_rate_amount, $home_rate_currency ) : '',
 			);
 
-			$label = \__( 'To address', 'shipbg-for-woocommerce' );
-			$rate  = array(
+			$rate = array(
 				'id'        => 'shipbg_to_address',
-				'label'     => $label,
+				'label'     => self::classic_option_label( 'shipbg_address_delivery_label', 'To address', __( 'To address', 'shipbg-for-woocommerce' ) ),
 				'cost'      => Money::to_decimal( (int) $home_min_amount ),
 				'package'   => $package,
 				'meta_data' => $home_meta,
@@ -601,10 +600,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'_shipbg_rate_snapshot'      => is_array( $pickup_template ) ? $this->build_rate_snapshot( $pickup_template, $tpl_rate_amount, $tpl_rate_currency ) : '',
 			);
 
-			$label = \__( 'To pickup point', 'shipbg-for-woocommerce' );
-			$rate  = array(
+			$rate = array(
 				'id'        => 'shipbg_pickup_point',
-				'label'     => $label,
+				'label'     => self::classic_option_label( 'shipbg_pickup_point_label', 'To pickup point', __( 'To pickup point', 'shipbg-for-woocommerce' ) ),
 				'cost'      => Money::to_decimal( (int) $pickup_min_amount ),
 				'package'   => $package,
 				'meta_data' => $pickup_meta,
@@ -690,13 +688,20 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'' === $carrier
 				|| isset( $present[ $carrier ] )
 				|| ! in_array( (string) ( $error['code'] ?? '' ), UnavailableRate::RESTORABLE_ERROR_CODES, true )
-				|| ! isset( $snapshot[ $carrier ]['options'] )
-				|| ( $snapshot[ $carrier ]['key'] ?? '' ) !== $cart_key
 			) {
 				continue;
 			}
 
 			$reason = UnavailableRate::customer_message( (string) ( $error['message'] ?? '' ) );
+
+			if ( ! isset( $snapshot[ $carrier ]['options'] ) || ( $snapshot[ $carrier ]['key'] ?? '' ) !== $cart_key ) {
+				// No quote for THIS cart: emit a price-less flagged home row so the
+				// address form stays visible. Identity only from an earlier quote.
+				$home_options[]      = $this->unpriced_rejected_home_option( $carrier, $snapshot[ $carrier ]['options'] ?? array(), $reason );
+				$present[ $carrier ] = true;
+				continue;
+			}
+
 			foreach ( (array) $snapshot[ $carrier ]['options'] as $option ) {
 				if ( ! is_array( $option ) ) {
 					continue;
@@ -711,6 +716,32 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$delivery_options['home_options'] = $home_options;
 
 		return $delivery_options;
+	}
+
+	/**
+	 * Minimal flagged home option for a carrier that refused the address with no
+	 * quote remembered for this cart. Never carries a price.
+	 *
+	 * @param  string $carrier          Carrier slug.
+	 * @param  mixed  $remembered       Options remembered for this carrier (any cart).
+	 * @param  string $reason           Customer-facing reason.
+	 * @return array<string, mixed>
+	 */
+	private function unpriced_rejected_home_option( string $carrier, $remembered, string $reason ): array {
+		$option = array(
+			'carrier'                 => $carrier,
+			'delivery_type'           => 'home_delivery',
+			UnavailableRate::META_KEY => $reason,
+		);
+
+		$earlier = is_array( $remembered ) && isset( $remembered[0] ) && is_array( $remembered[0] ) ? $remembered[0] : array();
+		foreach ( array( 'id', 'service_type', 'service_code', 'carrier_account_id' ) as $field ) {
+			if ( isset( $earlier[ $field ] ) && '' !== (string) $earlier[ $field ] ) {
+				$option[ $field ] = $earlier[ $field ];
+			}
+		}
+
+		return $option;
 	}
 
 	/**
@@ -1019,7 +1050,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		} elseif ( 'block' === $mode && ServiceType::is_pickup( $delivery_type ) && '' !== $location_name ) {
 			$label = $location_name;
 		} else {
-			$label = $this->build_granular_label( $carrier, $delivery_type );
+			$label = DeliveryLabel::for_delivery_type( $carrier, $delivery_type );
 		}
 		$cost = Money::to_decimal( $rate_amount_cents );
 
@@ -1054,6 +1085,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$unavailable_reason = isset( $option[ UnavailableRate::META_KEY ] ) ? trim( (string) $option[ UnavailableRate::META_KEY ] ) : '';
 		if ( '' !== $unavailable_reason ) {
 			$meta[ UnavailableRate::META_KEY ] = $unavailable_reason;
+			if ( empty( $option['price'] ) ) {
+				$meta[ UnavailableRate::UNPRICED_META_KEY ] = 'yes';
+			}
 		}
 
 		return array(
@@ -1101,22 +1135,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			);
 
 		return $base . '_' . substr( hash( 'sha256', $identity ), 0, 12 );
-	}
-
-	/**
-	 * Human-readable rate label for the granular mode.
-	 *
-	 * @param  string $carrier        Carrier slug.
-	 * @param  string $delivery_type  Delivery type slug.
-	 * @return string
-	 */
-	private function build_granular_label( string $carrier, string $delivery_type ): string {
-
-		return \sprintf(
-			'%s — %s',
-			\ucfirst( $carrier ),
-			\ucfirst( \str_replace( '_', ' ', $delivery_type ) )
-		);
 	}
 
 	/**
@@ -1912,6 +1930,25 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		return $value;
+	}
+
+	/**
+	 * The merchant's name for a Classic checkout option, or the translated
+	 * default when they set none.
+	 *
+	 * General settings saved before 1.8.5 stored the field's default text, and
+	 * from an English admin that is the untranslated source string. Settings
+	 * are never rewritten, so that stored default is shown translated here.
+	 *
+	 * @param  string $option      Option holding the merchant's name.
+	 * @param  string $source      The untranslated default text.
+	 * @param  string $translated  The default text in the site language.
+	 * @return string
+	 */
+	private static function classic_option_label( string $option, string $source, string $translated ): string {
+		$label = trim( (string) self::wp_get_option( $option, '' ) );
+
+		return '' === $label || $source === $label ? $translated : $label;
 	}
 
 	/**

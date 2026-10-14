@@ -23,8 +23,19 @@
 	const PICKUP_KINDS = [ 'office', 'locker', 'postbox' ];
 	let compatibilityAddressRefreshBound = false;
 	let compatibilityAddressUpdateTimer = null;
-	let countryChangePending = false;
-	let countryUpdateObserved = false;
+	let destinationChangePending = false;
+	let destinationUpdateObserved = false;
+	// The address fields that decide the rates: the country picks the
+	// carriers, the city and postcode the prices and the nearby offices and
+	// lockers. The street matters only for delivery to the door.
+	const DESTINATION_FIELD_IDS = [
+		'billing_country',
+		'shipping_country',
+		'billing_city',
+		'shipping_city',
+		'billing_postcode',
+		'shipping_postcode',
+	];
 	const NATIVE_REQUIRED_ADDRESS_FIELDS = [
 		'#billing_address_1',
 		'#billing_city',
@@ -113,7 +124,11 @@
 		if ( ! $row.length ) {
 			return;
 		}
-		$row.removeAttr( 'hidden' ).show();
+		// relocatePicker() moves the sub-form into the picker slot and hides
+		// this row; shown again empty, it is a blank line in the order summary.
+		if ( $row.find( '.shipbg-optimized-subform' ).length ) {
+			$row.removeAttr( 'hidden' ).show();
+		}
 		$row.find( '.shipbg-optimized-subform' ).attr(
 			'data-pickup-active',
 			'1'
@@ -217,18 +232,13 @@
 	 */
 	function syncAddressRequirements( isPickup, rateId ) {
 		const adapters = compatibilityAdapters();
-		const deliverySection = $( '#ship-to-different-address-checkbox' ).is(
-			':checked'
-		)
-			? 'shipping'
-			: 'billing';
 		const optionalEcontPostcode =
 			$( '.shipbg-optimized-subform' ).first().attr(
 				'data-econt-bg-city-postcode'
 			) === '1' &&
 			/^shipbg_econt_home_delivery(?:_[a-f0-9]+)?$/.test(
 				stripInstance( rateId )
-			) && $( '#' + deliverySection + '_country' ).val() === 'BG';
+			) && deliveryField( 'country' ).val() === 'BG';
 		let requiredSelectors = [];
 		let requiredRowClasses = [ 'validate-required' ];
 
@@ -281,7 +291,7 @@
 			const activeEcontPostcode =
 				isPostcode &&
 				optionalEcontPostcode &&
-				$field.attr( 'id' ) === deliverySection + '_postcode';
+				$field.is( deliveryField( 'postcode' ) );
 			if ( isPostcode ) {
 				$row.toggleClass(
 					'shipbg-econt-postcode-hidden',
@@ -425,9 +435,10 @@
 	 * Relocate billing address fields into a sibling container BELOW the
 	 * picker slot so the visual order is identity → picker → address.
 	 * Container is created on first call and reused thereafter; subsequent
-	 * relocations re-append the fields after WC's `updated_checkout` event
-	 * (which doesn't actually rebuild billing fields, but we keep the call
-	 * idempotent for safety).
+	 * relocations run after WC's `updated_checkout` event and move nothing
+	 * while the order is already right, so a field being typed in keeps focus.
+	 *
+	 * Fields keep WooCommerce's order, by each row's `data('priority')`.
 	 *
 	 * Country field is NOT relocated — it determines which carriers are
 	 * eligible and must stay visible at the top regardless of chosen kind.
@@ -454,15 +465,29 @@
 			$slot.after( $container );
 		}
 
-		addressSelectors.forEach( function ( sel ) {
-			const $field = $( sel ).first();
-			if (
-				$field.length &&
-				$field.parent().attr( 'id' ) !== 'shipbg-address-after-picker'
-			) {
-				$container.append( $field );
-			}
-		} );
+		const priority = function ( row ) {
+			return Number( $( row ).data( 'priority' ) ) || 0;
+		};
+		// Array#sort is stable, so rows without a priority keep their order.
+		const fields = addressSelectors
+			.map( function ( sel ) {
+				return $( sel ).get( 0 );
+			} )
+			.filter( Boolean )
+			.sort( function ( a, b ) {
+				return priority( a ) - priority( b );
+			} );
+		const current = $container.children().get();
+		if (
+			current.length === fields.length &&
+			fields.every( function ( field, index ) {
+				return current[ index ] === field;
+			} )
+		) {
+			return;
+		}
+
+		$container.append( fields );
 	}
 
 	function pickupPointLabel( point ) {
@@ -476,6 +501,23 @@
 
 	function pickupPointSelectionLabel( point ) {
 		return String( point.name || point.location_name || point.text || '' );
+	}
+
+	/**
+	 * A field of the address the order ships to: the shipping address when
+	 * "Ship to a different address?" is ticked, the billing one otherwise.
+	 *
+	 * @param {string} name Field name without the section, e.g. `country`.
+	 * @return {jQuery} The field.
+	 */
+	function deliveryField( name ) {
+		const section = $( '#ship-to-different-address-checkbox' ).is(
+			':checked'
+		)
+			? 'shipping'
+			: 'billing';
+
+		return $( '#' + section + '_' + name );
 	}
 
 	function clearPickupSelection() {
@@ -501,7 +543,11 @@
 		const carrierPointId = String(
 			point.carrier_point_id || point.id || point.code || ''
 		);
-		const pointName = pickupPointSelectionLabel( point );
+		// "name, address", as Classic checkout stores it, so the order shows
+		// where the office is. A point rendered by the server carries both.
+		const name = pickupPointSelectionLabel( point );
+		const address = String( point.address || '' );
+		const pointName = address ? name + ', ' + address : name;
 
 		$form.find( 'input[name="shipbg_pickup_point_id"]' ).val( pointId );
 		$form.find( 'input[name="shipbg_pickup_point_name"]' ).val( pointName );
@@ -574,7 +620,6 @@
 			width: '100%',
 			placeholder: String( $select.attr( 'data-placeholder' ) || '' ),
 			minimumInputLength: 2,
-			templateSelection: pickupPointSelectionLabel,
 			language: {
 				searching() {
 					return ( p.labels && p.labels.searching ) || 'Searching...';
@@ -589,10 +634,14 @@
 				delay: 250,
 				headers: p.rest_nonce ? { 'X-WP-Nonce': p.rest_nonce } : {},
 				data( query ) {
+					// The country leaves out points abroad (Speedy's partner lockers).
 					return {
 						carrier: String( $select.attr( 'data-carrier' ) || '' ),
 						type: String( $select.attr( 'data-type' ) || '' ),
 						query: query.term || '',
+						recipient_country_code: String(
+							deliveryField( 'country' ).val() || ''
+						),
 						per_page: 10,
 					};
 				},
@@ -739,21 +788,23 @@
 	}
 
 	/**
-	 * Woo normally refreshes checkout when an address-country select changes.
-	 * Its `maybe_update_checkout` guard deliberately suppresses that refresh
-	 * while another required address input is empty. Enhanced checkout still
-	 * needs the country immediately because it determines carrier eligibility.
+	 * Woo normally refreshes checkout when an address field changes. Its
+	 * `maybe_update_checkout` guard deliberately suppresses that refresh while
+	 * another required address input next to it is empty — here the street,
+	 * which Enhanced checkout moves next to the city. The destination fields
+	 * must refresh at once: the country decides which carriers qualify, and the
+	 * city and postcode bring the offices and lockers, which need no street.
 	 *
-	 * Capture phase marks the country event before Woo's delegated handlers run.
+	 * Capture phase marks the change before Woo's delegated handlers run.
 	 * If Woo emits `update_checkout` during the normal bubble phase we observe it
 	 * and do nothing; otherwise the zero-delay fallback emits exactly one update.
 	 */
-	function bindCountryChangeRefresh() {
+	function bindDestinationChangeRefresh() {
 		$( 'body' )
-			.off( 'update_checkout.shipbg-country' )
-			.on( 'update_checkout.shipbg-country', function () {
-				if ( countryChangePending ) {
-					countryUpdateObserved = true;
+			.off( 'update_checkout.shipbg-destination' )
+			.on( 'update_checkout.shipbg-destination', function () {
+				if ( destinationChangePending ) {
+					destinationUpdateObserved = true;
 				}
 			} );
 
@@ -763,20 +814,22 @@
 				const target = event.target;
 				if (
 					! target ||
-					( target.id !== 'billing_country' &&
-						target.id !== 'shipping_country' )
+					DESTINATION_FIELD_IDS.indexOf( target.id ) === -1
 				) {
 					return;
 				}
 
-				countryChangePending = true;
-				countryUpdateObserved = false;
+				destinationChangePending = true;
+				destinationUpdateObserved = false;
 
 				window.setTimeout( function () {
-					if ( countryChangePending && ! countryUpdateObserved ) {
+					if (
+						destinationChangePending &&
+						! destinationUpdateObserved
+					) {
 						$( 'body' ).trigger( 'update_checkout' );
 					}
-					countryChangePending = false;
+					destinationChangePending = false;
 				}, 0 );
 			},
 			true
@@ -891,13 +944,95 @@
 		} );
 	}
 
+	/**
+	 * Recover when the order review changes outside WooCommerce's own
+	 * update_checkout → updated_checkout cycle (themes that remove cart items
+	 * via their own AJAX and swap the review HTML in). Without a native cycle
+	 * the relocated picker keeps the previous cart's prices and the freshly
+	 * injected native shipping list shows up a second time.
+	 *
+	 * Loop guards: never trigger while a native update is in flight (tracked
+	 * from update_checkout to updated_checkout/checkout_error, with a stale
+	 * timeout), debounce, and a minimum interval between automatic refreshes.
+	 * Our own relocation leaves no `shipping_method[]` input inside
+	 * `#order_review tr.shipping`, so it never looks like a stray list.
+	 */
+	const OUTSIDE_REFRESH_DEBOUNCE_MS = 150;
+	const OUTSIDE_REFRESH_MIN_INTERVAL_MS = 1000;
+	const UPDATE_IN_FLIGHT_STALE_MS = 15000;
+	let updateStartedAt = 0;
+	let outsideRefreshTimer = null;
+	let lastOutsideRefreshAt = 0;
+	let reviewObserver = null;
+
+	function nativeUpdateInFlight() {
+		return (
+			updateStartedAt > 0 &&
+			Date.now() - updateStartedAt < UPDATE_IN_FLIGHT_STALE_MS
+		);
+	}
+
+	function strayShippingListInReview() {
+		return (
+			$( '#shipbg-optimized-picker-slot' ).length > 0 &&
+			$( '#order_review tr.shipping input[name^="shipping_method["]' )
+				.length > 0
+		);
+	}
+
+	function scheduleOutsideRefresh( requireStray ) {
+		window.clearTimeout( outsideRefreshTimer );
+		outsideRefreshTimer = window.setTimeout( function () {
+			if (
+				nativeUpdateInFlight() ||
+				Date.now() - lastOutsideRefreshAt <
+					OUTSIDE_REFRESH_MIN_INTERVAL_MS ||
+				( requireStray && ! strayShippingListInReview() ) ||
+				! $( '#shipbg-optimized-picker-slot' ).length
+			) {
+				return;
+			}
+			lastOutsideRefreshAt = Date.now();
+			$( document.body ).trigger( 'update_checkout' );
+		}, OUTSIDE_REFRESH_DEBOUNCE_MS );
+	}
+
+	function observeReviewForStrayShippingList() {
+		const form = document.querySelector(
+			'form.checkout, form.woocommerce-checkout'
+		);
+		if ( reviewObserver || ! form || ! window.MutationObserver ) {
+			return;
+		}
+		reviewObserver = new window.MutationObserver( function () {
+			if ( strayShippingListInReview() ) {
+				scheduleOutsideRefresh( true );
+			}
+		} );
+		reviewObserver.observe( form, { childList: true, subtree: true } );
+	}
+
+	$document.on( 'update_checkout', function () {
+		updateStartedAt = Date.now();
+	} );
+	$document.on( 'updated_checkout checkout_error', function () {
+		updateStartedAt = 0;
+	} );
+	$document.on(
+		'removed_from_cart updated_wc_div',
+		function () {
+			scheduleOutsideRefresh( false );
+		}
+	);
+
 	$document.ready( function () {
+		observeReviewForStrayShippingList();
 		relocatePicker();
 		relocateAddressFieldsBelowPicker();
 		bindRateChange();
 		bindPaymentMethodRefresh();
 		bindCompatibilityAddressRefresh();
-		bindCountryChangeRefresh();
+		bindDestinationChangeRefresh();
 		syncSubformToChosenRate();
 		bindPickupSelect();
 	} );
