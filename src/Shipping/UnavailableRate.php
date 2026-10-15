@@ -40,16 +40,6 @@ final class UnavailableRate {
 	public const META_KEY = '_shipbg_unavailable_reason';
 
 	/**
-	 * Rate meta key set (to `yes`) on a flagged rate that has no known price.
-	 *
-	 * Emitted when the carrier refused the address before any price was ever
-	 * quoted for this cart; the row shows only its label and the reason.
-	 *
-	 * @var string
-	 */
-	public const UNPRICED_META_KEY = '_shipbg_unavailable_unpriced';
-
-	/**
 	 * Session key: `rate_id => customer message` for the latest quote only.
 	 *
 	 * Rewritten on every optimized/block rate emission (empty when nothing is

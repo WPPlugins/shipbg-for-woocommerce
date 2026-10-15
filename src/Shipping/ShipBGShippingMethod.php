@@ -688,20 +688,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'' === $carrier
 				|| isset( $present[ $carrier ] )
 				|| ! in_array( (string) ( $error['code'] ?? '' ), UnavailableRate::RESTORABLE_ERROR_CODES, true )
+				|| ! isset( $snapshot[ $carrier ]['options'] )
+				|| ( $snapshot[ $carrier ]['key'] ?? '' ) !== $cart_key
 			) {
 				continue;
 			}
 
 			$reason = UnavailableRate::customer_message( (string) ( $error['message'] ?? '' ) );
-
-			if ( ! isset( $snapshot[ $carrier ]['options'] ) || ( $snapshot[ $carrier ]['key'] ?? '' ) !== $cart_key ) {
-				// No quote for THIS cart: emit a price-less flagged home row so the
-				// address form stays visible. Identity only from an earlier quote.
-				$home_options[]      = $this->unpriced_rejected_home_option( $carrier, $snapshot[ $carrier ]['options'] ?? array(), $reason );
-				$present[ $carrier ] = true;
-				continue;
-			}
-
 			foreach ( (array) $snapshot[ $carrier ]['options'] as $option ) {
 				if ( ! is_array( $option ) ) {
 					continue;
@@ -716,32 +709,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$delivery_options['home_options'] = $home_options;
 
 		return $delivery_options;
-	}
-
-	/**
-	 * Minimal flagged home option for a carrier that refused the address with no
-	 * quote remembered for this cart. Never carries a price.
-	 *
-	 * @param  string $carrier          Carrier slug.
-	 * @param  mixed  $remembered       Options remembered for this carrier (any cart).
-	 * @param  string $reason           Customer-facing reason.
-	 * @return array<string, mixed>
-	 */
-	private function unpriced_rejected_home_option( string $carrier, $remembered, string $reason ): array {
-		$option = array(
-			'carrier'                 => $carrier,
-			'delivery_type'           => 'home_delivery',
-			UnavailableRate::META_KEY => $reason,
-		);
-
-		$earlier = is_array( $remembered ) && isset( $remembered[0] ) && is_array( $remembered[0] ) ? $remembered[0] : array();
-		foreach ( array( 'id', 'service_type', 'service_code', 'carrier_account_id' ) as $field ) {
-			if ( isset( $earlier[ $field ] ) && '' !== (string) $earlier[ $field ] ) {
-				$option[ $field ] = $earlier[ $field ];
-			}
-		}
-
-		return $option;
 	}
 
 	/**
@@ -1085,9 +1052,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$unavailable_reason = isset( $option[ UnavailableRate::META_KEY ] ) ? trim( (string) $option[ UnavailableRate::META_KEY ] ) : '';
 		if ( '' !== $unavailable_reason ) {
 			$meta[ UnavailableRate::META_KEY ] = $unavailable_reason;
-			if ( empty( $option['price'] ) ) {
-				$meta[ UnavailableRate::UNPRICED_META_KEY ] = 'yes';
-			}
 		}
 
 		return array(

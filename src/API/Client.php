@@ -41,7 +41,7 @@ class Client {
 	/**
 	 * Backend-controlled features this plugin can render.
 	 */
-	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review';
+	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review,checkout_address_rejection';
 
 	/**
 	 * Base API URL.

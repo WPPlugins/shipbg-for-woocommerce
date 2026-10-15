@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.1
+Stable tag: 1.9.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.9.2 =
+* Hides a carrier that cannot deliver to the address again, as in 1.9.0. In 1.9.1 it showed as an unpriced row.
+* Refreshes delivery prices when a product is removed directly on the checkout page.
+* Lists offices once the city is entered, only in the customer's country. Orders keep the office's address.
+* Delivery names in the site language. Tracking email with your own text and store colour, sent on label creation.
+
 = 1.9.1 =
 * Keeps home delivery visible with the carrier's reason when an address is rejected, so customers can correct it.
 * Refreshes delivery prices when a product is removed directly from the checkout.
@@ -157,11 +163,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 * Adds international checkout and customs details for cross-border shipments.
 * Improves delivery choices using the customer's real destination and live carrier availability.
 * Fixes store connection when browser security blocks the WordPress authorization handoff.
-
-= 1.7.5 =
-* Adds a checkout exposure summary before finishing setup.
-* Adds direct setup links to carrier settings, pricing rules, and carrier routing.
-* Aligns sender and checkout setup wording between the wizard and carrier settings.
 
 
 == Upgrade Notice ==
