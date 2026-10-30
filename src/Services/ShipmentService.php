@@ -19,6 +19,8 @@ use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Admin\ProductCustomsFields;
 use ShipBG\WooCommerce\Admin\SenderSettings;
+use ShipBG\WooCommerce\Core\Logger;
+use ShipBG\WooCommerce\Shipping\CODHandler;
 
 /**
  * Shipment management service.
@@ -49,6 +51,27 @@ class ShipmentService {
 	 * @var string
 	 */
 	const META_CARRIER = '_shipbg_carrier';
+
+	/**
+	 * Order meta that belongs to the order's shipment, cleared when that
+	 * shipment is cancelled. The carrier choice, pickup selection, pricing
+	 * snapshot and the merchant's metabox input are the order's and survive,
+	 * so a replacement shipment needs nothing re-entered. Shared by every
+	 * cancel surface.
+	 *
+	 * @since 1.9.0
+	 * @var string[]
+	 */
+	const SHIPMENT_META_KEYS = array(
+		self::META_SHIPMENT_ID,
+		'_shipbg_tracking_code',
+		'_shipbg_carrier_shipment_id',
+		'_shipbg_label_url',
+		'_shipbg_label_ready',
+		'_shipbg_status',
+		'_shipbg_tracking_events',
+		'_shipbg_tracking_status',
+	);
 
 	/**
 	 * Terminal tracking states where the carrier no longer permits cancellation.
@@ -108,34 +131,37 @@ class ShipmentService {
 	}
 
 	/**
-	 * Create a shipment via the ShipBG API.
+	 * Build the POST /shipments body without sending it.
 	 *
-	 * Sends shipment data to POST /shipments and returns the created shipment.
+	 * The single place that turns shipment parts into the wire body, shared by
+	 * {@see self::create()} and by order batches, which hand the same body to
+	 * the backend to create the shipment there.
 	 *
-	 * @since 1.0.0
+	 * @since 1.9.0
 	 *
-	 * @param array<string, mixed>             $carrier         Carrier identifier.
-	 * @param array<string, mixed>             $sender          Sender address data.
-	 * @param array<string, mixed>             $recipient       Recipient address data.
-	 * @param array<string, mixed>             $parcel          Parcel dimensions and weight.
-	 * @param array<string, mixed>             $options         Shipment options (COD, declared value, etc.).
-	 * @param string                           $service_type    Service type (e.g. door-to-door, door-to-office).
-	 * @param string                           $order_ref       WooCommerce order reference number.
-	 * @param array<string, mixed>             $carrier_options Carrier-specific options keyed by carrier slug.
-	 * @param string                           $service_code    Carrier-specific service code.
+	 * @param string                           $carrier            Carrier identifier.
+	 * @param array<string, mixed>             $sender             Sender address data.
+	 * @param array<string, mixed>             $recipient          Recipient address data.
+	 * @param array<string, mixed>             $parcel             Parcel dimensions and weight.
+	 * @param array<string, mixed>             $options            Shipment options (COD, declared value, etc.).
+	 * @param string                           $service_type       Service type (e.g. door-to-door, door-to-office).
+	 * @param string                           $order_ref          WooCommerce order reference number.
+	 * @param array<string, mixed>             $carrier_options    Carrier-specific options keyed by carrier slug.
+	 * @param string                           $service_code       Carrier-specific service code.
 	 * @param string                           $carrier_account_id Carrier account UUID.
 	 * @param string                           $display_currency   Currency to display rates in.
 	 * @param float|null                       $rate_amount        Pre-computed rate amount, or null to let the backend price the shipment.
 	 * @param string                           $rate_currency      Currency of the pre-computed rate amount.
 	 * @param array<string, mixed>|null        $rate_snapshot      Rate snapshot payload.
-	 * @param array<int, array<string, mixed>> $goods       Canonical order-item customs data.
-	 * @param array<string, mixed>|null        $cod         Raw WooCommerce COD order facts.
+	 * @param array<int, array<string, mixed>> $goods              Canonical order-item customs data.
+	 * @param array<string, mixed>|null        $cod                Raw WooCommerce COD order facts.
+	 * @param array<string, mixed>|null        $fiscal_document    The order's lines for a receipt the carrier issues with the COD.
 	 *
-	 * @return array<string, mixed> Created shipment data from the API.
+	 * @return array<string, mixed> The shipment body for the ShipBG API.
 	 *
-	 * @throws ApiException If the API request fails.
+	 * @throws ApiException If the carrier cannot be used for shipments yet.
 	 */
-	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $carrier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array(), $cod = null ) {
+	public function build_payload( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $carrier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array(), $cod = null, $fiscal_document = null ) {
 		$carrier = (string) $carrier;
 		if ( CarrierService::is_carrier_unavailable( $carrier ) ) {
 			throw new ApiException(
@@ -195,6 +221,10 @@ class ShipmentService {
 			$data['cod'] = $cod;
 		}
 
+		if ( is_array( $fiscal_document ) ) {
+			$data['fiscal_document'] = $fiscal_document;
+		}
+
 		/**
 		 * Filters shipment data before sending to the ShipBG API.
 		 *
@@ -208,30 +238,121 @@ class ShipmentService {
 		 */
 		$data = apply_filters( 'shipbg_shipment_data', $data );
 
+		return $data;
+	}
+
+	/**
+	 * Create a shipment via the ShipBG API.
+	 *
+	 * Sends shipment data to POST /shipments and returns the created shipment.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array<string, mixed>             $carrier         Carrier identifier.
+	 * @param array<string, mixed>             $sender          Sender address data.
+	 * @param array<string, mixed>             $recipient       Recipient address data.
+	 * @param array<string, mixed>             $parcel          Parcel dimensions and weight.
+	 * @param array<string, mixed>             $options         Shipment options (COD, declared value, etc.).
+	 * @param string                           $service_type    Service type (e.g. door-to-door, door-to-office).
+	 * @param string                           $order_ref       WooCommerce order reference number.
+	 * @param array<string, mixed>             $carrier_options Carrier-specific options keyed by carrier slug.
+	 * @param string                           $service_code    Carrier-specific service code.
+	 * @param string                           $carrier_account_id Carrier account UUID.
+	 * @param string                           $display_currency   Currency to display rates in.
+	 * @param float|null                       $rate_amount        Pre-computed rate amount, or null to let the backend price the shipment.
+	 * @param string                           $rate_currency      Currency of the pre-computed rate amount.
+	 * @param array<string, mixed>|null        $rate_snapshot      Rate snapshot payload.
+	 * @param array<int, array<string, mixed>> $goods       Canonical order-item customs data.
+	 * @param array<string, mixed>|null        $cod         Raw WooCommerce COD order facts.
+	 *
+	 * @return array<string, mixed> Created shipment data from the API.
+	 *
+	 * @throws ApiException If the API request fails.
+	 */
+	public function create( $carrier, array $sender, array $recipient, array $parcel, array $options, $service_type, $order_ref, array $carrier_options = array(), $service_code = '', $carrier_account_id = '', $display_currency = '', $rate_amount = null, $rate_currency = '', $rate_snapshot = null, array $goods = array(), $cod = null ) {
+		$data = $this->build_payload( $carrier, $sender, $recipient, $parcel, $options, $service_type, $order_ref, $carrier_options, $service_code, $carrier_account_id, $display_currency, $rate_amount, $rate_currency, $rate_snapshot, $goods, $cod );
+
+		$shipment = $this->post_shipment( $data );
+		$this->announce_created( $shipment, $data, null );
+
+		return $shipment;
+	}
+
+	/**
+	 * Fire `shipbg_shipment_created` for a shipment the API created.
+	 *
+	 * Post-creation hooks are side effects: a listener crash must never hide
+	 * the fact that the shipment was already created on the API.
+	 *
+	 * @param array<string, mixed> $shipment Created shipment data.
+	 * @param array<string, mixed> $data     The data sent to the API.
+	 * @param \WC_Order|null       $order    The order the shipment was created for, or null when
+	 *                                       it was created through create() without an order.
+	 *
+	 * @return void
+	 */
+	public function announce_created( array $shipment, array $data, ?\WC_Order $order ): void {
+		try {
+			/**
+			 * Fires once per created shipment. For shipments created from an
+			 * order, it fires after the order's `_shipbg_*` shipment meta has
+			 * been saved.
+			 *
+			 * `$data` has two shapes. Order and direct paths (metabox, orders-list
+			 * row, legacy REST): the payload sent to the API (`order_ref`,
+			 * `carrier`, `recipient`, `parcel`, ...). Batch path: the stored batch
+			 * item as ShipBG returned it (`external_order_id`, `order_ref`,
+			 * `status`, `linkable`, `in_progress`, `shipment`, ...) plus
+			 * `batch_id`; the request body that was sent is not available there.
+			 * `order_ref` is present in both.
+			 *
+			 * `$order` is the WooCommerce order the shipment was created for, on
+			 * every order path including batches. It is null only for shipments
+			 * created through `ShipmentService::create()` without an order. Use it
+			 * instead of looking the order up by `order_ref`: that is the order
+			 * number, which can differ from the order ID.
+			 *
+			 * @since 1.0.0
+			 * @since 1.9.3 Added `$order`.
+			 *
+			 * @param array<string, mixed> $shipment The created shipment data.
+			 * @param array<string, mixed> $data     The payload sent to the API, or on the
+			 *                                       batch path the stored batch item plus `batch_id`.
+			 * @param \WC_Order|null       $order    The WooCommerce order, or null without one.
+			 */
+			do_action( 'shipbg_shipment_created', $shipment, $data, $order );
+		} catch ( \Throwable $e ) {
+			Logger::error( sprintf( 'shipbg_shipment_created hook error: %s', $e->getMessage() ) );
+		}
+	}
+
+	/**
+	 * POST a built shipment payload to the API.
+	 *
+	 * Does not fire `shipbg_shipment_created`; callers announce it once their
+	 * own persistence is done.
+	 *
+	 * @param array<string, mixed> $data Built shipment payload.
+	 *
+	 * @return array<string, mixed> Created shipment data from the API.
+	 *
+	 * @throws ApiException If the API request fails.
+	 */
+	private function post_shipment( array $data ) {
 		// `idempotent` opts this call into the Client's transport-layer
 		// Idempotency-Key minting. The middleware on POST /shipments rejects
 		// requests without the header.
-		$response = $this->client->post( '/shipments', $data, array( 'idempotent' => true ) );
-		$shipment = isset( $response['data'] ) ? $response['data'] : $response;
+		// The backend words an error the merchant fixes in the order in their language.
+		$response = $this->client->post(
+			'/shipments',
+			$data,
+			array(
+				'idempotent' => true,
+				'headers'    => array( 'Accept-Language' => Client::accept_language() ),
+			)
+		);
 
-		// Post-creation hooks are side effects — a listener crash must never
-		// hide the fact that the shipment was already created on the API.
-		try {
-			/**
-			 * Fires after a shipment is created successfully via the API.
-			 *
-			 * @since 1.0.0
-			 *
-			 * @param array<string, mixed> $shipment The created shipment data.
-			 * @param array<string, mixed> $data     The data sent to the API.
-			 */
-			do_action( 'shipbg_shipment_created', $shipment, $data );
-		} catch ( \Throwable $e ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( sprintf( 'ShipBG: shipbg_shipment_created hook error: %s', $e->getMessage() ) );
-		}
-
-		return $shipment;
+		return isset( $response['data'] ) ? $response['data'] : $response;
 	}
 
 	/**
@@ -340,6 +461,115 @@ class ShipmentService {
 	 * @throws \InvalidArgumentException If required order data is missing.
 	 */
 	public function create_from_order( \WC_Order $order, array $overrides = array(), array $creation_context = array() ) {
+		$shipment_data = $this->build_order_shipment_data( $order, $overrides, $creation_context );
+
+		$data     = $this->build_payload( ...$this->payload_arguments( $shipment_data ) );
+		$shipment = $this->post_shipment( $data );
+
+		// Store shipment ID and carrier in order meta.
+		// Meta persistence is a side effect — if it fails, the shipment still
+		// exists on the API and must be reported as created to the UI.
+		if ( ! empty( $shipment['id'] ) ) {
+			try {
+				$order->update_meta_data( self::META_SHIPMENT_ID, $shipment['id'] );
+				$order->update_meta_data( self::META_CARRIER, $shipment_data['carrier'] );
+
+				if ( ! empty( $shipment['tracking_code'] ) ) {
+					$order->update_meta_data( '_shipbg_tracking_code', (string) $shipment['tracking_code'] );
+				}
+
+				self::project_lifecycle_meta( $order, $shipment );
+
+				if ( ! empty( $shipment['carrier_shipment_id'] ) ) {
+					$order->update_meta_data( '_shipbg_carrier_shipment_id', (string) $shipment['carrier_shipment_id'] );
+				}
+
+				if ( ! empty( $shipment['rate_amount'] ) ) {
+					$order->update_meta_data( '_shipbg_rate_amount', (string) $shipment['rate_amount'] );
+				}
+
+				if ( ! empty( $shipment['rate_currency'] ) ) {
+					$order->update_meta_data( '_shipbg_rate_currency', (string) $shipment['rate_currency'] );
+				}
+
+				$order->save();
+			} catch ( \Throwable $e ) {
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				error_log( sprintf( 'ShipBG: Failed to save shipment meta for order #%s: %s', $order->get_order_number(), $e->getMessage() ) );
+			}
+		}
+
+		$this->announce_created( $shipment, $data, $order );
+
+		return $shipment;
+	}
+
+	/**
+	 * Build the shipment body for an order exactly as {@see self::create_from_order()} would send it.
+	 *
+	 * Order batches use this to hand the backend the same body a metabox
+	 * create sends, so there is one order → shipment mapping, not two.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @param \WC_Order            $order            WooCommerce order instance.
+	 * @param array<string, mixed> $creation_context Shipment creation context.
+	 * @param array<string, mixed> $overrides        Request choices from OrderShipmentService::prepare_shipment().
+	 *
+	 * @return array<string, mixed> The POST /shipments body for this order.
+	 *
+	 * @throws \InvalidArgumentException If required order data is missing.
+	 * @throws ApiException              If the order's carrier cannot be used yet.
+	 */
+	public function build_order_payload( \WC_Order $order, array $creation_context = array(), array $overrides = array() ): array {
+		return $this->build_payload( ...$this->payload_arguments( $this->build_order_shipment_data( $order, $overrides, $creation_context ) ) );
+	}
+
+	/**
+	 * Map an order's shipment data onto the positional arguments of {@see self::create()}.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @param array<string, mixed> $shipment_data Shipment data from {@see self::build_order_shipment_data()}.
+	 *
+	 * @return array<int, mixed> Arguments for create() / build_payload().
+	 */
+	private function payload_arguments( array $shipment_data ): array {
+		return array(
+			$shipment_data['carrier'],
+			$shipment_data['sender'],
+			$shipment_data['recipient'],
+			$shipment_data['parcel'],
+			$shipment_data['options'],
+			$shipment_data['service_type'],
+			$shipment_data['order_ref'],
+			isset( $shipment_data['carrier_options'] ) && is_array( $shipment_data['carrier_options'] ) ? $shipment_data['carrier_options'] : array(),
+			isset( $shipment_data['service_code'] ) ? (string) $shipment_data['service_code'] : '',
+			isset( $shipment_data['carrier_account_id'] ) ? (string) $shipment_data['carrier_account_id'] : '',
+			isset( $shipment_data['display_currency'] ) ? (string) $shipment_data['display_currency'] : '',
+			isset( $shipment_data['rate_amount'] ) ? $shipment_data['rate_amount'] : null,
+			isset( $shipment_data['rate_currency'] ) ? (string) $shipment_data['rate_currency'] : '',
+			isset( $shipment_data['rate_snapshot'] ) ? $shipment_data['rate_snapshot'] : null,
+			isset( $shipment_data['goods'] ) && is_array( $shipment_data['goods'] ) ? $shipment_data['goods'] : array(),
+			isset( $shipment_data['cod'] ) && is_array( $shipment_data['cod'] ) ? $shipment_data['cod'] : null,
+			isset( $shipment_data['fiscal_document'] ) && is_array( $shipment_data['fiscal_document'] ) ? $shipment_data['fiscal_document'] : null,
+		);
+	}
+
+	/**
+	 * Extract every shipment field from a WooCommerce order.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @param \WC_Order            $order            WooCommerce order instance.
+	 * @param array<string, mixed> $overrides        Optional overrides from explicit user input.
+	 * @param array<string, mixed> $creation_context Shipment creation context.
+	 *
+	 * @return array<string, mixed> Shipment data after the `shipbg_shipment_from_order` filter.
+	 *
+	 * @throws \InvalidArgumentException If required order data is missing.
+	 */
+	private function build_order_shipment_data( \WC_Order $order, array $overrides, array $creation_context ): array {
 		$carrier = '';
 
 		if ( isset( $overrides['courier'] ) && '' !== (string) $overrides['courier'] ) {
@@ -600,6 +830,15 @@ class ShipmentService {
 			$shipment_data['carrier_account_id'] = $carrier_account_id;
 		}
 
+		// A carrier can issue the receipt for the cash it collects, made from
+		// the order's own lines (#445); the backend decides whether this
+		// shipment carries one. The block travels only for a store with the
+		// feature, so every other store's request stays byte-identical; the
+		// cached answer only decides that, the backend checks the feature itself.
+		if ( CODHandler::is_cod_order( $order ) && IntegrationFeatures::is_enabled_cached( IntegrationFeatures::SPEEDY_FISCAL_RECEIPT ) ) {
+			$shipment_data['fiscal_document'] = ( new FiscalDocumentBuilder() )->document( $order );
+		}
+
 		// Forward the rate quoted to the customer at checkout. These are
 		// produced by ShipBGShippingMethod::process_delivery_options from
 		// the selected DeliveryOption.price / .currency and mirrored onto
@@ -656,59 +895,7 @@ class ShipmentService {
 			}
 		}
 
-		$shipment = $this->create(
-			$shipment_data['carrier'],
-			$shipment_data['sender'],
-			$shipment_data['recipient'],
-			$shipment_data['parcel'],
-			$shipment_data['options'],
-			$shipment_data['service_type'],
-			$shipment_data['order_ref'],
-			isset( $shipment_data['carrier_options'] ) && is_array( $shipment_data['carrier_options'] ) ? $shipment_data['carrier_options'] : array(),
-			isset( $shipment_data['service_code'] ) ? (string) $shipment_data['service_code'] : '',
-			isset( $shipment_data['carrier_account_id'] ) ? (string) $shipment_data['carrier_account_id'] : '',
-			isset( $shipment_data['display_currency'] ) ? (string) $shipment_data['display_currency'] : '',
-			isset( $shipment_data['rate_amount'] ) ? $shipment_data['rate_amount'] : null,
-			isset( $shipment_data['rate_currency'] ) ? (string) $shipment_data['rate_currency'] : '',
-			isset( $shipment_data['rate_snapshot'] ) ? $shipment_data['rate_snapshot'] : null,
-			isset( $shipment_data['goods'] ) && is_array( $shipment_data['goods'] ) ? $shipment_data['goods'] : array(),
-			isset( $shipment_data['cod'] ) && is_array( $shipment_data['cod'] ) ? $shipment_data['cod'] : null
-		);
-
-		// Store shipment ID and carrier in order meta.
-		// Meta persistence is a side effect — if it fails, the shipment still
-		// exists on the API and must be reported as created to the UI.
-		if ( ! empty( $shipment['id'] ) ) {
-			try {
-				$order->update_meta_data( self::META_SHIPMENT_ID, $shipment['id'] );
-				$order->update_meta_data( self::META_CARRIER, $shipment_data['carrier'] );
-
-				if ( ! empty( $shipment['tracking_code'] ) ) {
-					$order->update_meta_data( '_shipbg_tracking_code', (string) $shipment['tracking_code'] );
-				}
-
-				self::project_lifecycle_meta( $order, $shipment );
-
-				if ( ! empty( $shipment['carrier_shipment_id'] ) ) {
-					$order->update_meta_data( '_shipbg_carrier_shipment_id', (string) $shipment['carrier_shipment_id'] );
-				}
-
-				if ( ! empty( $shipment['rate_amount'] ) ) {
-					$order->update_meta_data( '_shipbg_rate_amount', (string) $shipment['rate_amount'] );
-				}
-
-				if ( ! empty( $shipment['rate_currency'] ) ) {
-					$order->update_meta_data( '_shipbg_rate_currency', (string) $shipment['rate_currency'] );
-				}
-
-				$order->save();
-			} catch ( \Throwable $e ) {
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-				error_log( sprintf( 'ShipBG: Failed to save shipment meta for order #%s: %s', $order->get_order_number(), $e->getMessage() ) );
-			}
-		}
-
-		return $shipment;
+		return $shipment_data;
 	}
 
 	/**

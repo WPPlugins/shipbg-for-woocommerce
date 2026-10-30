@@ -8,7 +8,9 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\TrackingService;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -38,7 +40,7 @@ class OrderIntegration {
 	 */
 	public function init_hooks() {
 		// Shipment lifecycle hooks.
-		add_action( 'shipbg_shipment_created', array( $this, 'on_shipment_created' ), 10, 2 );
+		add_action( 'shipbg_shipment_created', array( $this, 'on_shipment_created' ), 10, 3 );
 		add_action( 'shipbg_label_generated', array( $this, 'on_label_generated' ), 10, 2 );
 		add_action( 'shipbg_shipment_cancelled', array( $this, 'on_shipment_cancelled' ), 10, 2 );
 		add_action( 'shipbg_tracking_status_changed', array( $this, 'on_tracking_status_changed' ), 10, 3 );
@@ -50,25 +52,20 @@ class OrderIntegration {
 	/**
 	 * Handle shipment created event.
 	 *
-	 * Adds an order note when a shipment is created.
+	 * Adds an order note when a shipment is created for an order. Batch items
+	 * (`batch_id` in `$data`) already get the batch note, and shipments created
+	 * without an order have nowhere to put one.
 	 *
 	 * @since 1.0.0
 	 *
 	 * @param array<string, mixed> $shipment The created shipment data.
-	 * @param array<string, mixed> $data     The data sent to the API.
+	 * @param array<string, mixed> $data     The payload sent to the API, or the batch item plus `batch_id`.
+	 * @param \WC_Order|null       $order    The WooCommerce order, or null without one.
 	 *
 	 * @return void
 	 */
-	public function on_shipment_created( $shipment, $data ) {
-		// Extract order ID from the shipment data.
-		if ( ! isset( $data['order_ref'] ) ) {
-			return;
-		}
-
-		$order_id = (int) $data['order_ref'];
-		$order    = wc_get_order( $order_id );
-
-		if ( ! $order ) {
+	public function on_shipment_created( $shipment, $data, ?\WC_Order $order ) {
+		if ( null === $order || isset( $data['batch_id'] ) ) {
 			return;
 		}
 
@@ -90,7 +87,7 @@ class OrderIntegration {
 		 * @param string              $message The note message.
 		 * @param \WC_Order           $order   The WooCommerce order.
 		 * @param string              $event   The event type ('shipment_created').
-		 * @param array<string, mixed> $data   The shipment data.
+		 * @param array<string, mixed> $data   The payload sent to the API.
 		 */
 		$message = apply_filters( 'shipbg_order_note_message', $message, $order, 'shipment_created', $data );
 
@@ -217,13 +214,16 @@ class OrderIntegration {
 			$tracking_data = array();
 		}
 
-		// Get the latest tracking event for description.
+		// TrackingService stores events newest first.
 		$description = '';
-		if ( ! empty( $tracking_data ) ) {
-			$latest_event = end( $tracking_data );
-			if ( isset( $latest_event['description'] ) ) {
-				$description = $latest_event['description'];
-			}
+		if ( isset( $tracking_data[0]['description'] ) ) {
+			$description = $tracking_data[0]['description'];
+		}
+
+		// Show the store-language status name; a status without a label keeps its own code.
+		$status_name = TrackingService::status_label( (string) $new_status, substr( get_locale(), 0, 2 ) );
+		if ( '' === $status_name ) {
+			$status_name = $new_status;
 		}
 
 		// Build the note message.
@@ -231,14 +231,14 @@ class OrderIntegration {
 			$message = sprintf(
 				/* translators: %1$s: Status, %2$s: Description */
 				__( 'Shipment status: %1$s. %2$s', 'shipbg-for-woocommerce' ),
-				$new_status,
+				$status_name,
 				$description
 			);
 		} else {
 			$message = sprintf(
 				/* translators: %s: Status */
 				__( 'Shipment status: %s.', 'shipbg-for-woocommerce' ),
-				$new_status
+				$status_name
 			);
 		}
 
@@ -256,10 +256,7 @@ class OrderIntegration {
 
 		$order->add_order_note( $message );
 
-		// Handle delivered status.
-		if ( 'delivered' === $new_status ) {
-			$this->handle_delivered_status( $order );
-		}
+		$this->apply_order_status_for_tracking( $order, (string) $new_status );
 
 		// Handle failed delivery status.
 		if ( 'failed_delivery' === $new_status ) {
@@ -273,31 +270,111 @@ class OrderIntegration {
 	}
 
 	/**
-	 * Handle delivered status.
+	 * Move the order to the status its tracking status calls for, if any.
 	 *
-	 * Optionally marks the order as completed if the filter is enabled.
+	 * Today that is delivered → completed when `shipbg_auto_complete_on_delivery`
+	 * allows it. Integrations can pick another target, or none, per tracking status.
 	 *
-	 * @since 1.0.0
+	 * @since 1.10.0
 	 *
-	 * @param \WC_Order $order The WooCommerce order.
+	 * @param \WC_Order $order           The WooCommerce order.
+	 * @param string    $tracking_status The new tracking status.
 	 *
 	 * @return void
 	 */
-	private function handle_delivered_status( $order ) {
-		/**
-		 * Filter to enable auto-complete on delivery.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @param bool      $auto_complete Whether to auto-complete the order.
-		 * @param \WC_Order $order         The WooCommerce order.
-		 */
-		$auto_complete = apply_filters( 'shipbg_auto_complete_on_delivery', false, $order );
-
-		if ( $auto_complete ) {
-			$order->update_status( 'completed' );
-			$order->save();
+	private function apply_order_status_for_tracking( $order, string $tracking_status ): void {
+		$default_target = null;
+		if ( 'delivered' === $tracking_status ) {
+			/**
+			 * Filter to enable auto-complete on delivery.
+			 *
+			 * @since 1.0.0
+			 *
+			 * @param bool      $auto_complete Whether to auto-complete the order.
+			 * @param \WC_Order $order         The WooCommerce order.
+			 */
+			$auto_complete  = apply_filters( 'shipbg_auto_complete_on_delivery', false, $order );
+			$default_target = $auto_complete ? 'completed' : null;
 		}
+
+		$current_status = $order->get_status();
+
+		/**
+		 * Filters the order status an order moves to when its tracking status changes.
+		 *
+		 * Fires after the tracking status change is saved on the order and noted.
+		 * The default target is `completed` for `delivered` when
+		 * `shipbg_auto_complete_on_delivery` allows it, otherwise null (no change).
+		 * Return a registered order status slug (with or without the `wc-` prefix),
+		 * or null for no change. A target that is not a registered status is ignored
+		 * and logged. A target that differs from the default never moves an order out
+		 * of `refunded`, `cancelled` or `failed`; the default keeps today's behaviour.
+		 *
+		 * @since 1.10.0
+		 *
+		 * @param string|null $target_status   Order status to move to, or null for none.
+		 * @param string      $tracking_status The new tracking status.
+		 * @param \WC_Order   $order           The WooCommerce order.
+		 * @param string      $current_status  The order's current status, without the `wc-` prefix.
+		 */
+		$target = apply_filters( 'shipbg_tracking_order_status', $default_target, $tracking_status, $order, $current_status );
+
+		if ( $target !== $default_target ) {
+			$target = $this->validated_target_status( $target, $default_target, $order, $current_status );
+		}
+
+		if ( null === $target ) {
+			return;
+		}
+
+		$order->update_status( $target );
+		$order->save();
+
+		$new_order_status = $order->get_status();
+		if ( $new_order_status !== $current_status ) {
+			/**
+			 * Fires after a tracking status moved an order to another status.
+			 *
+			 * The new order status is already saved.
+			 *
+			 * @since 1.10.0
+			 *
+			 * @param \WC_Order $order           The WooCommerce order.
+			 * @param string    $from            Order status before, without the `wc-` prefix.
+			 * @param string    $to              Order status now, without the `wc-` prefix.
+			 * @param string    $tracking_status The tracking status that caused the move.
+			 */
+			do_action( 'shipbg_tracking_order_status_applied', $order, $current_status, $new_order_status, $tracking_status );
+		}
+	}
+
+	/**
+	 * Check a filter-chosen target status; an unusable one falls back to the default.
+	 *
+	 * @param mixed       $target         Value the filter returned.
+	 * @param string|null $default_target Status today's code would apply.
+	 * @param \WC_Order   $order          The WooCommerce order.
+	 * @param string      $current_status Current order status.
+	 *
+	 * @return string|null Status slug without prefix, or null for no change.
+	 */
+	private function validated_target_status( $target, ?string $default_target, $order, string $current_status ): ?string {
+		if ( null === $target ) {
+			return null;
+		}
+
+		$slug = is_string( $target ) ? preg_replace( '/^wc-/', '', $target, 1 ) : null;
+		if ( null === $slug || ! array_key_exists( 'wc-' . $slug, wc_get_order_statuses() ) ) {
+			Logger::error( sprintf( 'shipbg_tracking_order_status returned an unregistered status for order %d; ignored.', $order->get_id() ) );
+			return $default_target;
+		}
+
+		if ( in_array( $current_status, array( 'refunded', 'cancelled', 'failed' ), true ) ) {
+			Logger::error( sprintf( 'shipbg_tracking_order_status cannot move order %d out of "%s"; ignored.', $order->get_id(), $current_status ) );
+			return $default_target;
+		}
+
+		return $slug;
 	}
 
 	/**

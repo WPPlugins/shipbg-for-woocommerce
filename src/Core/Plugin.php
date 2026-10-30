@@ -18,14 +18,15 @@ defined( 'ABSPATH' ) || exit;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use ShipBG\WooCommerce\Admin\BulkOperationsPage;
 use ShipBG\WooCommerce\Admin\DeactivationPage;
+use ShipBG\WooCommerce\Admin\OrderBatchesPage;
 use ShipBG\WooCommerce\Admin\OrderBulkActions;
 use ShipBG\WooCommerce\Admin\PricingRulesPage;
 use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
-use ShipBG\WooCommerce\Admin\CarrierSettings;
 use ShipBG\WooCommerce\Admin\CheckoutFieldsNotice;
 use ShipBG\WooCommerce\Admin\DismissibleNotices;
 use ShipBG\WooCommerce\Admin\OrderMetaBox;
 use ShipBG\WooCommerce\Admin\ProductCustomsFields;
+use ShipBG\WooCommerce\Admin\OrderServiceOptions;
 use ShipBG\WooCommerce\Admin\ShippingCalculationNotice;
 use ShipBG\WooCommerce\Admin\ShippingZoneSetup;
 use ShipBG\WooCommerce\Admin\SenderSettings;
@@ -35,6 +36,7 @@ use ShipBG\WooCommerce\Admin\WebhookDeliveryNotice;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Emails\TrackingEmail;
 use ShipBG\WooCommerce\API\Endpoints\CarriersEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\OrderBatchesEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ConciergeEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderAddressEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ReturnEndpoint;
@@ -56,6 +58,7 @@ use ShipBG\WooCommerce\API\Endpoints\ShippingZoneEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\TrackingEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\TrackingRefreshEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\WizardEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\OnboardingEndpoint;
 use ShipBG\WooCommerce\Webhooks\WebhookEndpoint;
 use ShipBG\WooCommerce\Blocks\ShipBGBlocksExtend;
 use ShipBG\WooCommerce\Blocks\ShipBGBlocksIntegration;
@@ -69,14 +72,15 @@ use ShipBG\WooCommerce\Services\CarrierOptionDefaults;
 use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\OrderAddressService;
+use ShipBG\WooCommerce\Services\OrderBatchService;
 use ShipBG\WooCommerce\Services\OrderShipmentService;
 use ShipBG\WooCommerce\Services\ShipmentService;
 use ShipBG\WooCommerce\Services\TrackingService;
 use ShipBG\WooCommerce\Services\WebhookService;
-use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
 use ShipBG\WooCommerce\Webhooks\WebhookProcessor;
 use ShipBG\WooCommerce\Shipping\ClassicCheckoutHandler;
 use ShipBG\WooCommerce\Shipping\CODHandler;
+use ShipBG\WooCommerce\Shipping\FallbackRateCarriers;
 use ShipBG\WooCommerce\Shipping\OptimizedAssetsLoader;
 use ShipBG\WooCommerce\Shipping\OptimizedCheckoutPresentation;
 use ShipBG\WooCommerce\Shipping\OptimizedFieldsMutator;
@@ -115,6 +119,13 @@ class Plugin {
 	 * @var Plugin
 	 */
 	private static $instance = null;
+
+	/**
+	 * The order batch service, built on first use; null when not connected.
+	 *
+	 * @var OrderBatchService|null|false False until built.
+	 */
+	private $order_batches = false;
 
 	/**
 	 * Get instance
@@ -234,7 +245,11 @@ class Plugin {
 		// shipbg_api_health transient. Admin notices read that transient to show
 		// an API-down banner when the backend is unreachable. The schedule is
 		// registered in Activator; this is just the listener that does the work.
+		// A failed probe schedules shipbg_health_retry every five minutes until
+		// a probe succeeds, so a recovered API clears the banner without
+		// waiting for the next hourly run (#351).
 		add_action( 'shipbg_hourly_health_check', array( $this, 'run_health_check' ) );
+		add_action( 'shipbg_health_retry', array( $this, 'run_health_check' ) );
 
 		// Admin-side surfacing: warn merchants when the backend is down.
 		add_action( 'admin_notices', array( $this, 'maybe_show_health_notice' ) );
@@ -243,6 +258,10 @@ class Plugin {
 		// Register hooks unconditionally; callbacks check for WC availability themselves.
 		// Text domain loading is handled automatically by WordPress since 4.6 for plugins hosted on WordPress.org.
 		add_action( 'init', array( $this, 'init' ) );
+
+		// Stores saved fallback rates for delivery types a carrier does not
+		// offer (BoxNow address, PostOne/Direx pickup) before #435; delete them once.
+		add_action( 'init', array( FallbackRateCarriers::class, 'delete_unsupported_saved_rates' ) );
 		add_action( 'before_woocommerce_init', array( $this, 'declare_wc_compatibility' ) );
 
 		// Register Store API extension (update callback + endpoint data) on every request.
@@ -367,6 +386,9 @@ class Plugin {
 		$order_bulk_actions = new OrderBulkActions();
 		$order_bulk_actions->init_hooks();
 
+		// Order batches: bulk action, preview and the "ShipBG batches" screen (#379).
+		( new OrderBatchesPage( $this->order_batches() ) )->init_hooks();
+
 		// Pricing rules admin page + REST routes.
 		$pricing_rules = new PricingRulesPage( $client );
 		$pricing_rules->init_hooks();
@@ -413,6 +435,7 @@ class Plugin {
 		if ( is_admin() && $carrier_service ) {
 			$order_meta_box = new OrderMetaBox( $sender_settings, $carrier_service );
 			$order_meta_box->init_hooks();
+			( new OrderServiceOptions() )->init_hooks();
 		}
 
 		// Checkout fields notice — detects disabled/hidden required fields and warns admin.
@@ -422,11 +445,6 @@ class Plugin {
 		// Merchant-owned customs metadata is stored on products and snapshotted
 		// onto order items so later shipment creation does not depend on mutable products.
 		( new ProductCustomsFields() )->init_hooks();
-
-		// Optimized-checkout mode: toggle UI + native-rate-restyle renderers.
-		// Each renderer self-gates on CheckoutModeSetting::is_optimized() so
-		// classic mode pays the cost of five extra objects + zero side-effects.
-		( new CheckoutModeSetting() )->init_hooks();
 
 		/**
 		 * Filters whether ShipBG renders its own checkout UI (field mutation,
@@ -463,14 +481,6 @@ class Plugin {
 		if ( is_admin() ) {
 			$setup_wizard = new SetupWizard();
 			$setup_wizard->init_hooks();
-		}
-
-		// Carrier AJAX handlers — registered whenever client is available so
-		// wp_ajax_* hooks fire even outside the settings page.
-		if ( $client ) {
-			$carrier_service  = new CarrierService( $client );
-			$carrier_settings = new CarrierSettings( $carrier_service );
-			$carrier_settings->register_hooks();
 		}
 	}
 
@@ -517,6 +527,7 @@ class Plugin {
 			new CheckoutFieldsEndpoint(),
 			new WebhookEndpoint(),
 			new WizardEndpoint(),
+			new OnboardingEndpoint(),
 			new ConciergeEndpoint(),
 		);
 
@@ -531,7 +542,13 @@ class Plugin {
 		$sender_settings        = new SenderSettings();
 		$order_address_service  = new OrderAddressService();
 		$order_shipment_service = new OrderShipmentService( $sender_settings, $order_address_service, $carrier_option_defaults );
-		$endpoints[]            = new OrderShipmentsEndpoint( $order_shipment_service );
+		// The metabox asks the batches before creating for an order a batch owns.
+		$order_batches = $this->order_batches();
+		$endpoints[]   = new OrderShipmentsEndpoint( $order_shipment_service, $order_batches );
+
+		if ( null !== $order_batches ) {
+			$endpoints[] = new OrderBatchesEndpoint( $order_batches );
+		}
 
 		$endpoints[] = new OrderAddressEndpoint( $order_address_service );
 
@@ -723,6 +740,32 @@ class Plugin {
 	}
 
 	/**
+	 * The one order batch service the admin screen and the REST routes share.
+	 *
+	 * Batches build each order's request with the metabox's service, so the
+	 * same order reaches the carrier the same way from either surface.
+	 *
+	 * @return OrderBatchService|null Null when the plugin is not connected.
+	 */
+	private function order_batches(): ?OrderBatchService {
+		if ( false === $this->order_batches ) {
+			$client = $this->get_api_client();
+			if ( null === $client ) {
+				$this->order_batches = null;
+			} else {
+				$sender_settings     = new SenderSettings();
+				$this->order_batches = new OrderBatchService(
+					$client,
+					new ShipmentService( $client, $sender_settings ),
+					new OrderShipmentService( $sender_settings, new OrderAddressService(), new CarrierOptionDefaults( new CarrierService( $client ) ) )
+				);
+			}
+		}
+
+		return $this->order_batches;
+	}
+
+	/**
 	 * Get a configured API client instance.
 	 *
 	 * Returns null if no API token is configured (plugin not connected).
@@ -816,6 +859,8 @@ class Plugin {
 			'shipbg_setup_wizard_completed',
 			'shipbg_wizard_step',
 			'shipbg_wizard_selected_carriers',
+			// Setting removed from General settings; clear what older installs saved.
+			'shipbg_pickup_point_countries',
 			'shipbg_shipping_zone_setup_done',
 			'shipbg_econt_settings',
 			'shipbg_webhook_secret',
@@ -833,6 +878,7 @@ class Plugin {
 
 		// Health probe is account-scoped (it uses the merchant's token).
 		delete_transient( 'shipbg_api_health' );
+		wp_clear_scheduled_hook( 'shipbg_health_retry' );
 	}
 
 	/**
@@ -866,12 +912,13 @@ class Plugin {
 	}
 
 	/**
-	 * Hourly cron handler: probe the backend /health endpoint.
+	 * Cron handler: probe the backend /health endpoint.
 	 *
-	 * Stores the result in the `shipbg_api_health` transient with a TTL slightly
-	 * longer than the cron interval so a single missed run does not flip the
-	 * banner. The notice renderer treats a missing transient as "unknown" and
-	 * stays quiet — we only surface a confirmed failure.
+	 * Runs hourly, and every five minutes after a failed probe until one
+	 * succeeds. Stores the result in the `shipbg_api_health` transient with a
+	 * TTL slightly longer than the hourly interval so a single missed run does
+	 * not flip the banner. The notice renderer treats a missing transient as
+	 * "unknown" and stays quiet — we only surface a confirmed failure.
 	 *
 	 * @since 1.0.0
 	 *
@@ -919,6 +966,12 @@ class Plugin {
 		// 90 minutes — slightly longer than the hourly schedule, so a single
 		// missed cron run does not blank the cached status.
 		set_transient( 'shipbg_api_health', $payload, 90 * MINUTE_IN_SECONDS );
+
+		if ( 'ok' === $payload['status'] ) {
+			wp_clear_scheduled_hook( 'shipbg_health_retry' );
+		} elseif ( ! wp_next_scheduled( 'shipbg_health_retry' ) ) {
+			wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, 'shipbg_health_retry' );
+		}
 	}
 
 	/**
@@ -950,7 +1003,7 @@ class Plugin {
 		<div class="notice notice-error">
 			<p>
 				<strong><?php esc_html_e( 'ShipBG:', 'shipbg-for-woocommerce' ); ?></strong>
-				<?php esc_html_e( 'The ShipBG API is unreachable. Shipment creation and tracking refresh will fail until it recovers.', 'shipbg-for-woocommerce' ); ?>
+				<?php esc_html_e( 'The ShipBG API is unreachable.', 'shipbg-for-woocommerce' ); ?>
 				<?php if ( '' !== $detail ) : ?>
 					<code><?php echo esc_html( $detail ); ?></code>
 				<?php endif; ?>

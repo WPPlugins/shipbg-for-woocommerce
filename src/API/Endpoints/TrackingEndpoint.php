@@ -53,7 +53,7 @@ class TrackingEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'get_item' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'refresh_tracking' ),
 					'args'                => array(
 						'code'    => array(
 							'required'          => true,
@@ -128,7 +128,7 @@ class TrackingEndpoint extends RestController {
 			// URLs) — otherwise the webhook handler is the only writer.
 			$order = $this->find_order_by_shipment_id( $shipment_id );
 			if ( $order instanceof \WC_Order ) {
-				$tracking_service->project_latest_from_events( $order, $events );
+				$tracking_service->project_latest_from_events( $order, $events, 'refresh' );
 			}
 
 			$tracking = array(
@@ -149,7 +149,7 @@ class TrackingEndpoint extends RestController {
 
 			return $this->success_response( $tracking );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		}
 	}
 

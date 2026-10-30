@@ -226,9 +226,7 @@ class OptimizedFieldsMutator {
 	/**
 	 * Whether the currently-chosen shipping method id is a pickup kind.
 	 *
-	 * Pickup kinds in optimized mode follow the canonical rate id format
-	 * `shipbg_<carrier>_<office|locker|postbox>`. We derive the kind by
-	 * splitting on `_` and inspecting the trailing segment.
+	 * See ShipBGShippingMethod::is_pickup_rate().
 	 *
 	 * @return bool
 	 */
@@ -242,16 +240,6 @@ class OptimizedFieldsMutator {
 			return false;
 		}
 
-		$method_id = (string) $chosen[0];
-		$method_id = (string) preg_replace( '/:\d+$/', '', $method_id );
-
-		if ( 0 !== strpos( $method_id, 'shipbg_' ) ) {
-			return false;
-		}
-
-		$parts         = explode( '_', $method_id );
-		$delivery_type = (string) end( $parts );
-
-		return in_array( $delivery_type, array( 'office', 'locker', 'postbox' ), true );
+		return ShipBGShippingMethod::is_pickup_rate( (string) $chosen[0] );
 	}
 }

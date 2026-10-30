@@ -14,80 +14,23 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-use ShipBG\WooCommerce\API\Client;
-use ShipBG\WooCommerce\API\Exceptions\ApiException;
-use ShipBG\WooCommerce\Core\Plugin;
-use ShipBG\WooCommerce\Services\AuthService;
-use ShipBG\WooCommerce\Services\CarrierService;
-
 /**
  * Shared admin concierge onboarding offer.
  */
 class ConciergeOffer {
 
 	/**
-	 * Stable identifier for the persistent-dismiss mechanism.
+	 * Render the contact dialog the wizard opens from a carrier problem.
 	 *
-	 * @var string
+	 * @return void
 	 */
-	const NOTICE_ID = 'concierge_offer';
-
-	/**
-	 * Render counter used to avoid duplicate modal IDs when the wizard renders
-	 * the same offer in multiple steps.
-	 *
-	 * @var int
-	 */
-	private static $render_count = 0;
-
-	/**
-	 * Render the shared concierge offer.
-	 *
-	 * @param string $source Surface source: wizard or settings.
-	 */
-	public static function render( string $source ): void {
-		$state = self::state( $source );
-
-		if ( ! $state['should_render'] ) {
-			return;
-		}
-
-		++self::$render_count;
-		$state['modal_id'] = 'shipbg-concierge-modal-' . self::$render_count;
-
+	public static function render_dialog(): void {
+		$state      = array(
+			'email' => self::prefill_email(),
+			'phone' => self::prefill_phone(),
+		);
 		$plugin_dir = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
 		require $plugin_dir . 'templates/admin/partials/concierge-offer.php';
-	}
-
-	/**
-	 * Build the offer state used by the partial.
-	 *
-	 * @param string $source Surface source.
-	 * @return array<string, mixed>
-	 */
-	private static function state( string $source ): array {
-		$auth         = new AuthService();
-		$is_connected = $auth->is_connected();
-		$client       = self::api_client( $auth );
-		$status       = self::status( $client );
-		$pending      = true === ( $status['pending'] ?? false );
-		$dismissed    = DismissibleNotices::is_dismissed( self::NOTICE_ID );
-		$source       = 'settings' === $source ? 'settings' : 'wizard';
-		$has_carriers = 0 < self::verified_carrier_count( $client );
-
-		return array(
-			'should_render'     => 'wizard' === $source && $is_connected && ! $has_carriers && ! $pending && ! $dismissed,
-			'pending'           => $pending,
-			'status'            => is_string( $status['status'] ?? null ) ? $status['status'] : null,
-			'source'            => $source,
-			'notice_id'         => self::NOTICE_ID,
-			'notice_signature'  => '',
-			'can_submit'        => $is_connected && $client instanceof Client,
-			'is_connected'      => $is_connected,
-			'selected_carriers' => self::selected_carriers(),
-			'prefill_email'     => self::prefill_email(),
-			'prefill_phone'     => self::prefill_phone(),
-		);
 	}
 
 	/**
@@ -116,92 +59,5 @@ class ConciergeOffer {
 		$phone = get_user_meta( (int) $user->ID, 'billing_phone', true );
 
 		return is_string( $phone ) ? $phone : '';
-	}
-
-	/**
-	 * Count carrier accounts that already have credentials.
-	 *
-	 * @param Client|null $client API client.
-	 */
-	private static function verified_carrier_count( ?Client $client ): int {
-		if ( ! $client instanceof Client ) {
-			return 0;
-		}
-
-		try {
-			$accounts = ( new CarrierService( $client ) )->list_accounts();
-		} catch ( ApiException $exception ) {
-			return 0;
-		}
-
-		$count = 0;
-		foreach ( $accounts as $account ) {
-			if ( is_array( $account ) && ! empty( $account['has_credentials'] ) ) {
-				++$count;
-			}
-		}
-
-		return $count;
-	}
-
-	/**
-	 * Read the concierge status from the backend.
-	 *
-	 * @param Client|null $client API client.
-	 * @return array<string, mixed>
-	 */
-	private static function status( ?Client $client ): array {
-		if ( ! $client instanceof Client ) {
-			return array();
-		}
-
-		try {
-			$response = $client->get( '/onboarding/concierge' );
-		} catch ( ApiException $exception ) {
-			return array();
-		}
-
-		return is_array( $response ) ? $response : array();
-	}
-
-	/**
-	 * Create the current API client if a token exists.
-	 *
-	 * @param AuthService $auth Auth service.
-	 */
-	private static function api_client( AuthService $auth ): ?Client {
-		$token = $auth->get_token();
-
-		if ( empty( $token ) ) {
-			return null;
-		}
-
-		return new Client( (string) Plugin::get_api_url(), $token );
-	}
-
-	/**
-	 * Get selected wizard carrier slugs.
-	 *
-	 * @return array<int, string>
-	 */
-	private static function selected_carriers(): array {
-		$selected = get_option( SetupWizard::OPTION_SELECTED_CARRIERS, array() );
-
-		if ( ! is_array( $selected ) ) {
-			return array();
-		}
-
-		return CarrierService::filter_available_carriers( array_map( array( self::class, 'sanitize_slug' ), $selected ) );
-	}
-
-	/**
-	 * Normalize a carrier slug without depending on WordPress globals.
-	 *
-	 * @param mixed $value Raw value.
-	 */
-	private static function sanitize_slug( $value ): string {
-		$slug = preg_replace( '/[^a-z0-9_-]/', '', strtolower( (string) $value ) );
-
-		return null === $slug ? '' : $slug;
 	}
 }

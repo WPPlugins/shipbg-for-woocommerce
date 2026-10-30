@@ -68,10 +68,12 @@ class OptimizedAssetsLoader {
 			$css_ver
 		);
 
+		ClassicCheckoutHandler::register_extend_script();
+
 		\wp_enqueue_script(
 			'shipbg-checkout-optimized',
 			$plugin_url . 'assets/js/checkout/optimized-classic.js',
-			array( 'jquery', 'wc-checkout', 'selectWoo' ),
+			array( 'jquery', 'wc-checkout', 'selectWoo', 'shipbg-extend' ),
 			$js_ver,
 			true
 		);

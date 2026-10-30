@@ -21,8 +21,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * reproduced exactly as it appears in the metabox template, so that converting
  * the template to call this renderer yields byte-identical HTML.
  *
- * This is the ONLY renderer for both settings and metabox surfaces; JS never
- * constructs fields or sets values server-side.
+ * This is the ONLY metabox field renderer; JS never constructs fields or sets
+ * values server-side.
  */
 final class CarrierFieldRenderer {
 
@@ -34,15 +34,6 @@ final class CarrierFieldRenderer {
 	private string $carrier;
 
 	/**
-	 * Environment prefix used to build settings-surface element ids
-	 * (e.g. '' for production, 'sandbox-' for the sandbox tab). Only consulted
-	 * when rendering the 'settings' surface; the metabox surface ignores it.
-	 *
-	 * @var string
-	 */
-	private string $settings_env_prefix = '';
-
-	/**
 	 * Constructor.
 	 *
 	 * @param string $carrier Carrier slug (e.g. 'econt').
@@ -52,52 +43,18 @@ final class CarrierFieldRenderer {
 	}
 
 	/**
-	 * Configure the environment prefix for settings-surface rendering.
-	 *
-	 * The settings page builds per-environment element ids
-	 * (`shipbg-{env_prefix}{carrier}-{storage-key}`); the renderer needs the
-	 * same prefix to keep those ids — and the `data-setting` storage keys the
-	 * save JS posts — byte-identical to the legacy CarrierSettings markup.
-	 *
-	 * Returns $this for fluent use:
-	 *   ( new CarrierFieldRenderer( $slug ) )->for_settings( $env_prefix )
-	 *
-	 * @param string $env_prefix Environment prefix (e.g. '' or 'sandbox-').
-	 * @return self
-	 */
-	public function for_settings( string $env_prefix ): self {
-		$this->settings_env_prefix = $env_prefix;
-
-		return $this;
-	}
-
-	/**
 	 * Render one schema field with its current value applied.
 	 *
 	 * Captures the WC helper's echo output via output buffering and returns the
 	 * resulting string so callers can echo or accumulate as needed.
 	 *
 	 * @param array<string, mixed> $field     One option-field descriptor (manifest shape).
-	 * @param string               $surface   'settings' or 'metabox'.
 	 * @param string               $value     Current value (default or saved meta).
 	 * @param bool                 $is_create Whether the metabox is in the create state.
-	 * @return string HTML ('' when the field type cannot be rendered on this surface).
+	 * @return string HTML ('' when the field type cannot be rendered).
 	 */
-	public function render( array $field, string $surface, string $value, bool $is_create ): string {
-		$type = (string) $field['type'];
-
-		// Settings surface emits WordPress settings-table rows
-		// (<tr><th><td>…) wired for assets/js/admin/carrier-settings.js
-		// (.shipbg-setting-field[data-setting]) — a different DOM contract from
-		// the metabox <p class="form-field"> blocks below. Only the plain
-		// data-driven types are rendered here; carrier-specific search widgets
-		// (office search, agreement panels, HS-code select2) remain in
-		// CarrierSettings because they are JS-coupled settings-page chrome, not
-		// manifest field rendering.
-		if ( 'settings' === $surface ) {
-			return $this->render_for_settings( $field, $value );
-		}
-
+	public function render( array $field, string $value, bool $is_create ): string {
+		$type                              = (string) $field['type'];
 		$key                               = (string) $field['key'];
 		$wire_key                          = (string) ( $field['wire_key'] ?? $key );
 		$id                                = sprintf( 'shipbg_%s_%s', $this->carrier, $wire_key );
@@ -220,63 +177,6 @@ final class CarrierFieldRenderer {
 	}
 
 	/**
-	 * Render one manifest field as a WordPress settings-table row.
-	 *
-	 * Reproduces the markup CarrierSettings historically emitted for the
-	 * 'settings' surface: a `<tr><th><label></th><td><input|select></td></tr>`
-	 * carrying `class="…shipbg-setting-field"` and
-	 * `data-setting="{field key}"` so assets/js/admin/carrier-settings.js posts
-	 * the manifest field key — merchant defaults are saved under
-	 * `courier_account.settings.{carrier}_defaults` keyed by that same key.
-	 *
-	 * Only plain data-driven types (text/date/select/checkbox) are handled.
-	 * async_select / office_search carry settings-page-specific search widgets
-	 * (select2, agreement/office panels) and stay in CarrierSettings; passing
-	 * one here returns '' so the caller can render its bespoke widget instead.
-	 *
-	 * @param array<string, mixed> $field Manifest field descriptor.
-	 * @param string               $value Current value (storage-keyed, resolved by the caller).
-	 * @return string HTML row ('' for types not rendered on the settings surface).
-	 */
-	private function render_for_settings( array $field, string $value ): string {
-		$type        = (string) ( $field['type'] ?? 'text' );
-		$key         = (string) $field['key'];
-		$storage_key = (string) ( $field['wire_key'] ?? $key );
-		$input_id    = $this->settings_input_id( $storage_key );
-		$label       = CarrierFieldLabels::get( $this->carrier . '.' . $key );
-
-		switch ( $type ) {
-			case 'select':
-				return $this->render_settings_select( $field, $key, $storage_key, $input_id, $label, $value );
-
-			case 'checkbox':
-				return $this->render_settings_checkbox( $field, $storage_key, $input_id, $label, $value );
-
-			case 'text':
-			case 'date':
-				return $this->render_settings_text( $field, $storage_key, $input_id, $label, $value );
-
-			default:
-				// async_select / office_search / custom: rendered by
-				// CarrierSettings' bespoke (JS-coupled) settings widgets.
-				return '';
-		}
-	}
-
-	/**
-	 * Build the settings-surface element id for a manifest field.
-	 *
-	 * Mirrors CarrierSettings::field_input_id():
-	 * `shipbg-{env_prefix}{carrier}-{storage-key-with-dashes}`.
-	 *
-	 * @param string $suffix Id suffix (storage key).
-	 * @return string Element id.
-	 */
-	private function settings_input_id( string $suffix ): string {
-		return 'shipbg-' . $this->settings_env_prefix . $this->carrier . '-' . str_replace( '_', '-', $suffix );
-	}
-
-	/**
 	 * Resolve a manifest field description through the label catalog.
 	 *
 	 * Manifest descriptions may be literal text or a label-catalog key (e.g.
@@ -286,168 +186,10 @@ final class CarrierFieldRenderer {
 	 * @param array<string, mixed> $field Manifest field descriptor.
 	 * @return string Resolved description ('' when none).
 	 */
-	private function resolve_settings_description( array $field ): string {
+	private function resolve_description( array $field ): string {
 		$description = isset( $field['description'] ) ? (string) $field['description'] : '';
 
 		return '' !== $description ? CarrierFieldLabels::get( $description ) : '';
-	}
-
-	/**
-	 * Render a text/date manifest field as a settings-table row.
-	 *
-	 * The settings surface has always emitted `type="text"` for both text and
-	 * date fields (date pickers are a metabox-only affordance), so this keeps
-	 * that exact behaviour for byte-identical output.
-	 *
-	 * @param array<string, mixed> $field       Field descriptor.
-	 * @param string               $storage_key Manifest field key (data-setting).
-	 * @param string               $input_id    Element id.
-	 * @param string               $label       Resolved field label.
-	 * @param string               $value       Current value.
-	 * @return string HTML row.
-	 */
-	private function render_settings_text( array $field, string $storage_key, string $input_id, string $label, string $value ): string {
-		$description = $this->resolve_settings_description( $field );
-		$input_class = $this->settings_input_class( $field, 'regular-text shipbg-setting-field' );
-
-		ob_start();
-		?>
-		<tr>
-			<th scope="row">
-				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
-			</th>
-			<td>
-				<input
-					type="text"
-					id="<?php echo esc_attr( $input_id ); ?>"
-					class="<?php echo esc_attr( $input_class ); ?>"
-					data-setting="<?php echo esc_attr( $storage_key ); ?>"
-					value="<?php echo esc_attr( $value ); ?>"
-					autocomplete="off"
-				/>
-				<?php if ( '' !== $description ) { ?>
-					<p class="description"><?php echo esc_html( $description ); ?></p>
-				<?php } ?>
-			</td>
-		</tr>
-		<?php
-		return (string) ob_get_clean();
-	}
-
-	/**
-	 * Render a select manifest field as a settings-table row.
-	 *
-	 * Options come from the manifest as a flat list of values; their labels
-	 * (and the field label) resolve via CarrierFieldLabels. When empty_option
-	 * is set, a leading blank option is prepended using empty_label_key.
-	 *
-	 * @param array<string, mixed> $field       Field descriptor.
-	 * @param string               $key         Field key (for option label look-ups).
-	 * @param string               $storage_key Manifest field key (data-setting).
-	 * @param string               $input_id    Element id.
-	 * @param string               $label       Resolved field label.
-	 * @param string               $value       Currently selected value.
-	 * @return string HTML row.
-	 */
-	private function render_settings_select( array $field, string $key, string $storage_key, string $input_id, string $label, string $value ): string {
-		$description = $this->resolve_settings_description( $field );
-		$input_class = $this->settings_input_class( $field, 'shipbg-setting-field' );
-
-		$options = array();
-		if ( ! empty( $field['empty_option'] ) ) {
-			$empty_label_key = (string) ( $field['empty_label_key'] ?? '' );
-			$options['']     = '' !== $empty_label_key ? CarrierFieldLabels::get( $empty_label_key ) : '';
-		}
-		foreach ( (array) ( $field['options'] ?? array() ) as $option_value ) {
-			$option_value             = (string) $option_value;
-			$options[ $option_value ] = CarrierFieldLabels::get( $this->carrier . '.' . $key . '.' . $option_value );
-		}
-
-		ob_start();
-		?>
-		<tr>
-			<th scope="row">
-				<label for="<?php echo esc_attr( $input_id ); ?>"><?php echo esc_html( $label ); ?></label>
-			</th>
-			<td>
-				<select id="<?php echo esc_attr( $input_id ); ?>" class="<?php echo esc_attr( $input_class ); ?>" data-setting="<?php echo esc_attr( $storage_key ); ?>" autocomplete="off">
-					<?php foreach ( $options as $option_value => $option_label ) { ?>
-						<option value="<?php echo esc_attr( (string) $option_value ); ?>" <?php selected( $value, (string) $option_value ); ?>><?php echo esc_html( $option_label ); ?></option>
-					<?php } ?>
-				</select>
-				<?php if ( '' !== $description ) { ?>
-					<p class="description"><?php echo esc_html( $description ); ?></p>
-				<?php } ?>
-			</td>
-		</tr>
-		<?php
-		return (string) ob_get_clean();
-	}
-
-	/**
-	 * Render a checkbox manifest field as a settings-table row.
-	 *
-	 * A non-empty, non-'0' value counts as checked (mirrors the metabox
-	 * renderer and the legacy settings markup — the label sits directly in the
-	 * <th>, with no `for` association, exactly as before).
-	 *
-	 * @param array<string, mixed> $field       Manifest field descriptor.
-	 * @param string               $storage_key Manifest field key (data-setting).
-	 * @param string               $input_id    Element id.
-	 * @param string               $label       Resolved field label.
-	 * @param string               $value       Current value.
-	 * @return string HTML row.
-	 */
-	private function render_settings_checkbox( array $field, string $storage_key, string $input_id, string $label, string $value ): string {
-		$is_checked  = '' !== $value && '0' !== $value;
-		$description = $this->resolve_settings_description( $field );
-		$input_class = $this->settings_input_class( $field, 'shipbg-setting-field' );
-
-		ob_start();
-		?>
-		<tr>
-			<th scope="row">
-				<?php echo esc_html( $label ); ?>
-			</th>
-			<td>
-				<label>
-					<input
-						type="checkbox"
-						id="<?php echo esc_attr( $input_id ); ?>"
-						class="<?php echo esc_attr( $input_class ); ?>"
-						data-setting="<?php echo esc_attr( $storage_key ); ?>"
-						value="1"
-						autocomplete="off"
-					<?php checked( $is_checked ); ?>
-					/>
-				</label>
-				<?php if ( '' !== $description ) { ?>
-					<p class="description"><?php echo esc_html( $description ); ?></p>
-				<?php } ?>
-			</td>
-		</tr>
-		<?php
-		return (string) ob_get_clean();
-	}
-
-	/**
-	 * Resolve settings-surface input classes while preserving the save hook class.
-	 *
-	 * @param array<string, mixed> $field        Field descriptor.
-	 * @param string               $default_base Default class list.
-	 * @return string Input class list.
-	 */
-	private function settings_input_class( array $field, string $default_base ): string {
-		$class = isset( $field['settings_input_class'] ) ? trim( (string) $field['settings_input_class'] ) : '';
-		if ( '' === $class ) {
-			$class = $default_base;
-		}
-
-		if ( false === strpos( ' ' . $class . ' ', ' shipbg-setting-field ' ) ) {
-			$class = trim( $default_base . ' ' . $class );
-		}
-
-		return $class;
 	}
 
 	// -----------------------------------------------------------------------
@@ -505,11 +247,11 @@ final class CarrierFieldRenderer {
 				'options'           => $options,
 				'class'             => (string) ( $field['css_class'] ?? 'short' ),
 				'custom_attributes' => $attrs,
-				'description'       => '' !== $note ? $note : $this->resolve_settings_description( $field ),
+				'description'       => '' !== $note ? $note : $this->resolve_description( $field ),
 				// Render the help text as WooCommerce's native "?" tooltip next to
 				// the field (desc_tip) instead of inline text floating to the right.
 				// A note stays inline so aria-describedby can reference it.
-				'desc_tip'          => '' === $note && '' !== $this->resolve_settings_description( $field ),
+				'desc_tip'          => '' === $note && '' !== $this->resolve_description( $field ),
 			)
 		);
 		return (string) ob_get_clean();
@@ -536,7 +278,7 @@ final class CarrierFieldRenderer {
 		array $attrs
 	): string {
 		$checked_value = ( '' !== $value && '0' !== $value ) ? '1' : '';
-		$description   = $this->resolve_settings_description( $field );
+		$description   = $this->resolve_description( $field );
 
 		ob_start();
 		woocommerce_wp_checkbox(
@@ -576,7 +318,7 @@ final class CarrierFieldRenderer {
 		$input_type  = isset( $field['input_type'] )
 			? (string) $field['input_type']
 			: ( 'date' === $type ? 'datetime-local' : 'text' );
-		$description = $this->resolve_settings_description( $field );
+		$description = $this->resolve_description( $field );
 
 		if ( 'date' === $type ) {
 			ob_start();

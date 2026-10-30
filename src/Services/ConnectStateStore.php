@@ -15,6 +15,9 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Persists short-lived, one-time Connect callback state.
  *
+ * Each record is a transient that expires with the state itself, so an
+ * abandoned Connect popup leaves nothing behind once its five minutes pass.
+ *
  * @since 1.8.2
  */
 class ConnectStateStore {
@@ -27,20 +30,32 @@ class ConnectStateStore {
 	public const TTL = 300;
 
 	/**
-	 * Private option name prefix.
+	 * Transient name prefix.
 	 *
 	 * @var string
 	 */
-	public const OPTION_PREFIX = 'shipbg_connect_state_';
+	public const TRANSIENT_PREFIX = 'shipbg_connect_state_';
+
+	/**
+	 * Option name prefix of the plain options that held state up to 1.9.2.
+	 *
+	 * @var string
+	 */
+	public const LEGACY_OPTION_PREFIX = 'shipbg_connect_state_';
 
 	/**
 	 * Create a state record for the user starting Connect.
 	 *
-	 * @param int $user_id User ID that initiated Connect.
+	 * The redirect URI is kept exactly as sent to the authorize page: the token
+	 * exchange must repeat it byte for byte, and rebuilding it later can differ
+	 * (language plugins rewrite home_url() per request, e.g. `/bg/wp-json/`).
+	 *
+	 * @param int    $user_id      User ID that initiated Connect.
+	 * @param string $redirect_uri Redirect URI sent to the authorize page.
 	 * @return string|false State token, or false when it could not be persisted.
 	 */
-	public function create( int $user_id ) {
-		if ( $user_id <= 0 ) {
+	public function create( int $user_id, string $redirect_uri ) {
+		if ( $user_id <= 0 || '' === $redirect_uri ) {
 			return false;
 		}
 
@@ -53,26 +68,27 @@ class ConnectStateStore {
 		}
 
 		$record = array(
-			'user_id'    => $user_id,
-			'expires_at' => time() + self::TTL,
+			'user_id'      => $user_id,
+			'redirect_uri' => $redirect_uri,
+			'expires_at'   => time() + self::TTL,
 		);
 
-		if ( ! add_option( $this->option_name( $state ), $record, '', false ) ) {
+		$this->prune_stale();
+
+		$transient = $this->transient_name( $state );
+
+		if ( ! set_transient( $transient, $record, self::TTL ) ) {
 			Logger::error( 'Unable to persist Connect state.' );
 
 			return false;
 		}
 
-		$stored_record = get_option( $this->option_name( $state ), false );
-
-		if ( $record !== $stored_record ) {
-			delete_option( $this->option_name( $state ) );
+		if ( get_transient( $transient ) !== $record ) {
+			delete_transient( $transient );
 			Logger::error( 'Connect state was not readable after it was persisted.' );
 
 			return false;
 		}
-
-		$this->prune_expired();
 
 		return $state;
 	}
@@ -81,39 +97,45 @@ class ConnectStateStore {
 	 * Consume a valid state record before exchanging its authorization code.
 	 *
 	 * @param string $state State token from the callback.
-	 * @return int|false Initiating user ID, or false when state is invalid or expired.
+	 * @return array{user_id: int, redirect_uri: string}|false Initiating user ID and the authorized
+	 *                                                       redirect URI, or false when state is invalid or expired.
 	 */
 	public function consume( string $state ) {
 		if ( ! $this->is_valid_state( $state ) ) {
 			return false;
 		}
 
-		$option_name = $this->option_name( $state );
-		$record      = get_option( $option_name, false );
+		$transient = $this->transient_name( $state );
+		$record    = get_transient( $transient );
 
 		if ( ! is_array( $record ) || ! $this->is_valid_record( $record ) ) {
 			if ( false !== $record ) {
-				delete_option( $option_name );
+				delete_transient( $transient );
 			}
 
 			return false;
 		}
 
-		if ( ! delete_option( $option_name ) ) {
+		// Only the request that actually removes the record may use it, so a
+		// replayed callback racing the first one is rejected.
+		if ( ! delete_transient( $transient ) ) {
 			return false;
 		}
 
-		return (int) $record['user_id'];
+		return array(
+			'user_id'      => (int) $record['user_id'],
+			'redirect_uri' => $record['redirect_uri'],
+		);
 	}
 
 	/**
-	 * Build the option name without retaining the bearer token in the database.
+	 * Build the transient name without retaining the bearer token in the database.
 	 *
 	 * @param string $state State token.
 	 * @return string
 	 */
-	private function option_name( string $state ): string {
-		return self::OPTION_PREFIX . hash( 'sha256', $state );
+	private function transient_name( string $state ): string {
+		return self::TRANSIENT_PREFIX . hash( 'sha256', $state );
 	}
 
 	/**
@@ -136,39 +158,60 @@ class ConnectStateStore {
 		$user_id    = isset( $record['user_id'] ) ? (int) $record['user_id'] : 0;
 		$expires_at = isset( $record['expires_at'] ) ? (int) $record['expires_at'] : 0;
 
-		return $user_id > 0 && $expires_at > time();
+		// A record without the redirect URI (written by an older plugin version) cannot finish the exchange.
+		return $user_id > 0
+			&& $expires_at > time()
+			&& isset( $record['redirect_uri'] )
+			&& is_string( $record['redirect_uri'] )
+			&& '' !== $record['redirect_uri'];
 	}
 
 	/**
-	 * Remove expired state records when a new Connect flow starts.
+	 * Remove leftovers when a new Connect flow starts: every pre-transient state
+	 * option, and state transients past their timeout that WordPress has not
+	 * garbage-collected yet (with an object cache they expire on their own).
 	 *
 	 * @return void
 	 */
-	private function prune_expired(): void {
+	private function prune_stale(): void {
+		/**
+		 * WordPress database handle.
+		 *
+		 * @var \wpdb|null $wpdb
+		 */
 		global $wpdb;
 
-		if ( ! $wpdb instanceof \wpdb ) {
+		if ( ! is_object( $wpdb ) ) {
 			return;
 		}
 
-		$like         = $wpdb->esc_like( self::OPTION_PREFIX ) . '%';
-		$option_names = $wpdb->get_col(
+		$legacy_options = $wpdb->get_col(
 			$wpdb->prepare(
 				// @phpstan-ignore-next-line argument.type (wpdb table names are runtime-configured by the WordPress database prefix).
 				"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s",
-				$like
+				$wpdb->esc_like( self::LEGACY_OPTION_PREFIX ) . '%'
 			)
 		);
 
-		foreach ( $option_names as $option_name ) {
-			if ( ! is_string( $option_name ) ) {
-				continue;
-			}
-
-			$record = get_option( $option_name, false );
-
-			if ( is_array( $record ) && ! $this->is_valid_record( $record ) ) {
+		foreach ( (array) $legacy_options as $option_name ) {
+			if ( is_string( $option_name ) ) {
 				delete_option( $option_name );
+			}
+		}
+
+		$timeout_prefix   = '_transient_timeout_';
+		$expired_timeouts = $wpdb->get_col(
+			$wpdb->prepare(
+				// @phpstan-ignore-next-line argument.type (wpdb table names are runtime-configured by the WordPress database prefix).
+				"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND option_value < %d",
+				$wpdb->esc_like( $timeout_prefix . self::TRANSIENT_PREFIX ) . '%',
+				time()
+			)
+		);
+
+		foreach ( (array) $expired_timeouts as $timeout_name ) {
+			if ( is_string( $timeout_name ) ) {
+				delete_transient( substr( $timeout_name, strlen( $timeout_prefix ) ) );
 			}
 		}
 	}

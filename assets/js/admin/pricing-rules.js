@@ -65,7 +65,24 @@
 		product_shipping_class: 'Product shipping class',
 		carrier:       'Carrier',
 		delivery_type: 'Delivery type',
+		service:       'Service',
 	};
+
+	// Carrier services (`<carrier>:<key>`) the Service condition can name.
+	// PricingRulesPage sends them only under contract 2026-10-28.
+	var services = Array.isArray( config.services ) ? config.services : null;
+
+	function serviceLabel( value ) {
+		var list = services || [];
+
+		for ( var i = 0; i < list.length; i++ ) {
+			if ( list[ i ].value === value ) {
+				return list[ i ].label;
+			}
+		}
+
+		return value;
+	}
 
 	var deliveryTypeLabels = {
 		home_delivery: 'Door to door',
@@ -110,6 +127,10 @@
 			} else if ( c.field === 'carrier' ) {				val = Array.isArray( c.value )
 					? c.value.map( carrierLabel ).join( ', ' )
 					: carrierLabel( String( c.value ) );
+			} else if ( c.field === 'service' ) {
+				val = Array.isArray( c.value )
+					? c.value.map( serviceLabel ).join( ', ' )
+					: serviceLabel( String( c.value ) );
 			} else if ( c.field === 'delivery_type' ) {
 				val = Array.isArray( c.value )
 					? c.value.map( function ( v ) { return deliveryTypeLabels[ v ] || v; } ).join( ', ' )
@@ -144,6 +165,52 @@
 					return a.type;
 			}
 		} ).join( ', ' );
+	}
+
+	/** -----------------------------------------------------------------
+	 * Start/end dates
+	 * ---------------------------------------------------------------- */
+
+	// PricingRulesPage turns the dates on only under contract 2026-10-28; an
+	// older contract neither shows nor sends them.
+	var datedRules = Boolean( config.datedRules );
+
+	if ( datedRules ) {
+		$( '.shipbg-rule-dates-row' ).prop( 'hidden', false );
+	}
+
+	var scheduleLabels = {
+		active:    i18n.scheduleActive,
+		scheduled: i18n.scheduleScheduled,
+		expired:   i18n.scheduleExpired,
+	};
+
+	// The backend sends dates as YYYY-MM-DD; the list shows them as DD.MM.YYYY.
+	function displayDate( isoDate ) {
+		var parts = isoDate.split( '-' );
+
+		return parts[ 2 ] + '.' + parts[ 1 ] + '.' + parts[ 0 ];
+	}
+
+	function buildSchedule( rule ) {
+		var $wrap = $( '<div class="shipbg-rule-schedule">' );
+
+		$wrap.append(
+			$( '<span class="shipbg-rule-schedule-status">' )
+				.attr( 'data-testid', 'shipbg-rule-schedule-status' )
+				.attr( 'data-status', rule.schedule_status )
+				.text( scheduleLabels[ rule.schedule_status ] )
+		);
+
+		if ( rule.starts_on || rule.ends_on ) {
+			$wrap.append(
+				$( '<small class="shipbg-rule-schedule-dates">' )
+					.attr( 'data-testid', 'shipbg-rule-schedule-dates' )
+					.text( ' ' + ( rule.starts_on ? displayDate( rule.starts_on ) : '…' ) + ' – ' + ( rule.ends_on ? displayDate( rule.ends_on ) : '…' ) )
+			);
+		}
+
+		return $wrap;
 	}
 
 	/** -----------------------------------------------------------------
@@ -214,10 +281,14 @@
 				.text( rule.priority )
 		);
 		$tr.append( $priorityCell );
-		// Name.
-		$tr.append(
-			$( '<td>' ).attr( 'data-label', 'Name' ).text( rule.name )
-		);
+		// Name, with where the rule stands on its dates.
+		var $nameCell = $( '<td>' ).attr( 'data-label', 'Name' ).append( $( '<span>' ).text( rule.name ) );
+
+		if ( rule.schedule_status ) {
+			$nameCell.append( buildSchedule( rule ) );
+		}
+
+		$tr.append( $nameCell );
 
 		// Conditions summary.
 		$tr.append(
@@ -366,6 +437,8 @@
 			$( '#rule-name' ).val( rule.name );
 			$( '#rule-stop-on-match' ).prop( 'checked', !! rule.stop_on_match );
 			$( '#rule-enabled' ).prop( 'checked', !! rule.enabled );
+			$( '#rule-starts-on' ).val( rule.starts_on || '' );
+			$( '#rule-ends-on' ).val( rule.ends_on || '' );
 
 			// Populate action.
 			if ( rule.actions && rule.actions.length ) {
@@ -373,7 +446,7 @@
 				$( '#rule-action-type' ).val( action.type ).trigger( 'change' );
 
 				if ( action.type === 'flat_rate' || action.type === 'fixed_discount' ) {
-					$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
+					$( '#action-param-value' ).val( action.value !== undefined ? inputAmount( action.value ) : '' );
 				} else if ( action.type === 'percentage_discount' ) {
 					$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 				} else if ( action.type === 'merchant_subsidy' ) {
@@ -382,7 +455,7 @@
 						$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 					} else {
 						$( '#action-param-subsidy-type' ).val( 'value' ).trigger( 'change' );
-						$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
+						$( '#action-param-value' ).val( action.value !== undefined ? inputAmount( action.value ) : '' );
 					}
 				}
 			}
@@ -411,6 +484,7 @@
 		$( '#rule-name' ).val( '' );
 		$( '#rule-stop-on-match' ).prop( 'checked', true );
 		$( '#rule-enabled' ).prop( 'checked', true );
+		$( '#rule-starts-on, #rule-ends-on' ).val( '' );
 		$( '#rule-action-type' ).val( 'free_shipping' ).trigger( 'change' );
 		$( '#rule-conditions-builder' ).empty();
 		$( '#shipbg-save-status' ).text( '' );
@@ -428,7 +502,7 @@
 		if ( type === 'flat_rate' ) {
 			$container.append(
 				'<label>' + 'Amount (' + currencySymbol() + '): ' +
-				'<input type="number" id="action-param-value" min="0" step="0.01" style="width:100px;" /></label>'
+				'<input type="text" inputmode="decimal" autocomplete="off" id="action-param-value" style="width:100px;" /></label>'
 			);		} else if ( type === 'percentage_discount' ) {
 			$container.append(
 				'<label>' + 'Percent off: ' +
@@ -437,7 +511,7 @@
 		} else if ( type === 'fixed_discount' ) {
 			$container.append(
 				'<label>' + 'Amount off (' + currencySymbol() + '): ' +
-				'<input type="number" id="action-param-value" min="0" step="0.01" style="width:100px;" /></label>'
+				'<input type="text" inputmode="decimal" autocomplete="off" id="action-param-value" style="width:100px;" /></label>'
 			);		} else if ( type === 'merchant_subsidy' ) {
 			var $sel = $( '<select id="action-param-subsidy-type"><option value="value">Fixed amount (' + currencySymbol() + ')</option><option value="percent">Percentage</option></select>' );			$container.append( $sel );
 			$sel.on( 'change', function () {
@@ -453,7 +527,7 @@
 
 		if ( mode === 'value' ) {
 			$( '#rule-action-params' ).append(
-				'<label style="margin-left:8px;">Amount (' + currencySymbol() + '): <input type="number" id="action-param-value" min="0" step="0.01" style="width:100px;" /></label>'
+				'<label style="margin-left:8px;">Amount (' + currencySymbol() + '): <input type="text" inputmode="decimal" autocomplete="off" id="action-param-value" style="width:100px;" /></label>'
 			);		} else {
 			$( '#rule-action-params' ).append(
 				'<label style="margin-left:8px;">Percent: <input type="number" id="action-param-percent" min="0" max="100" step="1" style="width:80px;" /> %</label>'
@@ -473,10 +547,22 @@
 		delivery_type: [ [ '=', '=' ] ],
 	};
 
+	if ( services ) {
+		conditionFieldOperators.service = [ [ 'in', 'in' ] ];
+	}
+
 	function buildValueInput( field, $row ) {
 		$row.find( '.condition-value' ).remove();
 
-		if ( field === 'carrier' ) {
+		if ( field === 'service' ) {
+			var $serviceSelect = $( '<select class="condition-value" data-testid="shipbg-condition-value">' );
+
+			$.each( services || [], function ( i, service ) {
+				$serviceSelect.append( $( '<option>' ).val( service.value ).text( service.label ) );
+			} );
+
+			$row.find( '.condition-operator' ).after( $serviceSelect );
+		} else if ( field === 'carrier' ) {
 			var $sel = $( '<select class="condition-value" data-testid="shipbg-condition-value">' );			var carriers = config.carriers || [];
 
 			if ( carriers.length ) {
@@ -509,7 +595,7 @@
 			var $inp = $( '<input type="text" class="condition-value regular-text" data-testid="shipbg-condition-value" style="max-width:160px;" placeholder="value">' );
 
 			if ( field === 'order_total' || field === 'order_weight' ) {
-				$inp.attr( 'type', 'number' ).attr( 'step', '0.01' );
+				$inp.attr( { inputmode: 'decimal', autocomplete: 'off' } );
 
 				if ( field === 'order_total' ) {
 					$inp.attr( 'placeholder', 'amount in ' + ( config.currency || '' ) + ' (e.g. 50.00)' );
@@ -556,8 +642,8 @@
 			var $valInput = $row.find( '.condition-value' );
 
 			if ( existing.field === 'order_total' && typeof existing.value === 'number' ) {
-				$valInput.val( Money.format( existing.value ) );
-			} else if ( existing.field === 'carrier' || existing.field === 'delivery_type' ) {
+				$valInput.val( inputAmount( existing.value ) );
+			} else if ( existing.field === 'carrier' || existing.field === 'delivery_type' || existing.field === 'service' ) {
 				var singleVal = Array.isArray( existing.value ) ? existing.value[ 0 ] : existing.value;
 				$valInput.val( singleVal );
 			} else if ( Array.isArray( existing.value ) ) {
@@ -630,8 +716,13 @@
 				}
 				value = parsed.cents;
 			} else if ( field === 'order_weight' ) {
-				value = parseFloat( raw );
-			} else if ( field === 'carrier' || field === 'delivery_type' ) {
+				var parsedWeight = Money.parseNumber( raw, 6 );
+				if ( parsedWeight.error ) {
+					flagInvalid( $( this ).find( '.condition-value' ), errors, i18n.invalidNumber );
+					return;
+				}
+				value = parseFloat( parsedWeight.text );
+			} else if ( field === 'carrier' || field === 'delivery_type' || field === 'service' ) {
 				value = ( op === 'in' ) ? [ raw ] : raw;
 			} else if ( op === 'in' || op === 'not_in' ) {
 				value = raw.split( ',' ).map( function ( v ) {
@@ -645,7 +736,7 @@
 			submittedConditionRows.push( $( this ) );
 		} );
 
-		return {
+		var payload = {
 			name:          name,
 			enabled:       enabled,
 			stop_on_match: stopOnMatch,
@@ -653,6 +744,18 @@
 			actions:       [ action ],
 			errors:        errors,
 		};
+
+		if ( datedRules ) {
+			// An empty field clears that date; ISO YYYY-MM-DD strings compare in date order.
+			payload.starts_on = $( '#rule-starts-on' ).val() || null;
+			payload.ends_on   = $( '#rule-ends-on' ).val() || null;
+
+			if ( payload.starts_on && payload.ends_on && payload.ends_on < payload.starts_on ) {
+				flagInvalid( $( '#rule-ends-on' ), errors, i18n.endBeforeStart );
+			}
+		}
+
+		return payload;
 	}
 
 	/**
@@ -660,6 +763,10 @@
 	 * on the field and recorded in `errors` so the form is never submitted
 	 * with a guessed amount (e.g. "4,50" must not silently become 400).
 	 */
+	function inputAmount( cents ) {
+		return Money.toDisplay( Money.format( cents ), config.decimalSeparator );
+	}
+
 	function readCents( selector, errors ) {
 		var $input = $( selector );
 		var parsed = Money.parse( $input.val() );
@@ -730,6 +837,10 @@
 
 		if ( key === 'name' ) {
 			return $( '#rule-name' );
+		}
+
+		if ( key === 'starts_on' || key === 'ends_on' ) {
+			return $( key === 'starts_on' ? '#rule-starts-on' : '#rule-ends-on' );
 		}
 
 		if ( parts[ 0 ] === 'actions' && parts[ 1 ] === '0' ) {
@@ -860,6 +971,10 @@
 		addConditionRow( null );
 	} );
 
+	$( document ).on( 'click', '#rule-dates-clear', function () {
+		$( '#rule-starts-on, #rule-ends-on' ).val( '' ).trigger( 'change' );
+	} );
+
 	// Keyboard close on Escape.
 	$( document ).on( 'keydown', function ( e ) {
 		if ( e.key === 'Escape' && $( '#shipbg-rule-modal' ).is( ':visible' ) ) {
@@ -971,7 +1086,7 @@
 			$( '#rule-action-type' ).val( action.type ).trigger( 'change' );
 
 			if ( action.type === 'flat_rate' || action.type === 'fixed_discount' ) {
-				$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
+				$( '#action-param-value' ).val( action.value !== undefined ? inputAmount( action.value ) : '' );
 			} else if ( action.type === 'percentage_discount' ) {
 				$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 			} else if ( action.type === 'merchant_subsidy' ) {
@@ -980,7 +1095,7 @@
 					$( '#action-param-percent' ).val( action.value !== undefined ? action.value : '' );
 				} else {
 					$( '#action-param-subsidy-type' ).val( 'value' ).trigger( 'change' );
-					$( '#action-param-value' ).val( action.value !== undefined ? Money.format( action.value ) : '' );
+					$( '#action-param-value' ).val( action.value !== undefined ? inputAmount( action.value ) : '' );
 				}
 			}
 		}

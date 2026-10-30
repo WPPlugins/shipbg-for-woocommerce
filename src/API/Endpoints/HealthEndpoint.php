@@ -51,7 +51,7 @@ class HealthEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'get_items' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'manage_settings' ),
 					'args'                => array(
 						'api_url' => array(
 							'required'          => false,

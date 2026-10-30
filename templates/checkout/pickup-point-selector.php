@@ -126,7 +126,7 @@ if ( ! empty( $recommendations ) && isset( $recommendations[0]['id'] ) ) {
 						name="shipbg_pickup_point_name"
 						class="input-text shipbg-fallback-office__input"
 						value="<?php echo esc_attr( $session['shipbg_pickup_point_name'] ); ?>"
-						placeholder="<?php esc_attr_e( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ); ?>"
+						placeholder="<?php esc_attr_e( 'e.g. Sofia, Econt Express office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ); ?>"
 						autocomplete="off"
 					/>
 				</div>

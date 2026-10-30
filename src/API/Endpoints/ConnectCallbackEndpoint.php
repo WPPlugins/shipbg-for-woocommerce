@@ -13,7 +13,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 
+use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\RestController;
+use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\ConnectStateStore;
 
@@ -56,6 +58,15 @@ class ConnectCallbackEndpoint extends RestController {
 	 * @var ConnectStateStore
 	 */
 	private ConnectStateStore $state_store;
+
+	/**
+	 * Redirect URI the consumed state was authorized with.
+	 *
+	 * Set by the permission check; the token exchange repeats it exactly.
+	 *
+	 * @var string|null
+	 */
+	private ?string $authorized_redirect_uri = null;
 
 	/**
 	 * Constructor.
@@ -107,17 +118,17 @@ class ConnectCallbackEndpoint extends RestController {
 		if ( '' === $state ) {
 			return new \WP_Error(
 				'shipbg_connect_missing_state',
-				__( 'Missing connection state token.', 'shipbg-for-woocommerce' ),
+				Client::connect_failed_problem()['title'],
 				array( 'status' => 400 )
 			);
 		}
 
-		$user_id = $this->state_store->consume( $state );
+		$record = $this->state_store->consume( $state );
 
-		if ( false === $user_id ) {
+		if ( false === $record ) {
 			return new \WP_Error(
 				'shipbg_connect_invalid_state',
-				__( 'Invalid or expired state token. Please try again.', 'shipbg-for-woocommerce' ),
+				Client::connect_failed_problem()['title'],
 				array( 'status' => 400 )
 			);
 		}
@@ -130,12 +141,13 @@ class ConnectCallbackEndpoint extends RestController {
 		// was issued only to a user with `manage_woocommerce`, so it is a
 		// safe capability bearer. The record is consumed before the token exchange
 		// to prevent replay.
-		$user_id = (int) $user_id;
+		$user_id                       = $record['user_id'];
+		$this->authorized_redirect_uri = $record['redirect_uri'];
 
 		if ( $user_id <= 0 || ! user_can( $user_id, 'manage_woocommerce' ) ) {
 			return new \WP_Error(
 				'shipbg_connect_forbidden',
-				__( 'You do not have permission to complete this connection.', 'shipbg-for-woocommerce' ),
+				Client::connect_failed_problem()['title'],
 				array( 'status' => 403 )
 			);
 		}
@@ -155,12 +167,23 @@ class ConnectCallbackEndpoint extends RestController {
 	public function get_item( $request ) {
 		$code = (string) $request->get_param( 'code' );
 
-		// Exchange the code for a token server-to-server.
-		$redirect_uri = rest_url( $this->namespace . '/connect/callback' );
-		$result       = $this->exchange_code_for_token( $code, $redirect_uri );
+		if ( null === $this->authorized_redirect_uri ) {
+			return new \WP_Error(
+				'shipbg_connect_invalid_state',
+				Client::connect_failed_problem()['title'],
+				array( 'status' => 400 )
+			);
+		}
+
+		// Exchange the code for a token server-to-server, repeating the exact
+		// redirect URI sent at start: rebuilding it with rest_url() here can differ
+		// (language plugins add a prefix such as `/bg/` to home_url() per request).
+		$result = $this->exchange_code_for_token( $code, $this->authorized_redirect_uri );
 
 		if ( is_wp_error( $result ) ) {
-			$this->render_result_page( false, $result->get_error_message() );
+			// The raw cause is for the log; the merchant gets the one generic message.
+			Logger::error( 'Connect token exchange failed: ' . $result->get_error_message() );
+			$this->render_result_page( false, Client::connect_failed_problem()['title'] );
 
 			return new \WP_REST_Response( null, 200 );
 		}
@@ -304,7 +327,7 @@ class ConnectCallbackEndpoint extends RestController {
 					?>
 					<p class="error-message"><?php echo esc_html( $message ); ?></p>
 					<button type="button" class="close-button">
-						<?php esc_html_e( 'Close', 'shipbg-for-woocommerce' ); ?>
+						<?php esc_html_e( 'Start again', 'shipbg-for-woocommerce' ); ?>
 					</button>
 				<?php endif; ?>
 			</div>

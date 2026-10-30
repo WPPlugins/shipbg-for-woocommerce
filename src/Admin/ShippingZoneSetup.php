@@ -43,7 +43,8 @@ class ShippingZoneSetup {
 			return;
 		}
 
-		$setup_result = self::setup_zone();
+		// Automatic first-connect setup only adds ShipBG where it is absent; an instance the merchant disabled stays disabled.
+		$setup_result = self::setup_zone( false );
 		if ( is_wp_error( $setup_result ) ) {
 			update_option( self::OPTION_SHOW_PROMPT, 'yes' );
 		}
@@ -81,10 +82,7 @@ class ShippingZoneSetup {
 		wp_localize_script(
 			'shipbg-rest-client',
 			'shipbg_rest',
-			array(
-				'base_url'   => rest_url( 'shipbg/v1/' ),
-				'rest_nonce' => wp_create_nonce( 'wp_rest' ),
-			)
+			\ShipBG\WooCommerce\API\Client::rest_script_data()
 		);
 
 		wp_register_script( 'shipbg-shipping-zone-setup', false, array( 'shipbg-rest-client' ), SHIPBG_VERSION, true );
@@ -104,8 +102,8 @@ class ShippingZoneSetup {
 			. '}'
 			. '$status.html("<span style=\"color: #d63638;\">"+response.data.message+"</span>");'
 			. '$btn.prop("disabled",false).text(' . wp_json_encode( __( 'Enable ShipBG in all zones', 'shipbg-for-woocommerce' ) ) . ');'
-			. '}).catch(function(response){'
-			. '$status.html("<span style=\"color: #d63638;\">"+(response.message||"' . esc_js( __( 'Request failed. Please try again.', 'shipbg-for-woocommerce' ) ) . '")+"</span>");'
+			. '}).catch(function(problem){'
+			. 'window.ShipBGProblem.render($status[0],problem);'
 			. '$btn.prop("disabled",false).text(' . wp_json_encode( __( 'Enable ShipBG in all zones', 'shipbg-for-woocommerce' ) ) . ');'
 			. '});'
 			. '});'
@@ -152,9 +150,10 @@ class ShippingZoneSetup {
 	 * Add or enable ShipBG in every configured zone and Locations not covered.
 	 *
 	 * @since 1.0.0
+	 * @param bool $enable_disabled Whether an existing disabled ShipBG instance is enabled. True for explicit merchant clicks; false for automatic setup, which only adds ShipBG where it is absent.
 	 * @return array<string, mixed>|\WP_Error Success data or error.
 	 */
-	public static function setup_zone() {
+	public static function setup_zone( bool $enable_disabled = true ) {
 		$coverage = self::coverage();
 		if ( 0 === $coverage['target_zone_count'] ) {
 			return new \WP_Error(
@@ -168,17 +167,25 @@ class ShippingZoneSetup {
 
 		foreach ( $coverage['missing_zone_ids'] as $zone_id ) {
 			$zone = new \WC_Shipping_Zone( $zone_id );
-			if ( $instance->enable_shipbg_in_zone( $zone ) ) {
+			if ( $instance->enable_shipbg_in_zone( $zone, $enable_disabled ) ) {
 				++$changed;
 			}
 		}
 
 		$verified = self::coverage();
-		if ( ! $verified['complete'] ) {
+		$missing  = $enable_disabled ? $verified['missing_zone_ids'] : array_values(
+			array_filter(
+				$verified['missing_zone_ids'],
+				static function ( int $zone_id ) use ( $instance ): bool {
+					return ! $instance->zone_has_shipbg( new \WC_Shipping_Zone( $zone_id ) );
+				}
+			)
+		);
+		if ( array() !== $missing ) {
 			return new \WP_Error(
 				'shipping_zone_setup_failed',
 				__( 'ShipBG could not be enabled in every WooCommerce shipping zone.', 'shipbg-for-woocommerce' ),
-				array( 'missing_zone_ids' => $verified['missing_zone_ids'] )
+				array( 'missing_zone_ids' => $missing )
 			);
 		}
 
@@ -258,6 +265,47 @@ class ShippingZoneSetup {
 	}
 
 	/**
+	 * Other enabled shipping methods in the zones where ShipBG is enabled.
+	 *
+	 * WooCommerce lists every enabled method of the matching zone, so these
+	 * show at checkout as extra options next to the ShipBG delivery cards.
+	 *
+	 * @since 1.10.0
+	 * @return array<int, array{zone_id:int, zone_name:string, methods:array<int, string>}>
+	 */
+	public static function other_methods_beside_shipbg(): array {
+		if ( ! class_exists( '\WC_Shipping_Zone' ) || ! class_exists( '\WC_Shipping_Zones' ) ) {
+			return array();
+		}
+
+		$instance = new self();
+		$zones    = array();
+
+		foreach ( self::target_zones() as $zone ) {
+			if ( ! $instance->zone_has_enabled_shipbg( $zone ) ) {
+				continue;
+			}
+
+			$methods = array();
+			foreach ( $zone->get_shipping_methods( true ) as $method ) {
+				if ( 'shipbg' !== $method->id ) {
+					$methods[] = (string) $method->get_title();
+				}
+			}
+
+			if ( array() !== $methods ) {
+				$zones[] = array(
+					'zone_id'   => (int) $zone->get_id(),
+					'zone_name' => (string) $zone->get_zone_name(),
+					'methods'   => $methods,
+				);
+			}
+		}
+
+		return $zones;
+	}
+
+	/**
 	 * Whether ShipBG is enabled in at least one WooCommerce shipping zone.
 	 *
 	 * @since 1.7.2
@@ -306,19 +354,56 @@ class ShippingZoneSetup {
 	}
 
 	/**
-	 * Enable an existing ShipBG method or add a new one.
+	 * Check for a ShipBG method in a zone, whether enabled or not.
 	 *
 	 * @param \WC_Shipping_Zone $zone WooCommerce shipping zone.
+	 * @return bool
+	 */
+	private function zone_has_shipbg( \WC_Shipping_Zone $zone ): bool {
+		foreach ( $zone->get_shipping_methods( false ) as $method ) {
+			if ( 'shipbg' === $method->id ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Add ShipBG to a zone, or enable its existing instance.
+	 *
+	 * @param \WC_Shipping_Zone $zone           WooCommerce shipping zone.
+	 * @param bool              $enable_disabled Whether an existing disabled instance may be enabled.
 	 * @return bool True when the zone was changed.
 	 */
-	private function enable_shipbg_in_zone( \WC_Shipping_Zone $zone ): bool {
+	private function enable_shipbg_in_zone( \WC_Shipping_Zone $zone, bool $enable_disabled ): bool {
 		if ( $this->zone_has_enabled_shipbg( $zone ) ) {
+			return false;
+		}
+
+		if ( ! $enable_disabled && $this->zone_has_shipbg( $zone ) ) {
 			return false;
 		}
 
 		foreach ( $zone->get_shipping_methods( false ) as $method ) {
 			if ( 'shipbg' === $method->id ) {
-				$method->update_option( 'enabled', 'yes' );
+				global $wpdb;
+
+				// WooCommerce stores this flag on the zone method, not in its instance options.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Matches WooCommerce's shipping-zone method update; caches are invalidated below.
+				$updated = $wpdb->update(
+					$wpdb->prefix . 'woocommerce_shipping_zone_methods',
+					array( 'is_enabled' => 1 ),
+					array( 'instance_id' => $method->instance_id ),
+					array( '%d' ),
+					array( '%d' )
+				);
+				if ( ! $updated ) {
+					return false;
+				}
+				do_action( 'woocommerce_shipping_zone_method_status_toggled', $method->instance_id, $method->id, $zone->get_id(), true );
+				\WC_Cache_Helper::invalidate_cache_group( 'shipping_zones' );
+				\WC_Cache_Helper::get_transient_version( 'shipping', true );
 				return true;
 			}
 		}

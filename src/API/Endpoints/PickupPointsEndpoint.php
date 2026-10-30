@@ -214,7 +214,7 @@ class PickupPointsEndpoint extends RestController {
 
 			return $this->success_response( array( 'items' => $items ) );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		}
 	}
 }

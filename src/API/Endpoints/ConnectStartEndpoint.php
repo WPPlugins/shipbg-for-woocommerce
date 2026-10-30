@@ -58,15 +58,15 @@ class ConnectStartEndpoint extends RestController {
 	 * Handle the connect/start request.
 	 *
 	 * Generates a cryptographically random state token, stores it in a
-	 * non-autoloaded option, and returns the authorize URL for the frontend to open.
+	 * five-minute transient, and returns the authorize URL for the frontend to open.
 	 *
 	 * @param  \WP_REST_Request $request  Full details about the request.
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function create_item( $request ) {
-		$backend_url = $this->get_backend_url();
+		$connect_url = $this->get_connect_url();
 
-		if ( empty( $backend_url ) ) {
+		if ( '' === $connect_url ) {
 			return $this->error_response(
 				'shipbg_no_backend_url',
 				__( 'ShipBG API URL is not configured.', 'shipbg-for-woocommerce' ),
@@ -74,14 +74,18 @@ class ConnectStartEndpoint extends RestController {
 			);
 		}
 
-		// Store the initiating user ID in a durable, non-autoloaded option. The OAuth callback
+		// Build the callback URL (the WP REST endpoint that receives code + state).
+		// It is stored with the state: the callback must send this exact string back.
+		$redirect_uri = rest_url( $this->namespace . '/connect/callback' );
+
+		// Store the initiating user ID in a five-minute transient. The OAuth callback
 		// is a top-level GET navigation back from the backend and cannot carry
 		// a WP REST nonce, so cookie-based auth in `rest_cookie_check_errors`
 		// would strip the user. Binding the capability to this unguessable
 		// state token (already CSRF-validated) lets the callback authenticate
 		// as the same user who started the flow.
 		$state_store = new ConnectStateStore();
-		$state       = $state_store->create( get_current_user_id() );
+		$state       = $state_store->create( get_current_user_id(), $redirect_uri );
 
 		if ( false === $state ) {
 			return $this->error_response(
@@ -91,17 +95,16 @@ class ConnectStartEndpoint extends RestController {
 			);
 		}
 
-		// Build the callback URL (the WP REST endpoint that receives code + state).
-		$redirect_uri = rest_url( $this->namespace . '/connect/callback' );
-
 		// Build the authorize URL.
 		$authorize_url = add_query_arg(
 			array(
 				'redirect_uri' => $redirect_uri,
 				'state'        => $state,
 				'site_url'     => home_url(),
+				// The Connect page speaks the admin's language when it has copy for it.
+				'locale'       => get_user_locale(),
 			),
-			rtrim( $backend_url, '/' ) . '/connect/authorize'
+			$connect_url . '/connect/authorize'
 		);
 
 		return $this->success_response(
@@ -113,25 +116,27 @@ class ConnectStartEndpoint extends RestController {
 	}
 
 	/**
-	 * Get the configured backend (ShipBG API) base URL, stripping /api/v1 suffix.
+	 * Get the browser-facing ShipBG root URL that the Connect popup opens.
 	 *
-	 * The stored option is the full API URL (e.g. https://shipbg.com/api/v1).
-	 * The connect authorize route lives at the root (https://shipbg.com/connect/authorize),
-	 * so we strip the /api/v1 path.
+	 * `SHIPBG_CONNECT_URL` sets it where the browser reaches ShipBG on another
+	 * host than the server-side API calls do (local Docker: the API is
+	 * http://app, the browser needs the backend's host URL). Without it the
+	 * popup opens the API URL's root (https://shipbg.com/api/v1 →
+	 * https://shipbg.com), the same host in staging and production.
 	 *
-	 * @return string Backend base URL.
+	 * @return string Root URL without a trailing slash, or '' when no API URL is configured.
 	 */
-	private function get_backend_url(): string {
+	private function get_connect_url(): string {
+		if ( defined( 'SHIPBG_CONNECT_URL' ) && is_string( SHIPBG_CONNECT_URL ) && '' !== SHIPBG_CONNECT_URL ) {
+			return rtrim( (string) SHIPBG_CONNECT_URL, '/' );
+		}
+
 		$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
 
-		if ( empty( $api_url ) ) {
+		if ( '' === $api_url ) {
 			return '';
 		}
 
-		// Strip trailing /api/v1 (or /api/v1/) to get the root URL.
-		$url = rtrim( $api_url, '/' );
-		$url = preg_replace( '#/api/v\d+$#', '', $url );
-
-		return (string) $url;
+		return (string) preg_replace( '#/api/v\d+$#', '', rtrim( $api_url, '/' ) );
 	}
 }

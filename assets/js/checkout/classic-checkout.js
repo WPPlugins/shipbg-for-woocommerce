@@ -30,6 +30,52 @@
 	'use strict';
 
 	const params = window.shipbg_checkout_params || {};
+	const extend = window.ShipBGExtend;
+	const SURFACE = 'classic';
+	let filteredLabels = null;
+
+	function emit( name, detail ) {
+		extend.emit( name, Object.assign( { surface: SURFACE }, detail ) );
+	}
+
+	function optionSnapshot( option ) {
+		const price = ( option && option.price ) || {};
+		return extend.optionSnapshot( {
+			id: option.id,
+			carrier: option.carrier,
+			delivery_type: option.delivery_type,
+			label: option.location_name || option.name || option.carrier,
+			amount: Number.isFinite( Number( price.amount ) )
+				? Number( price.amount )
+				: null,
+			currency: price.currency,
+		} );
+	}
+
+	// A synthetic composite id (`carrier:service:type:pointId`) has no option
+	// in the list until the next /checkout/options round-trip.
+	function optionFromId( id, options ) {
+		const found = options.findOption( id );
+		if ( found ) {
+			return optionSnapshot( found );
+		}
+		const parts = String( id ).split( ':' );
+		return extend.optionSnapshot( {
+			id,
+			carrier: parts[ 0 ],
+			delivery_type: parts[ 2 ],
+		} );
+	}
+
+	function detailText( rows, snapshot, view, separator ) {
+		return extend.rowsText(
+			extend.pickupPointDetails( rows, snapshot, {
+				surface: SURFACE,
+				view,
+			} ),
+			separator
+		);
+	}
 
 	// ---------------------------------------------------------------------
 	// Utilities
@@ -62,9 +108,89 @@
 		return o === m || o === PICKUP_TYPE_WILDCARD;
 	}
 
+	// Mirrors ServiceSelectionContract::lists_every_service(): contract ids are
+	// ISO dates, so string order is contract order.
+	const EVERY_SERVICE_SINCE = '2026-10-28';
+
+	function listsEveryService( options ) {
+		const version = String( ( options && options._api_version ) || '' );
+		return version !== '' && version >= EVERY_SERVICE_SINCE;
+	}
+
 	function label( key, fallback ) {
-		const labels = params.labels || {};
-		return labels[ key ] || fallback || '';
+		if ( ! filteredLabels ) {
+			filteredLabels = extend.labels( params.labels || {} );
+		}
+		return filteredLabels[ key ] || fallback || '';
+	}
+
+	/**
+	 * Replace the visible text of an element with `value`, keeping child
+	 * elements (icons). Text only, never HTML.
+	 *
+	 * @param {Element} el    Element holding the text.
+	 * @param {string}  value New text.
+	 */
+	function setElementText( el, value ) {
+		const nodes = Array.prototype.filter.call(
+			el.childNodes,
+			function ( child ) {
+				return child.nodeType === 3 && child.nodeValue.trim() !== '';
+			}
+		);
+		if ( nodes.length ) {
+			const node = nodes[ nodes.length - 1 ];
+			const lead = node.nodeValue.match( /^\s*/ )[ 0 ];
+			const trail = node.nodeValue.match( /\s*$/ )[ 0 ];
+			node.nodeValue = lead + value + trail;
+		} else if ( ! el.children.length ) {
+			el.textContent = value;
+		}
+	}
+
+	// Server-rendered (templates/checkout/*.php) elements showing a published
+	// label key: [ selector, key, attribute or '' for text ].
+	const SERVER_LABEL_TARGETS = [
+		[ '.shipbg-pickup-autocomplete', 'search_placeholder', 'placeholder' ],
+		[ '.shipbg-pickup-search .shipbg-browse-map-btn', 'browse_map', '' ],
+		[ '#shipbg-map-modal-title', 'select_point', '' ],
+		[ '#shipbg-map-modal .shipbg-map-close', 'close', 'aria-label' ],
+		[ '.shipbg-smart-search-input', 'search_or_address', 'placeholder' ],
+		[ '.shipbg-map-search-btn', 'search', '' ],
+		[ '.shipbg-toggle-list', 'list', '' ],
+		[ '.shipbg-toggle-map', 'map', '' ],
+		[ '.shipbg-no-options', 'no_options', '' ],
+	];
+
+	/**
+	 * Apply the filtered `shipbg.checkout.labels` to server-rendered markup.
+	 * A key is touched only when the filter changed it from the PHP value, so
+	 * with no callback the PHP output stays exactly as rendered.
+	 */
+	function applyServerLabels() {
+		const original = params.labels || {};
+		SERVER_LABEL_TARGETS.forEach( function ( target ) {
+			const value = label( target[ 1 ] );
+			if ( value === '' || value === original[ target[ 1 ] ] ) {
+				return;
+			}
+			$( target[ 0 ] ).each( function () {
+				if ( target[ 2 ] ) {
+					this.setAttribute( target[ 2 ], value );
+				} else {
+					setElementText( this, value );
+				}
+			} );
+		} );
+		$( '.shipbg-recommendation__tag' ).each( function () {
+			const tag = $( this )
+				.closest( '.shipbg-recommendation' )
+				.attr( 'data-tag' );
+			const value = tag ? label( 'tag_' + tag ) : '';
+			if ( value !== '' && value !== original[ 'tag_' + tag ] ) {
+				setElementText( this, value );
+			}
+		} );
 	}
 
 	/**
@@ -86,6 +212,13 @@
 	function carrierIcon( carrier ) {
 		const icons = params.carrier_icons || {};
 		return icons[ carrier ] || '';
+	}
+
+	// Carrier slug → display name from CarrierService (e.g. "Econt Express");
+	// an unknown slug is shown as it is.
+	function carrierName( carrier ) {
+		const names = params.carrier_names || {};
+		return names[ carrier ] || carrier;
 	}
 
 	const CARRIER_MAP_OFFSETS = {
@@ -187,6 +320,9 @@
 		_options: {},
 		_lastAutoSelectedId: '',
 		_suppressShippingMethodChange: false,
+		_lastLoadedHash: null,
+		_lastFallbackHash: '',
+		_lastConfirmedKey: '',
 
 		init() {
 			this.readOptions();
@@ -237,6 +373,26 @@
 				}
 			}
 			return null;
+		},
+
+		/**
+		 * Select an option because the customer chose it.
+		 *
+		 * @param {string|number} optionId
+		 */
+		selectByCustomer( optionId ) {
+			this.readOptions();
+			const option = this.findOption( optionId );
+			if ( ! option ) {
+				return;
+			}
+			const snapshot = optionSnapshot( option );
+			emit( 'option-selected', {
+				option_id: snapshot.id,
+				carrier: snapshot.carrier,
+				delivery_type: snapshot.delivery_type,
+			} );
+			this.select( optionId );
 		},
 
 		/**
@@ -313,6 +469,15 @@
 			}
 
 			const list = ( this._options && this._options.pickup_options ) || [];
+			// From contract 2026-10-28 on the customer chose a carrier service:
+			// the new office keeps it instead of the carrier's first option.
+			const selected = listsEveryService( this._options )
+				? this.findOption( this.getSelectedId() )
+				: null;
+			const keepService =
+				selected && String( selected.carrier ) === carrier
+					? String( selected.service_code || '' )
+					: '';
 			let template = null;
 			for ( let i = 0; i < list.length; i++ ) {
 				const o = list[ i ];
@@ -320,6 +485,12 @@
 					continue;
 				}
 				if ( ! matchesPickupType( o.delivery_type, type ) ) {
+					continue;
+				}
+				if (
+					keepService !== '' &&
+					String( o.service_code || '' ) !== keepService
+				) {
 					continue;
 				}
 				template = o;
@@ -343,6 +514,21 @@
 			const composedName = pointAddress
 				? pointName + ', ' + pointAddress
 				: pointName;
+
+			emit( 'option-selected', {
+				option_id: newOptionId,
+				carrier,
+				delivery_type: deliveryType,
+			} );
+			emit( 'pickup-point-selected', {
+				carrier,
+				pickup_point: extend.pickupPointSnapshot( {
+					id: pointId,
+					name: pointName,
+					address: pointAddress,
+					type: deliveryType,
+				} ),
+			} );
 
 			$( '#shipbg_delivery_type' ).val( 'pickup' );
 			$( '#shipbg_selected_option_id' ).val( newOptionId );
@@ -383,6 +569,9 @@
 		 */
 		onSynced() {
 			this.readOptions();
+			this.announceOptions();
+			this.retitleCards();
+			applyServerLabels();
 
 			// If we have options but no selection, auto-select the server's
 			// top recommendation. Prefer `data-default-id` (rendered by
@@ -419,7 +608,98 @@
 				this._lastAutoSelectedId = selectedId;
 			}
 
+			this.announceConfirmed( selectedId );
 			$( document.body ).trigger( 'shipbg:synced' );
+		},
+
+		allOptions() {
+			return ( this._options.home_options || [] ).concat(
+				this._options.pickup_options || []
+			);
+		},
+
+		announceOptions() {
+			const all = this.allOptions();
+			const hash = all
+				.map( function ( o ) {
+					return o.id;
+				} )
+				.join( '|' );
+			if ( hash === this._lastLoadedHash ) {
+				return;
+			}
+			const hadOptions = this._lastLoadedHash;
+			this._lastLoadedHash = hash;
+			if ( all.length ) {
+				emit( 'options-loaded', {
+					options: all.map( optionSnapshot ),
+					count: all.length,
+				} );
+				if ( this._options.is_fallback ) {
+					emit( 'fallback-shown', {
+						option_ids: all.map( function ( o ) {
+							return String( o.id );
+						} ),
+					} );
+				}
+			} else if ( hadOptions ) {
+				emit( 'options-loaded', { options: [], count: 0 } );
+			}
+		},
+
+		announceConfirmed( selectedId ) {
+			if ( ! selectedId ) {
+				return;
+			}
+			const pointId = $( '#shipbg_carrier_point_id' ).val() || '';
+			const key = selectedId + '|' + pointId;
+			if ( key === this._lastConfirmedKey ) {
+				return;
+			}
+			this._lastConfirmedKey = key;
+			const snapshot = optionFromId( selectedId, this );
+			emit( 'selection-confirmed', {
+				option_id: snapshot.id,
+				carrier: snapshot.carrier,
+				delivery_type: snapshot.delivery_type,
+				pickup_point_id: pointId || null,
+			} );
+		},
+
+		retitleCards() {
+			const self = this;
+			$( '.shipbg-recommendation' ).each( function () {
+				const option = self.findOption( $( this ).attr( 'data-id' ) );
+				const nameEl = $( this )
+					.find( '.shipbg-recommendation__name' )
+					.get( 0 );
+				if (
+					! option ||
+					! nameEl ||
+					String( option.id ).indexOf( 'fallback_' ) === 0
+				) {
+					return;
+				}
+				const node = Array.prototype.find.call(
+					nameEl.childNodes,
+					function ( child ) {
+						return (
+							child.nodeType === 3 && child.nodeValue.trim() !== ''
+						);
+					}
+				);
+				if ( ! node ) {
+					return;
+				}
+				const current = node.nodeValue.trim();
+				const title = extend.optionTitle(
+					current,
+					optionSnapshot( option )
+				);
+				if ( title !== current ) {
+					node.nodeValue = title;
+				}
+			} );
 		},
 	};
 
@@ -459,8 +739,14 @@
 						$( '#shipbg_carrier_point_id' ).val( '' );
 						$( '#shipbg_pickup_point_name' ).val( '' );
 					}
+					if ( SelectionController.getSelectedId() ) {
+						emit( 'selection-cleared', {
+							reason: 'delivery_type_changed',
+						} );
+					}
 					$( '#shipbg_selected_option_id' ).val( '' );
 					SelectionController._lastAutoSelectedId = '';
+					SelectionController._lastConfirmedKey = '';
 				}
 			);
 
@@ -469,7 +755,7 @@
 					e.preventDefault();
 					const id = $( this ).data( 'id' );
 					if ( id !== null && id !== undefined && id !== '' ) {
-						SelectionController.select( id );
+						SelectionController.selectByCustomer( id );
 					}
 				} )
 				.on( 'keydown', '.shipbg-recommendation', function ( e ) {
@@ -477,7 +763,7 @@
 						e.preventDefault();
 						const id = $( this ).data( 'id' );
 						if ( id !== null && id !== undefined && id !== '' ) {
-							SelectionController.select( id );
+							SelectionController.selectByCustomer( id );
 						}
 					}
 				} );
@@ -603,6 +889,7 @@
 					if ( textStatus === 'abort' ) {
 						return;
 					}
+					emit( 'pickup-search-failed', { carrier: null } );
 					$results.html(
 						'<div class="shipbg-search-empty">' +
 							esc( label( 'error', 'Search failed' ) ) +
@@ -614,7 +901,14 @@
 		renderResults( response, query ) {
 			const $results = $( '.shipbg-pickup-search-results' );
 			const payload = ( response && response.data ) || {};
-			const items = Array.isArray( payload.items ) ? payload.items : [];
+			const items = extend.pickupPoints(
+				Array.isArray( payload.items ) ? payload.items : [],
+				{ surface: SURFACE, view: 'search' }
+			);
+			emit( 'pickup-search-completed', {
+				carrier: null,
+				count: items.length,
+			} );
 
 			const rows = items.map( function ( item ) {
 				const address = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
@@ -627,6 +921,8 @@
 					name: item.name || '',
 					pointAddress: address,
 					address: address,
+					city: item.city || '',
+					street: item.address || '',
 				} );
 			} );
 
@@ -677,6 +973,21 @@
 		const address = data.address || '';
 		const pointName = data.name || labelText;
 		const pointAddress = data.pointAddress || address;
+		const detail = detailText(
+			[
+				{ label: '', value: address },
+				{ label: '', value: carrierName( carrier ) },
+			],
+			extend.pickupPointSnapshot( {
+				id: data.pointId,
+				name: pointName,
+				address: data.street,
+				city: data.city,
+				type: data.type,
+			} ),
+			'search-result',
+			' · '
+		);
 		return (
 			'<button type="button" class="shipbg-search-result-item"' +
 			' data-testid="shipbg-pickup-result"' +
@@ -692,8 +1003,7 @@
 			esc( labelText ) +
 			'</div>' +
 			'<div class="shipbg-search-result-detail">' +
-			esc( address ) +
-			( carrier ? ' · ' + esc( carrier ) : '' ) +
+			esc( detail ) +
 			'</div>' +
 			'</div>' +
 			'</button>'
@@ -843,6 +1153,7 @@
 
 			$( '#shipbg-map-modal' ).show();
 			$( 'body' ).addClass( 'shipbg-map-open' );
+			emit( 'map-opened', { carrier: null } );
 			this.initLeaflet();
 			$( '.shipbg-smart-search-input' ).val( prefill );
 			this.setMobileView( 'list' );
@@ -850,7 +1161,11 @@
 		},
 
 		close() {
+			const wasOpen = $( '#shipbg-map-modal' ).is( ':visible' );
 			$( '#shipbg-map-modal' ).hide();
+			if ( wasOpen ) {
+				emit( 'map-closed', { carrier: null } );
+			}
 			$( 'body' ).removeClass( 'shipbg-map-open' );
 		},
 
@@ -938,21 +1253,35 @@
 				}
 			} );
 
-			this.map = L.map( 'shipbg-leaflet-map' );
-			if ( bounds.length > 1 ) {
-				this.map.fitBounds( L.latLngBounds( bounds ), {
-					padding: [ 30, 30 ],
-					maxZoom: 16,
-				} );
-			} else if ( bounds.length === 1 ) {
-				this.map.setView( bounds[ 0 ], 15 );
-			} else {
-				this.map.setView( [ 42.6977, 23.3219 ], 12 );
+			const mapOptions = extend.mapOptions(
+				{
+					map: {},
+					center: bounds.length === 1 ? bounds[ 0 ] : [ 42.6977, 23.3219 ],
+					zoom: bounds.length === 1 ? 15 : 12,
+					fitBounds:
+						bounds.length > 1
+							? { padding: [ 30, 30 ], maxZoom: 16 }
+							: null,
+					tile: {
+						url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+						options: { attribution: '© OpenStreetMap' },
+					},
+				},
+				{ surface: SURFACE, view: 'map', point_count: points.length }
+			);
+			this.map = L.map( 'shipbg-leaflet-map', mapOptions.map );
+			this.map.setView( mapOptions.center, mapOptions.zoom );
+			if ( mapOptions.fitBounds && bounds.length > 1 ) {
+				this.map.fitBounds(
+					L.latLngBounds( bounds ),
+					mapOptions.fitBounds
+				);
 			}
 
-			L.tileLayer( 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-				attribution: '© OpenStreetMap',
-			} ).addTo( this.map );
+			L.tileLayer(
+				mapOptions.tile.url,
+				mapOptions.tile.options
+			).addTo( this.map );
 
 			this.oms =
 				typeof OverlappingMarkerSpiderfier === 'function'
@@ -1041,7 +1370,13 @@
 				html += pointListItemHtml( {
 					id: m.id,
 					name: pointName,
-					address: pointAddress,
+					address: mapPointAddressText(
+						pointId,
+						pointName,
+						pointAddress,
+						type,
+						'sidebar'
+					),
 					carrier,
 					carrierType: type,
 					pointId,
@@ -1197,9 +1532,16 @@
 							officeResult && officeResult[ 0 ];
 						const officePayload =
 							( officeResponse && officeResponse.data ) || {};
-						const officeItems = Array.isArray( officePayload.items )
-							? officePayload.items
-							: [];
+						const officeItems = extend.pickupPoints(
+							Array.isArray( officePayload.items )
+								? officePayload.items
+								: [],
+							{ surface: SURFACE, view: 'map-search' }
+						);
+						emit( 'pickup-search-completed', {
+							carrier: null,
+							count: officeItems.length,
+						} );
 						const officeDropdown = officeItems.map( function ( i ) {
 							return {
 								id: i.carrier_point_id || i.id,
@@ -1248,6 +1590,22 @@
 									pointAddress: marker.pointAddress || '',
 									lat: marker.lat || '',
 									lng: marker.lng || '',
+									detail: detailText(
+										[
+											{
+												label: '',
+												value: marker.carrier || '',
+											},
+										],
+										extend.pickupPointSnapshot( {
+											id: point.id,
+											name: marker.pointName,
+											address: marker.pointAddress,
+											type: marker.pickupType,
+										} ),
+										'search-result',
+										' · '
+									),
 								} );
 							} )
 							.join( '' );
@@ -1278,6 +1636,7 @@
 						$results.html( html );
 					},
 					function () {
+						emit( 'pickup-search-failed', { carrier: null } );
 						addressReq.done( function ( addrResp ) {
 							const addrFeatures =
 								( addrResp &&
@@ -1507,9 +1866,10 @@
 			} )
 				.done( function ( response ) {
 					const payload = ( response && response.data ) || {};
-					const points = Array.isArray( payload.items )
-						? payload.items
-						: [];
+					const points = extend.pickupPoints(
+						Array.isArray( payload.items ) ? payload.items : [],
+						{ surface: SURFACE, view: 'map' }
+					);
 					const $list = $(
 						'#shipbg-map-modal .shipbg-map-points-list'
 					);
@@ -1579,7 +1939,7 @@
 									  esc( iconSrc ) +
 									  '" alt="" />'
 									: '' ) +
-							  esc( carrier ) +
+							  esc( carrierName( carrier ) ) +
 							  '</span>'
 							: '';
 
@@ -1590,7 +1950,15 @@
 								esc( name ) +
 								'</span>' +
 								'<span class="shipbg-map-popup-address">' +
-								esc( address ) +
+								esc(
+									mapPointAddressText(
+										carrierPointId,
+										name,
+										address,
+										type,
+										'popup'
+									)
+								) +
 								'</span>' +
 								btnHtml +
 								'</div>'
@@ -1619,7 +1987,13 @@
 							pointListItemHtml( {
 								id: carrierPointId,
 								name,
-								address,
+								address: mapPointAddressText(
+									carrierPointId,
+									name,
+									address,
+									type,
+									'sidebar'
+								),
 								carrier,
 								iconSrc,
 								carrierType: type,
@@ -1659,6 +2033,15 @@
 			}
 		},
 	};
+
+	function mapPointAddressText( id, name, address, type, view ) {
+		return detailText(
+			[ { label: '', value: address } ],
+			extend.pickupPointSnapshot( { id, name, address, type } ),
+			view,
+			' · '
+		);
+	}
 
 	function pointListItemHtml( data ) {
 		let cls = 'shipbg-point-item';
@@ -1716,6 +2099,10 @@
 		}
 		parts.push( '</div>' );
 		return parts.join( '' );
+	}
+
+	function searchResultDetail( data ) {
+		return data.detail !== undefined ? data.detail : data.carrier;
 	}
 
 	function searchResultItemHtml( data ) {
@@ -1777,9 +2164,9 @@
 			'<div class="shipbg-search-result-name">' +
 			esc( data.label ) +
 			'</div>' +
-			( data.detail || data.carrier
+			( searchResultDetail( data )
 				? '<div class="shipbg-search-result-detail">' +
-				  esc( data.detail || data.carrier ) +
+				  esc( searchResultDetail( data ) ) +
 				  '</div>'
 				: '' ) +
 			'</div></div>'
@@ -1992,6 +2379,7 @@
 	// ---------------------------------------------------------------------
 
 	$( function () {
+		applyServerLabels();
 		SelectionController.init();
 		Recommendations.init();
 		MapModal.init();
@@ -2000,6 +2388,7 @@
 
 		// WC fires `updated_checkout` after every order-review fragment swap.
 		$( document.body ).on( 'updated_checkout', function () {
+			applyServerLabels();
 			SelectionController.onSynced();
 			MapModal.onSynced();
 		} );

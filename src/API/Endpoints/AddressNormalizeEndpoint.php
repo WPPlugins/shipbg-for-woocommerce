@@ -118,7 +118,7 @@ class AddressNormalizeEndpoint extends RestController {
 
 			return $this->success_response( $result );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		}
 	}
 }

@@ -127,7 +127,7 @@ class OptimizedSubFormRenderer {
 			echo '<label class="shipbg-optimized-subform__label" for="shipbg-fallback-office">';
 			echo \esc_html__( 'Preferred pickup office', 'shipbg-for-woocommerce' );
 			echo ' <abbr class="required" title="required">*</abbr></label>';
-			echo '<input type="text" id="shipbg-fallback-office" class="shipbg-optimized-subform__search" name="shipbg_pickup_point_name" autocomplete="off" value="' . \esc_attr( $pickup_point_name ) . '" placeholder="' . \esc_attr( \__( 'e.g. Sofia, Econt office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) ) . '" />';
+			echo '<input type="text" id="shipbg-fallback-office" class="shipbg-optimized-subform__search" name="shipbg_pickup_point_name" autocomplete="off" value="' . \esc_attr( $pickup_point_name ) . '" placeholder="' . \esc_attr( \__( 'e.g. Sofia, Econt Express office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ) ) . '" />';
 		} else {
 			echo '<label class="shipbg-optimized-subform__label" for="shipbg-pickup-select">';
 			echo \esc_html__( 'Choose a pickup point', 'shipbg-for-woocommerce' );
@@ -176,20 +176,13 @@ class OptimizedSubFormRenderer {
 	}
 
 	/**
-	 * Whether the given rate id encodes a pickup-style delivery type.
+	 * Whether the given rate is a pickup rate.
 	 *
 	 * @param  string $method_id  Rate id (no instance suffix).
 	 * @return bool
 	 */
 	private function is_pickup_kind( string $method_id ): bool {
-		if ( 0 !== strpos( $method_id, 'shipbg_' ) ) {
-			return false;
-		}
-
-		$parts         = explode( '_', $method_id );
-		$delivery_type = (string) end( $parts );
-
-		return in_array( $delivery_type, array( 'office', 'locker', 'postbox' ), true );
+		return ShipBGShippingMethod::is_pickup_rate( $method_id );
 	}
 
 	/**

@@ -81,10 +81,7 @@ class TrackingDisplay {
 		wp_localize_script(
 			'shipbg-rest-client',
 			'shipbg_rest',
-			array(
-				'base_url'   => rest_url( 'shipbg/v1/' ),
-				'rest_nonce' => wp_create_nonce( 'wp_rest' ),
-			)
+			\ShipBG\WooCommerce\API\Client::rest_script_data()
 		);
 
 		wp_enqueue_script(

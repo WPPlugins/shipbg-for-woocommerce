@@ -69,15 +69,6 @@
 				self.onCheckboxChange();
 			} );
 
-			// Bulk Create Shipments.
-			$( document ).on(
-				'click',
-				'#shipbg-bulk-create-shipments',
-				function ( e ) {
-					self.onCreateShipments( e );
-				}
-			);
-
 			// Bulk Generate Labels.
 			$( document ).on(
 				'click',
@@ -162,25 +153,14 @@
 			const checked = $( '.shipbg-order-checkbox:checked' );
 			const count = checked.length;
 
-			// Create Shipments: enabled when orders without shipments are selected.
-			let hasNoShipment = false;
 			let hasShipment = false;
 
 			checked.each( function () {
-				const $row = $( this ).closest( 'tr' );
-				const sid = $row.data( 'shipment-id' );
-
-				if ( sid ) {
+				if ( $( this ).closest( 'tr' ).data( 'shipment-id' ) ) {
 					hasShipment = true;
-				} else {
-					hasNoShipment = true;
 				}
 			} );
 
-			$( '#shipbg-bulk-create-shipments' ).prop(
-				'disabled',
-				count === 0 || ! hasNoShipment
-			);
 			$( '#shipbg-bulk-generate-labels' ).prop(
 				'disabled',
 				count === 0 || ! hasShipment
@@ -226,94 +206,6 @@
 			} );
 
 			return ids;
-		},
-
-		/**
-		 * Handle Create Shipments button click.
-		 *
-		 * Creates draft shipments for selected orders without shipments.
-		 * Processes sequentially via plugin REST endpoint.
-		 *
-		 * @param {Event} e Click event.
-		 * @return {void}
-		 */
-		onCreateShipments( e ) {
-			e.preventDefault();
-
-			const orderIds = [];
-
-			$( '.shipbg-order-checkbox:checked' ).each( function () {
-				const $row = $( this ).closest( 'tr' );
-				if ( ! $row.data( 'shipment-id' ) ) {
-					orderIds.push( parseInt( $( this ).val(), 10 ) );
-				}
-			} );
-
-			if ( orderIds.length === 0 ) {
-				this.showNotice( 'error', shipbgBulk.i18n.noOrdersSelected );
-				return;
-			}
-
-			if ( orderIds.length > this.batchLimit ) {
-				this.showNotice( 'error', shipbgBulk.i18n.batchLimitExceeded );
-				return;
-			}
-
-			const $btn = $( '#shipbg-bulk-create-shipments' );
-			$btn.prop( 'disabled', true );
-			$btn.find( '.shipbg-spinner' ).addClass( 'is-active' );
-			this.clearNotices();
-
-			const self = this;
-			let completed = 0;
-			let failed = 0;
-			const total = orderIds.length;
-
-			// Show progress panel for creation.
-			this.showProgress( 0, total );
-
-			// Process orders sequentially.
-			const processNext = function ( index ) {
-				if ( index >= total ) {
-					self.showNotice(
-						failed > 0 ? 'error' : 'success',
-						shipbgBulk.i18n.createComplete
-							.replace( '%1$d', completed )
-							.replace( '%2$d', failed )
-					);
-					$btn.prop( 'disabled', false );
-					$btn.find( '.shipbg-spinner' ).removeClass( 'is-active' );
-
-					if ( completed > 0 ) {
-						setTimeout( function () {
-							window.location.reload();
-						}, 2000 );
-					}
-					return;
-				}
-
-				$.ajax( {
-					url: shipbgBulk.restUrl + 'bulk/create-shipment',
-					method: 'POST',
-					contentType: 'application/json',
-					data: JSON.stringify( { order_id: orderIds[ index ] } ),
-					beforeSend( xhr ) {
-						xhr.setRequestHeader( 'X-WP-Nonce', shipbgBulk.nonce );
-					},
-				} )
-					.done( function () {
-						completed++;
-					} )
-					.fail( function () {
-						failed++;
-					} )
-					.always( function () {
-						self.updateProgress( completed + failed, total );
-						processNext( index + 1 );
-					} );
-			};
-
-			processNext( 0 );
 		},
 
 		/**
@@ -538,9 +430,10 @@
 			const orderMap = {};
 			$( '#shipbg-bulk-orders-table tbody tr' ).each( function () {
 				const sid = $( this ).data( 'shipment-id' );
-				const oid = $( this ).data( 'order-id' );
+				// attr(), not data(): the order number is a string.
+				const orderNumber = $( this ).attr( 'data-order-number' );
 				if ( sid ) {
-					orderMap[ String( sid ) ] = '#' + oid;
+					orderMap[ String( sid ) ] = '#' + orderNumber;
 				}
 			} );
 

@@ -5,6 +5,85 @@
  */
 
 /* Connection panel */
+.shipbg-general-settings {
+	max-width: 880px;
+	padding: 0 0 16px;
+}
+
+.shipbg-general-settings > h2 { margin: 28px 0 16px; font-size: 18px; }
+.shipbg-general-settings > h2:first-child { margin-top: 16px; }
+.shipbg-general-settings .form-table { display: block; margin: 0 0 24px; }
+.shipbg-general-settings .form-table tbody { display: block; }
+.shipbg-general-settings .form-table tr { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; }
+.shipbg-general-settings .form-table th { width: auto; padding: 16px 0; }
+.shipbg-general-settings .form-table td { min-width: 0; padding: 16px 0; }
+.shipbg-general-settings .form-table tr.shipbg-account-field,
+.shipbg-general-settings .form-table tr.shipbg-checkout-field { display: block; }
+.shipbg-general-settings .form-table input:not([type="checkbox"]):not([type="radio"]),
+.shipbg-general-settings .form-table select,
+.shipbg-general-settings .select2-container { max-width: 100%; }
+.shipbg-general-settings .shipbg-account-field > td,
+.shipbg-general-settings .shipbg-checkout-field > td { display: block; width: auto; padding: 0; }
+.shipbg-general-settings .shipbg-checkout-choices { margin-top: 0; }
+
+.shipbg-general-settings .shipbg-account-summary {
+	position: relative;
+	padding: 20px 120px 20px 24px;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	background: #fff;
+	color: #1d2327;
+}
+.shipbg-account-summary__identity { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.shipbg-account-summary__identity strong { min-width: 0; overflow-wrap: anywhere; }
+.shipbg-account-summary__details { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 0 20px; color: #50575e; overflow-wrap: anywhere; }
+.shipbg-account-summary__usage { margin: 8px 0 0 20px; }
+.shipbg-account-summary__links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0 0 20px; }
+.shipbg-account-summary__links a { display: inline-flex; align-items: center; min-height: 28px; }
+.shipbg-general-settings .shipbg-account-summary__disconnect { position: absolute; top: 20px; right: 24px; }
+.shipbg-account-summary__warning { margin: 12px 0 0; padding: 12px; border: 1px solid #dba617; background: #fcf9e8; }
+.shipbg-account-summary__warning p { margin: 0 0 6px; }
+.shipbg-account-summary__warning ul { margin: 6px 0 0 20px; list-style: disc; }
+.shipbg-account-summary__warning li { margin: 0 0 4px; }
+.shipbg-account-summary__warning > :last-child { margin-bottom: 0; }
+
+.shipbg-account-dialog {
+	box-sizing: border-box;
+	width: min(440px, calc(100% - 32px));
+	max-height: calc(100dvh - 48px);
+	padding: 24px;
+	border: 1px solid #8c8f94;
+	border-radius: 6px;
+	background: #fff;
+	color: #1d2327;
+}
+.shipbg-account-dialog::backdrop { background: rgb(29 35 39 / 55%); }
+.shipbg-account-dialog h2 { margin: 0 0 12px; }
+.shipbg-account-dialog p { font-size: 14px; line-height: 1.5; }
+.shipbg-account-dialog__actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.shipbg-account-dialog__actions .button { min-height: 44px; padding: 0 16px; }
+.shipbg-account-dialog__actions .shipbg-account-dialog__confirm { color: #b32d2e; border-color: #b32d2e; background: #fff; }
+.shipbg-account-dialog button:focus-visible,
+.shipbg-account-summary button:focus-visible { outline: 2px solid #2271b1; outline-offset: 3px; }
+.shipbg-connection-feedback { padding: 8px 12px; border: 1px solid #c3c4c7; background: #f6f7f7; margin-top: 12px; }
+.shipbg-connection-feedback--error { border-color: #d63638; background: #fcf0f1; }
+.shipbg-connection-feedback[hidden] { display: none; }
+.shipbg-connection-feedback p { margin: 0; }
+
+@media (max-width: 782px) {
+	.shipbg-general-settings .form-table tr { grid-template-columns: minmax(0, 1fr); gap: 0; }
+	.shipbg-general-settings .form-table th { width: auto; padding: 12px 0 4px; }
+	.shipbg-general-settings .form-table td { padding: 4px 0 16px; }
+	.shipbg-general-settings .shipbg-account-field > td,
+	.shipbg-general-settings .shipbg-checkout-field > td { padding: 0; }
+	.shipbg-general-settings .shipbg-account-summary { padding: 16px 104px 16px 16px; }
+	.shipbg-general-settings .shipbg-account-summary__disconnect { top: 16px; right: 16px; }
+	.shipbg-account-summary__details,
+	.shipbg-account-summary__usage,
+	.shipbg-account-summary__links { margin-left: 0; }
+	.shipbg-account-summary__links a { min-height: 44px; }
+}
+
 .shipbg-connection-panel {
 	background: #fff;
 	border: 1px solid #c3c4c7;
@@ -76,19 +155,8 @@
 }
 
 /* Credential inputs */
-.shipbg-connection-panel__credentials .regular-text {
-	min-width: 300px;
-}
 
 /* Info table when connected */
-.shipbg-connection-panel__info th {
-	width: 120px;
-	padding: 6px 10px 6px 0;
-}
-
-.shipbg-connection-panel__info td {
-	padding: 6px 10px;
-}
 
 /* Actions row */
 .shipbg-connection-panel__actions {
@@ -97,10 +165,6 @@
 
 .shipbg-connection-panel .notice.inline {
 	margin: 12px 0 0;
-}
-
-.shipbg-wizard-cta {
-	margin-top: 12px;
 }
 
 .shipbg-setup-required {
@@ -128,22 +192,7 @@
 }
 
 /* Account details (moved from inline styles in Settings.php) */
-.shipbg-account-details { margin: 12px 0; }
-.shipbg-account-row { display: flex; align-items: center; padding: 6px 0; }
-.shipbg-account-label { width: 120px; font-weight: 600; color: #1d2327; }
-.shipbg-account-value { flex: 1; }
-.shipbg-account-value code { font-size: 13px; }
-.shipbg-plan-badge {
-	display: inline-block;
-	padding: 2px 10px;
-	border-radius: 10px;
-	font-size: 12px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.5px;
-}
-.shipbg-plan-badge--pro { background: #dbeafe; color: #1e40af; }
-.shipbg-plan-badge--free { background: #f3f4f6; color: #6b7280; }
+
 .shipbg-usage { display: flex; align-items: center; gap: 8px; }
 .shipbg-usage__bar {
 	width: 120px;
@@ -161,57 +210,8 @@
 .shipbg-usage__fill--warning { background: #f59e0b; }
 .shipbg-usage__fill--critical { background: #ef4444; }
 .shipbg-usage__text { font-size: 13px; color: #6b7280; }
-.shipbg-account-actions { margin-top: 16px; display: flex; align-items: center; gap: 12px; }
-.shipbg-upgrade-notice {
-	margin: 14px 0 4px;
-	padding: 12px 16px;
-	border-radius: 6px;
-	display: flex;
-	align-items: flex-start;
-	gap: 10px;
-	font-size: 13px;
-	line-height: 1.5;
-	background: #f0f6fc;
-	border: 1px solid #c3d4e6;
-	color: #1d2327;
-}
-.shipbg-upgrade-notice__icon {
-	flex-shrink: 0;
-	width: 18px;
-	height: 18px;
-	margin-top: 1px;
-	color: #2271b1;
-}
-.shipbg-upgrade-notice__body { flex: 1; }
-.shipbg-upgrade-notice__text { margin: 0; }
-.shipbg-upgrade-notice__cta {
-	display: inline-block;
-	margin-top: 8px;
-	padding: 5px 14px;
-	font-size: 12px;
-	font-weight: 600;
-	text-decoration: none;
-	border-radius: 4px;
-	background: #2271b1;
-	color: #fff;
-	transition: background 0.15s;
-}
-.shipbg-upgrade-notice__cta:hover {
-	background: #135e96;
-	color: #fff;
-}
 
 /* API URL test button and status */
-.shipbg-api-url-test {
-	margin-top: 8px;
-	display: flex;
-	align-items: center;
-	gap: 12px;
-}
-
-.shipbg-api-url-test .button {
-	flex-shrink: 0;
-}
 
 .shipbg-test-status {
 	font-size: 13px;
@@ -236,100 +236,13 @@
 	border: 1px solid #d63638;
 }
 
-.shipbg-concierge-offer.notice {
-	display: flex;
-	align-items: flex-start;
-	flex-direction: column;
-	gap: 12px;
-	max-width: 760px;
-	margin: 0 0 18px;
-	padding: 12px 44px 12px 14px;
-	border-left-color: #72aee6;
-	position: relative;
-}
-
-.shipbg-step-card .shipbg-concierge-offer {
-	max-width: none;
-	margin: 16px 0 20px;
-}
-
-.shipbg-concierge-offer.notice.is-pending {
-	border-left-color: #00a32a;
-}
-
-.shipbg-concierge-offer__content {
-	min-width: 0;
-}
-
-.shipbg-concierge-offer__content strong {
-	display: block;
-	margin: 0 0 4px;
-	color: #151c28;
-	font-size: 14px;
-	line-height: 1.35;
-}
-
-.shipbg-concierge-offer__content p,
-.shipbg-concierge-offer__message {
-	margin: 0;
-	color: #50575e;
-	font-size: 13px;
-	line-height: 1.45;
-}
-
-.shipbg-concierge-offer__actions {
-	display: flex;
-	align-items: center;
-	justify-content: flex-start;
-	gap: 8px;
-}
-
-.shipbg-concierge-offer__message {
-	flex-basis: 100%;
-}
-
-.shipbg-concierge-offer__message.is-error {
-	color: #b32d2e;
-}
-
-.shipbg-concierge-modal.wc-backbone-modal .wc-backbone-modal-content {
-	width: 560px;
-	max-width: calc(100vw - 48px);
-}
-
-.shipbg-concierge-modal__intro {
-	margin: 0 0 16px;
-}
-
-.shipbg-concierge-modal__field {
-	margin: 0 0 16px;
-}
-
-.shipbg-concierge-modal__field label {
-	display: block;
-	margin: 0 0 6px;
-	font-weight: 600;
-}
-
-.shipbg-concierge-modal__field input.large-text {
-	width: 100%;
-	margin: 0;
-}
-
-.shipbg-concierge-modal__field .description {
-	display: block;
-	margin-top: 6px;
-}
-
-.shipbg-concierge-modal__message {
-	margin: 0 0 16px;
-}
+.shipbg-concierge-dialog { width: min(560px, calc(100% - 32px)); }
+.shipbg-concierge-dialog__field { margin: 0 0 16px; }
+.shipbg-concierge-dialog__field label { display: block; margin: 0 0 6px; font-weight: 600; }
+.shipbg-concierge-dialog__field input { width: 100%; margin: 0; }
+.shipbg-concierge-dialog__field .description { display: block; margin-top: 6px; }
 
 @media (max-width: 782px) {
-	.shipbg-concierge-offer__actions {
-		flex-wrap: wrap;
-	}
-
 	/* Modal */
 	#shipbg-rule-modal-inner, .shipbg-modal-inner {
 		min-width: unset !important;

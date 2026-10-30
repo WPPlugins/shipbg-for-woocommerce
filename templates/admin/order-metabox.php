@@ -19,6 +19,8 @@
  * @var bool      $payer_locked Whether there is nothing to collect on delivery (transport payer locked to the sender).
  * @var bool      $pricing_rule_rate Whether the stored quote was priced by a pricing rule (locks only `transport_payer` fields to the sender).
  * @var string    $editable_cod_error Feature lookup error shown to the merchant.
+ * @var bool      $speedy_fiscal_receipt_enabled Whether the backend enabled the Speedy fiscal receipt for this integration.
+ * @var string    $speedy_fiscal_receipt_error Speedy fiscal receipt feature lookup error shown to the merchant.
  * @var array     $shipment Shipment data (id, tracking_code, label_url, carrier, service_type, status, rate_amount, rate_currency).
  * @var array      $tracking       Tracking data (events, status).
  * @var array      $return         Return data (id, tracking_code, label_url).
@@ -29,12 +31,7 @@ use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
 
 defined( 'ABSPATH' ) || exit;
 
-$service_types = array(
-	'door_to_door'     => __( 'Door to Door', 'shipbg-for-woocommerce' ),
-	'door_to_office'   => __( 'Door to Office', 'shipbg-for-woocommerce' ),
-	'office_to_door'   => __( 'Office to Door', 'shipbg-for-woocommerce' ),
-	'office_to_office' => __( 'Office to Office', 'shipbg-for-woocommerce' ),
-);
+$service_types = \ShipBG\WooCommerce\Shipping\ServiceType::labels();
 
 // Reasoning lives with the constant. The cancel link is additionally gated to
 // the draft/label_generated states below, so a shipment must exist here.
@@ -116,7 +113,8 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							if ( ! $is_configured ) {
 								$suffix = ' — ' . __( 'Not configured', 'shipbg-for-woocommerce' );
 							} elseif ( $is_sandbox ) {
-								$suffix = ' — ' . __( 'Sandbox', 'shipbg-for-woocommerce' );
+								// "Test" as in the setup wizard's environment choice.
+								$suffix = ' — ' . __( 'Test', 'shipbg-for-woocommerce' );
 							}
 							?>
 							<option value="<?php echo esc_attr( $slug ); ?>"
@@ -139,6 +137,20 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'root', 'service_type', $is_create, array( 'required' => 'required' ) ),
 					)
 				);
+				if ( ! empty( $service_select ) ) {
+					// Holds the customer's service; order-metabox.js lists the others on first focus.
+					woocommerce_wp_select(
+						array(
+							'id'                => 'shipbg-service',
+							'name'              => 'shipbg_service',
+							'label'             => esc_html__( 'Service', 'shipbg-for-woocommerce' ) . ' <span class="required">*</span>',
+							'value'             => (string) ( $defaults['service_code'] ?? '' ),
+							'options'           => array_column( $service_options ?? array(), 'label', 'value' ),
+							'class'             => 'short',
+							'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'root', 'service', $is_create, array( 'required' => 'required' ) ),
+						)
+					);
+				}
 				?>
 				<input type="hidden" id="shipbg-service-code" name="shipbg_service_code" data-shipbg-scope="root" data-shipbg-key="service_code" value="<?php echo esc_attr( $defaults['service_code'] ?? '' ); ?>" />
 			</div>
@@ -195,19 +207,19 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-weight',
 						'name'              => 'shipbg_weight',
-						'type'              => 'number',
+						'type'              => 'text',
 						/* translators: %s: weight unit */
 						'label'             => sprintf( esc_html__( 'Weight (%s)', 'shipbg-for-woocommerce' ), esc_html( $shipbg_weight_unit ) ) . ' <span class="required">*</span>',
-						'value'             => (string) $defaults['weight'],
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $defaults['weight'] ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'parcel',
 							'weight',
 							$is_create,
 							array(
-								'step'     => '0.01',
-								'min'      => '0.01',
-								'required' => 'required',
+								'inputmode'    => 'decimal',
+								'autocomplete' => 'off',
+								'required'     => 'required',
 							)
 						),
 					)
@@ -235,18 +247,18 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-length',
 						'name'              => 'shipbg_length',
-						'type'              => 'number',
+						'type'              => 'text',
 						/* translators: %s: dimension unit */
 						'label'             => sprintf( esc_html__( 'Length (%s)', 'shipbg-for-woocommerce' ), esc_html( $shipbg_dim_unit ) ),
-						'value'             => (string) $defaults['length'],
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $defaults['length'] ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'parcel',
 							'length',
 							$is_create,
 							array(
-								'step' => '0.1',
-								'min'  => '0',
+								'inputmode'    => 'decimal',
+								'autocomplete' => 'off',
 							)
 						),
 					)
@@ -255,18 +267,18 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-width',
 						'name'              => 'shipbg_width',
-						'type'              => 'number',
+						'type'              => 'text',
 						/* translators: %s: dimension unit */
 						'label'             => sprintf( esc_html__( 'Width (%s)', 'shipbg-for-woocommerce' ), esc_html( $shipbg_dim_unit ) ),
-						'value'             => (string) $defaults['width'],
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $defaults['width'] ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'parcel',
 							'width',
 							$is_create,
 							array(
-								'step' => '0.1',
-								'min'  => '0',
+								'inputmode'    => 'decimal',
+								'autocomplete' => 'off',
 							)
 						),
 					)
@@ -275,18 +287,18 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-height',
 						'name'              => 'shipbg_height',
-						'type'              => 'number',
+						'type'              => 'text',
 						/* translators: %s: dimension unit */
 						'label'             => sprintf( esc_html__( 'Height (%s)', 'shipbg-for-woocommerce' ), esc_html( $shipbg_dim_unit ) ),
-						'value'             => (string) $defaults['height'],
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $defaults['height'] ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'parcel',
 							'height',
 							$is_create,
 							array(
-								'step' => '0.1',
-								'min'  => '0',
+								'inputmode'    => 'decimal',
+								'autocomplete' => 'off',
 							)
 						),
 					)
@@ -307,7 +319,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 
 			<div class="options_group">
 				<?php
-				$shipbg_is_cod_order = apply_filters( 'shipbg_is_cod_order', 'cod' === $order->get_payment_method(), $order );
+				$shipbg_is_cod_order = \ShipBG\WooCommerce\Shipping\CODHandler::is_cod_order( $order );
 				if ( '' !== $editable_cod_error && $shipbg_is_cod_order ) {
 					echo '<p class="shipbg-notice shipbg-notice--error" role="alert">' . esc_html( $editable_cod_error ) . '</p>';
 				}
@@ -316,9 +328,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						array(
 							'id'                => 'shipbg-cod-amount',
 							'name'              => 'shipbg_cod_amount',
-							'type'              => 'number',
+							'type'              => 'text',
 							'label'             => esc_html__( 'COD Amount', 'shipbg-for-woocommerce' ),
-							'value'             => (string) $defaults['cod_amount'],
+							'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( (string) $defaults['cod_amount'] ),
 							'description'       => esc_html__( 'Leave blank to calculate the collected amount automatically from the order total, pricing rules, paid amount, and carrier payer settings. Enter a value to send that exact amount to the carrier.', 'shipbg-for-woocommerce' ),
 							'desc_tip'          => true,
 							'class'             => 'short',
@@ -327,8 +339,8 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 								'cod_amount',
 								$is_create,
 								array(
-									'step' => '0.01',
-									'min'  => '0.01',
+									'inputmode'    => 'decimal',
+									'autocomplete' => 'off',
 								)
 							),
 						)
@@ -338,17 +350,17 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-declared-value',
 						'name'              => 'shipbg_declared_value',
-						'type'              => 'number',
+						'type'              => 'text',
 						'label'             => esc_html__( 'Declared Value', 'shipbg-for-woocommerce' ),
-						'value'             => (string) $defaults['declared_value'],
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( (string) $defaults['declared_value'] ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'options',
 							'declared_value',
 							$is_create,
 							array(
-								'step' => '0.01',
-								'min'  => '0',
+								'inputmode'    => 'decimal',
+								'autocomplete' => 'off',
 							)
 						),
 					)
@@ -530,8 +542,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 		// The Speedy sender-office override is only relevant when the sender side is an office.
 		$sender_office_visible = in_array( $defaults['service_type'] ?? '', array( 'office_to_office', 'office_to_door' ), true );
 
-		$metabox_saved    = isset( $defaults['metabox_saved'] ) && is_array( $defaults['metabox_saved'] ) ? $defaults['metabox_saved'] : array();
-		$carrier_sections = array(
+		$sameday_manifest_defaults = isset( $defaults['sameday_defaults'] ) && is_array( $defaults['sameday_defaults'] ) ? $defaults['sameday_defaults'] : array();
+		$metabox_saved             = isset( $defaults['metabox_saved'] ) && is_array( $defaults['metabox_saved'] ) ? $defaults['metabox_saved'] : array();
+		$carrier_sections          = array(
 			'speedy'  => array(
 				'section_id'  => 'shipbg-speedy-section',
 				'defaults'    => $speedy_defaults,
@@ -568,20 +581,41 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				'skip'       => array( 'content', 'insurance' ),
 				'no_recalc'  => true,
 			),
+			// Sameday's per-shipment `order.*` inputs are hand-rendered below; what its manifest
+			// offers on the metabox (the label size) is rendered inside that one section.
+			'sameday' => array(
+				'section_id'  => 'shipbg-sameday-section',
+				'render_into' => 'shipbg-sameday-section',
+				'defaults'    => $sameday_manifest_defaults,
+				'no_recalc'   => true,
+			),
 			'direx'   => array(
 				'section_id' => 'shipbg-direx-customs-section',
 				'defaults'   => $direx_defaults,
-				'skip'       => array( 'content', 'insurance' ),
+				// 'cod_method' joins the bespoke set: its options load from the
+				// Direx account via loadDirexCodMethods() into the hand-rendered
+				// select; the loop copy would render an empty duplicate (#415).
+				'skip'       => array( 'content', 'insurance', 'cod_method' ),
 				'no_recalc'  => true,
 			),
 		);
 
+		// Fields a carrier's manifest offers inside a section that is hand-rendered further down, keyed by that section's id.
+		$section_html_for = array();
 		foreach ( $carrier_sections as $section_slug => $section_cfg ) :
 			$section_entry    = isset( $carrier_entries[ $section_slug ] ) && is_array( $carrier_entries[ $section_slug ] ) ? $carrier_entries[ $section_slug ] : array();
 			$section_bag      = $section_cfg['defaults'];
 			$section_renderer = new \ShipBG\WooCommerce\Admin\CarrierFieldRenderer( $section_slug );
 			?>
+			<?php
+			if ( empty( $section_cfg['render_into'] ) ) :
+				?>
 		<div id="<?php echo esc_attr( $section_cfg['section_id'] ); ?>" class="options_group shipbg-carrier-section" data-carrier="<?php echo esc_attr( $section_slug ); ?>" style="display:none;">
+				<?php
+		else :
+			ob_start();
+		endif;
+		?>
 			<?php
 			foreach ( \ShipBG\WooCommerce\Admin\CarrierFieldRegistry::for_surface( $section_entry, 'metabox' ) as $section_field ) {
 				$wire = (string) ( $section_field['wire_key'] ?? $section_field['key'] );
@@ -618,7 +652,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					$section_field['wire_key'] = $dom_key;
 				}
 
-				$field_html = $section_renderer->render( $section_field, 'metabox', $value, $is_create );
+				$field_html = $section_renderer->render( $section_field, $value, $is_create );
 				if ( isset( $section_cfg['wrap'][ $wire ] ) ) {
 					$field_html = sprintf(
 						'<div class="%s" style="%s">%s</div>',
@@ -628,6 +662,27 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					);
 				}
 				echo $field_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- renderer escapes internally
+			}
+
+			if ( 'speedy' === $section_slug && $shipbg_is_cod_order ) {
+				if ( '' !== $speedy_fiscal_receipt_error ) {
+					echo '<p class="shipbg-notice shipbg-notice--error" role="alert">' . esc_html( $speedy_fiscal_receipt_error ) . '</p>';
+				}
+				if ( $speedy_fiscal_receipt_enabled ) {
+					// The receipt does not change the rate, so ticking it must not
+					// require a recalculation before Create.
+					woocommerce_wp_checkbox(
+						array(
+							'id'                => 'shipbg-speedy-fiscal-receipt',
+							'name'              => 'shipbg_speedy_fiscal_receipt',
+							'label'             => esc_html__( 'Speedy fiscal receipt', 'shipbg-for-woocommerce' ),
+							'description'       => esc_html__( 'Speedy issues the cash register receipt for the amount it collects: one line per product and fee, and a delivery line when the delivery is in the cash on delivery.', 'shipbg-for-woocommerce' ),
+							'value'             => ! empty( $speedy_defaults['fiscal_receipt'] ) ? 'yes' : 'no',
+							'cbvalue'           => 'yes',
+							'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:speedy', 'fiscal_receipt', $is_create, array( 'data-shipbg-no-recalc' => '1' ) ),
+						)
+					);
+				}
 			}
 
 			if ( 'postone' === $section_slug ) :
@@ -709,9 +764,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-postone-unit-value',
 						'name'              => 'shipbg_postone_unit_value',
-						'type'              => 'number',
+						'type'              => 'text',
 						'label'             => esc_html__( 'Unit Value', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $postone_defaults['unit_value'] ?? '' ),
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $postone_defaults['unit_value'] ?? '' ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:postone',
@@ -719,7 +774,8 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							$is_create,
 							array(
 								'data-shipbg-no-recalc' => '1',
-								'step'                  => '0.01',
+								'inputmode'             => 'decimal',
+								'autocomplete'          => 'off',
 							)
 						),
 					)
@@ -747,9 +803,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-postone-external-shipping-cost',
 						'name'              => 'shipbg_postone_external_shipping_cost',
-						'type'              => 'number',
+						'type'              => 'text',
 						'label'             => esc_html__( 'External Shipping Cost', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $postone_defaults['external_shipping_cost'] ?? '' ),
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $postone_defaults['external_shipping_cost'] ?? '' ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:postone',
@@ -757,8 +813,8 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							$is_create,
 							array(
 								'data-shipbg-no-recalc' => '1',
-								'step'                  => '0.01',
-								'min'                   => '0',
+								'inputmode'             => 'decimal',
+								'autocomplete'          => 'off',
 							)
 						),
 					)
@@ -850,9 +906,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-direx-unit-value',
 						'name'              => 'shipbg_direx_unit_value',
-						'type'              => 'number',
+						'type'              => 'text',
 						'label'             => esc_html__( 'Unit Value', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $direx_defaults['unit_value'] ?? '' ),
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $direx_defaults['unit_value'] ?? '' ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:direx',
@@ -860,7 +916,8 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							$is_create,
 							array(
 								'data-shipbg-no-recalc' => '1',
-								'step'                  => '0.01',
+								'inputmode'             => 'decimal',
+								'autocomplete'          => 'off',
 							)
 						),
 					)
@@ -888,9 +945,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					array(
 						'id'                => 'shipbg-direx-external-shipping-cost',
 						'name'              => 'shipbg_direx_external_shipping_cost',
-						'type'              => 'number',
+						'type'              => 'text',
 						'label'             => esc_html__( 'External Shipping Cost', 'shipbg-for-woocommerce' ),
-						'value'             => (string) ( $direx_defaults['external_shipping_cost'] ?? '' ),
+						'value'             => \ShipBG\WooCommerce\Services\Money::to_merchant_display( \ShipBG\WooCommerce\Services\Money::number_to_string( $direx_defaults['external_shipping_cost'] ?? '' ) ),
 						'class'             => 'short',
 						'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs(
 							'carrier:direx',
@@ -898,16 +955,22 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							$is_create,
 							array(
 								'data-shipbg-no-recalc' => '1',
-								'step'                  => '0.01',
-								'min'                   => '0',
+								'inputmode'             => 'decimal',
+								'autocomplete'          => 'off',
 							)
 						),
 					)
 				);
 			endif;
 			?>
-		</div>
 			<?php
+			if ( empty( $section_cfg['render_into'] ) ) :
+				?>
+		</div>
+				<?php
+		else :
+			$section_html_for[ $section_cfg['render_into'] ] = (string) ob_get_clean();
+		endif;
 		endforeach;
 		?>
 
@@ -919,7 +982,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 			replace. Do NOT delete or fold into the manifest loop — that would
 			drop seven real merchant inputs.
 		-->
-		<?php $sameday_defaults = isset( $defaults['sameday_defaults'] ) && is_array( $defaults['sameday_defaults'] ) ? $defaults['sameday_defaults'] : array(); ?>
+		<?php $sameday_defaults = $sameday_manifest_defaults; ?>
 		<div id="shipbg-sameday-section" class="options_group shipbg-carrier-section" data-carrier="sameday" style="display:none;">
 			<?php
 			// Empty is load-bearing: it means "no override", which is exactly
@@ -1017,6 +1080,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					'custom_attributes' => \ShipBG\WooCommerce\Admin\MetaboxField::attrs( 'carrier:sameday', 'order.locker_last_mile', $is_create ),
 				)
 			);
+			echo $section_html_for['shipbg-sameday-section']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the field renderer escapes internally
 			?>
 		</div>
 
@@ -1055,16 +1119,6 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							<?php
 							$carrier_name = isset( $carriers[ $shipment['carrier'] ] ) ? $carriers[ $shipment['carrier'] ] : $shipment['carrier'];
 							echo esc_html( $carrier_name );
-							?>
-						</dd>
-					<?php endif; ?>
-
-					<?php if ( ! empty( $shipment['service_type'] ) ) : ?>
-						<dt><?php esc_html_e( 'Service', 'shipbg-for-woocommerce' ); ?></dt>
-						<dd>
-							<?php
-							$service_label = isset( $service_types[ $shipment['service_type'] ] ) ? $service_types[ $shipment['service_type'] ] : $shipment['service_type'];
-							echo esc_html( $service_label );
 							?>
 						</dd>
 					<?php endif; ?>

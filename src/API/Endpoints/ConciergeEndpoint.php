@@ -44,12 +44,12 @@ class ConciergeEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'show' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'manage_settings' ),
 				),
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'store' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'manage_settings' ),
 					'args'                => array(
 						'source'            => array(
 							'required'          => true,
@@ -70,6 +70,11 @@ class ConciergeEndpoint extends RestController {
 							'required'          => false,
 							'type'              => 'string',
 							'sanitize_callback' => array( $this, 'sanitize_contact_phone' ),
+						),
+						'message'           => array(
+							'required'          => false,
+							'type'              => 'string',
+							'sanitize_callback' => 'sanitize_text_field',
 						),
 					),
 				),
@@ -97,7 +102,7 @@ class ConciergeEndpoint extends RestController {
 		try {
 			return $this->success_response( $client->get( '/onboarding/concierge' ) );
 		} catch ( ApiException $exception ) {
-			return $this->handle_api_exception( $exception );
+			return $this->problem_response( $exception );
 		}
 	}
 
@@ -119,9 +124,6 @@ class ConciergeEndpoint extends RestController {
 		}
 
 		$selected = $request->get_param( 'selected_carriers' );
-		if ( ! is_array( $selected ) || array() === $selected ) {
-			$selected = get_option( 'shipbg_wizard_selected_carriers', array() );
-		}
 		$selected = is_array( $selected )
 			? CarrierService::filter_available_carriers( array_map( array( $this, 'sanitize_slug' ), $selected ) )
 			: array();
@@ -141,13 +143,19 @@ class ConciergeEndpoint extends RestController {
 			$payload['contact_phone'] = $contact_phone;
 		}
 
+		$message = sanitize_text_field( (string) $request->get_param( 'message' ) );
+
+		if ( '' !== $message ) {
+			$payload['message'] = $message;
+		}
+
 		try {
 			$response = $client->post(
 				'/onboarding/concierge',
 				$payload
 			);
 		} catch ( ApiException $exception ) {
-			return $this->handle_api_exception( $exception );
+			return $this->problem_response( $exception );
 		}
 
 		return $this->success_response( $response, 201 );

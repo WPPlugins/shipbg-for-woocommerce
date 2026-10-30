@@ -8,6 +8,7 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\Money;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -129,10 +130,12 @@ class ClassicCheckoutHandler {
 
 		wp_enqueue_style( 'shipbg-checkout', $plugin_url . 'assets/css/frontend/checkout.css', array(), $css_ver );
 
+		self::register_extend_script();
+
 		wp_enqueue_script(
 			'shipbg-classic-checkout',
 			$plugin_url . 'assets/js/checkout/classic-checkout.js',
-			array( 'jquery', 'wc-checkout', 'leaflet', 'leaflet-oms' ),
+			array( 'jquery', 'wc-checkout', 'leaflet', 'leaflet-oms', 'shipbg-extend' ),
 			$js_ver,
 			true
 		);
@@ -154,8 +157,26 @@ class ClassicCheckoutHandler {
 					'thousand' => get_option( 'woocommerce_price_thousand_sep', ',' ),
 				),
 				'carrier_icons'     => $this->get_carrier_icons(),
+				'carrier_names'     => CarrierService::CARRIERS,
 				'labels'            => $this->get_js_labels(),
 			)
+		);
+	}
+
+	/**
+	 * Register the shared checkout extensibility helper (DOM events and
+	 * `shipbg.checkout.*` wp.hooks filters) used by every JS checkout surface.
+	 *
+	 * @return void
+	 */
+	public static function register_extend_script(): void {
+		$file = plugin_dir_path( SHIPBG_PLUGIN_FILE ) . 'assets/js/utils/extensibility.js';
+		wp_register_script(
+			'shipbg-extend',
+			plugin_dir_url( SHIPBG_PLUGIN_FILE ) . 'assets/js/utils/extensibility.js',
+			array( 'wp-hooks' ),
+			file_exists( $file ) ? (string) filemtime( $file ) : SHIPBG_VERSION,
+			true
 		);
 	}
 
@@ -235,11 +256,18 @@ class ClassicCheckoutHandler {
 		$recommendations    = $this->build_recommendations( $delivery_options, $delivery_type, $selected_option_id );
 		$selected_option_id = $this->default_selection_from_recommendations( $recommendations, $delivery_type, $selected_option_id );
 
+		// The served contract stays in session for the gating; the page gets it
+		// only from 2026-10-28 on, where classic-checkout.js reads it.
+		$rendered_options = $delivery_options;
+		if ( ! ServiceSelectionContract::lists_every_service( $delivery_options ) ) {
+			unset( $rendered_options[ ServiceSelectionContract::VERSION_KEY ] );
+		}
+
 		wc_get_template(
 			'checkout/pickup-point-selector.php',
 			array(
 				'delivery_type'      => $delivery_type,
-				'delivery_options'   => $delivery_options,
+				'delivery_options'   => $rendered_options,
 				'selected_option_id' => $selected_option_id,
 				'is_shipbg_chosen'   => $is_shipbg_chosen,
 				'has_home'           => $has_home,
@@ -778,6 +806,9 @@ class ClassicCheckoutHandler {
 		if ( '' === $carrier || '' === $point_id ) {
 			return null;
 		}
+		// From contract 2026-10-28 on the selection names a carrier service too
+		// (empty in the JS synthetic composite, which then matches any service).
+		$service_code = ServiceSelectionContract::lists_every_service( $delivery_options ) ? (string) $parts[1] : '';
 
 		foreach ( array( 'pickup_options', 'home_options' ) as $group ) {
 			if ( empty( $delivery_options[ $group ] ) || ! is_array( $delivery_options[ $group ] ) ) {
@@ -791,6 +822,9 @@ class ClassicCheckoutHandler {
 					continue;
 				}
 				if ( (string) ( $option['pickup_point_id'] ?? '' ) !== $point_id ) {
+					continue;
+				}
+				if ( '' !== $service_code && (string) ( $option['service_code'] ?? '' ) !== $service_code ) {
 					continue;
 				}
 				return $option;
@@ -828,6 +862,7 @@ class ClassicCheckoutHandler {
 		$picks           = array();
 		$picked_ids      = array();
 		$picked_carriers = array();
+		$per_service     = ServiceSelectionContract::lists_every_service( $delivery_options );
 
 		foreach ( $pool as $option ) {
 			if ( ! is_array( $option ) || empty( $option['id'] ) || isset( $picked_ids[ (string) $option['id'] ] ) ) {
@@ -835,7 +870,9 @@ class ClassicCheckoutHandler {
 			}
 
 			$carrier = isset( $option['carrier'] ) ? (string) $option['carrier'] : '';
-			if ( '' === $carrier || isset( $picked_carriers[ $carrier ] ) ) {
+			// From contract 2026-10-28 on every carrier service gets its own card.
+			$slot = $this->recommendation_slot( $option, $per_service );
+			if ( '' === $carrier || isset( $picked_carriers[ $slot ] ) ) {
 				continue;
 			}
 
@@ -843,25 +880,75 @@ class ClassicCheckoutHandler {
 				$option['_shipbg_tag'] = (string) $option['tag'];
 			}
 
-			$picks[]                              = $option;
+			$picks[ $slot ]                       = $this->name_service_card( $option, $per_service, $delivery_type, $pool );
 			$picked_ids[ (string) $option['id'] ] = true;
-			$picked_carriers[ $carrier ]          = true;
+			$picked_carriers[ $slot ]             = true;
 		}
 
-		// Pin the user's custom selection at the top when it isn't already
-		// represented (e.g. they picked a Speedy office that isn't the
-		// cheapest Speedy option we surfaced).
+		// Show the user's custom selection when it isn't already represented
+		// (e.g. they picked a Speedy office that isn't the cheapest Speedy
+		// option we surfaced): pinned at the top as an extra card, or from
+		// contract 2026-10-28 on in place of its service's card.
 		if ( '' !== $selected_option_id && ! isset( $picked_ids[ $selected_option_id ] ) ) {
 			foreach ( $pool as $option ) {
 				if ( is_array( $option ) && isset( $option['id'] ) && (string) $option['id'] === $selected_option_id ) {
 					$option['_shipbg_tag'] = 'selected';
-					array_unshift( $picks, $option );
+					if ( $per_service ) {
+						$picks[ $this->recommendation_slot( $option, true ) ] = $this->name_service_card( $option, true, $delivery_type, $pool );
+					} else {
+						$picks = array( 'selected' => $option ) + $picks;
+					}
 					break;
 				}
 			}
 		}
 
-		return $picks;
+		return array_values( $picks );
+	}
+
+	/**
+	 * Recommendation slot of an option: its carrier, from contract 2026-10-28 on its carrier service.
+	 *
+	 * @param  array<string, mixed> $option      Backend option.
+	 * @param  bool                 $per_service Whether every carrier service gets its own card.
+	 * @return string
+	 */
+	private function recommendation_slot( array $option, bool $per_service ): string {
+		$carrier = isset( $option['carrier'] ) ? (string) $option['carrier'] : '';
+
+		return $per_service ? $carrier . ':' . (string) ( $option['service_code'] ?? '' ) : $carrier;
+	}
+
+	/**
+	 * Set the card name (`_shipbg_name`) of a carrier service card from contract 2026-10-28 on.
+	 *
+	 * Address cards of a service the merchant named (`checkout_name`) carry the
+	 * backend checkout_label. Pickup cards name the service only where the
+	 * carrier offers several at that office. Any other card keeps the name it
+	 * had before 2026-10-28.
+	 *
+	 * @param  array<string, mixed> $option        Backend option.
+	 * @param  bool                 $per_service   Whether every carrier service gets its own card.
+	 * @param  string               $delivery_type 'pickup' | 'address'.
+	 * @param  array<int, mixed>    $pool          Options of that delivery type.
+	 * @return array<string, mixed>
+	 */
+	private function name_service_card( array $option, bool $per_service, string $delivery_type, array $pool ): array {
+		if ( ! $per_service ) {
+			return $option;
+		}
+
+		$named = isset( $option['checkout_name'] ) && is_string( $option['checkout_name'] ) && '' !== trim( $option['checkout_name'] );
+		if ( 'pickup' === $delivery_type ) {
+			$name = ServiceSelectionContract::pickup_service_label( $option, $pool );
+		} else {
+			$name = $named ? (string) ( $option['checkout_label'] ?? '' ) : '';
+		}
+		if ( '' !== $name ) {
+			$option['_shipbg_name'] = $name;
+		}
+
+		return $option;
 	}
 
 	/**

@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 defined( 'ABSPATH' ) || exit;
 
+use ShipBG\WooCommerce\Core\Capabilities;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Services\CarrierService;
@@ -83,7 +84,7 @@ class CarrierRoutingPage {
 	 * @return void
 	 */
 	public function render_page(): void {
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! Capabilities::current_user_can( 'manage_settings' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'shipbg-for-woocommerce' ) );
 		}
 
@@ -147,15 +148,15 @@ class CarrierRoutingPage {
 				'deliveryTypes'  => array(
 					array(
 						'key'   => 'address',
-						'label' => __( 'До адрес', 'shipbg-for-woocommerce' ),
+						'label' => __( 'To address', 'shipbg-for-woocommerce' ),
 					),
 					array(
 						'key'   => 'office',
-						'label' => __( 'До офис', 'shipbg-for-woocommerce' ),
+						'label' => __( 'To office', 'shipbg-for-woocommerce' ),
 					),
 					array(
 						'key'   => 'locker',
-						'label' => __( 'До автомат', 'shipbg-for-woocommerce' ),
+						'label' => __( 'To locker', 'shipbg-for-woocommerce' ),
 					),
 				),
 				'carriers'       => $carriers,
@@ -199,7 +200,7 @@ class CarrierRoutingPage {
 	 * @return bool|\WP_Error True if permitted, WP_Error otherwise.
 	 */
 	public function check_permission() {
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! Capabilities::current_user_can( 'manage_settings' ) ) {
 			return new \WP_Error(
 				'shipbg_rest_forbidden',
 				__( 'You do not have permission to access this resource.', 'shipbg-for-woocommerce' ),

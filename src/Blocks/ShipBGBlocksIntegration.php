@@ -78,6 +78,7 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 			),
 			'enabled_carriers' => $this->get_enabled_carriers(),
 			'carrier_icons'    => $this->get_carrier_icons(),
+			'carrier_names'    => \ShipBG\WooCommerce\Services\CarrierService::CARRIERS,
 		);
 	}
 
@@ -119,7 +120,7 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 
 		$this->register_map_assets();
 
-		$dependencies = array( 'wc-blocks-checkout', 'wc-blocks-components', 'wp-element', 'leaflet' );
+		$dependencies = array( 'wc-blocks-checkout', 'wc-blocks-components', 'wp-element', 'wp-hooks', 'leaflet' );
 		$version      = $this->plugin_version();
 
 		if ( is_array( $asset_data ) ) {
@@ -135,6 +136,12 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 			$version,
 			true
 		);
+
+		// The bundle's __() calls only see translations WordPress hands over for
+		// this handle, read from languages/<domain>-<locale>-<md5(build/index.js)>.json.
+		if ( \function_exists( 'wp_set_script_translations' ) ) {
+			\wp_set_script_translations( 'shipbg-blocks-checkout', 'shipbg-for-woocommerce', $this->plugin_dir() . 'languages' );
+		}
 	}
 
 	/**

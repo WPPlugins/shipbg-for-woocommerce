@@ -15,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 defined( 'ABSPATH' ) || exit;
 
+use ShipBG\WooCommerce\Core\Capabilities;
+
 /**
  * Base REST Controller class
  *
@@ -35,7 +37,8 @@ abstract class RestController extends \WP_REST_Controller {
 	/**
 	 * Permission callback for admin endpoints.
 	 *
-	 * Checks that the current user can manage WooCommerce.
+	 * Checks that the current user can manage WooCommerce. Not filterable: it
+	 * guards connect, disconnect and provisioning.
 	 * Used for endpoints that require shop manager or admin access.
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
@@ -52,6 +55,34 @@ abstract class RestController extends \WP_REST_Controller {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Build a permission callback guarded by the capability of an operation.
+	 *
+	 * @param string $operation Operation key accepted by Capabilities::for().
+	 *
+	 * @return \Closure Permission callback taking the REST request.
+	 */
+	protected function operation_permission( string $operation ): \Closure {
+		return function ( $request ) use ( $operation ) {
+			return $this->check_operation_permission( $operation, $request );
+		};
+	}
+
+	/**
+	 * Check that the current user holds the capability of an operation.
+	 *
+	 * @param string           $operation Operation key accepted by Capabilities::for().
+	 * @param \WP_REST_Request $request   Full details about the request.
+	 *
+	 * @return bool|\WP_Error True if permitted, WP_Error otherwise.
+	 */
+	protected function check_operation_permission( string $operation, $request ) {
+		$order_param = $request->get_param( 'order_id' );
+		$order_id    = is_numeric( $order_param ) ? (int) $order_param : null;
+
+		return Capabilities::rest_permission( $operation, $order_id );
 	}
 
 	/**
@@ -108,46 +139,48 @@ abstract class RestController extends \WP_REST_Controller {
 	}
 
 	/**
-	 * Handle API exceptions and return appropriate REST response.
+	 * Answer a REST request with the backend's problem exactly as it arrived.
 	 *
-	 * Catches ShipBG API exceptions and converts them to WP_Error responses
-	 * with matching HTTP status codes.
+	 * The body is the normalized failure the JS renders (`type`, `title`, `detail`, `errors`,
+	 * `carrier_message`, `actions`), plus `message` as an alias of `title` for the order screen and
+	 * checkout code that reads it. The status is the backend's own. An exception with no backend
+	 * answer behind it is a transport failure.
 	 *
 	 * @param Exceptions\ApiException $exception The API exception.
 	 *
-	 * @return \WP_Error
+	 * @return \WP_REST_Response
 	 */
-	protected function handle_api_exception( Exceptions\ApiException $exception ) {
-		$status = $exception->get_status_code();
+	protected function problem_response( Exceptions\ApiException $exception ) {
+		$problem = $exception->problem();
+		if ( array() === $problem ) {
+			$problem = Client::transport_problem();
+		}
+
+		return $this->plugin_problem_response( $problem, $exception->get_status_code() );
+	}
+
+	/**
+	 * Answer with a problem the plugin itself words (not connected, transport failure).
+	 *
+	 * @param array<string, mixed> $problem Problem body with at least `type` and `title`.
+	 * @param int                  $status  HTTP status code.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	protected function plugin_problem_response( array $problem, int $status ) {
 		if ( $status < 400 || $status > 599 ) {
-			$status = 500;
+			$status = 503;
 		}
 
-		$code = 'shipbg_api_error';
+		// `message` is the legacy alias screens outside the wizard read: the specific text, i.e. `detail` when the
+		// backend sent one (its `title` is a fixed English heading there), else `title`. Same rule as ApiException::getMessage().
+		$has_detail = isset( $problem['detail'] ) && is_string( $problem['detail'] ) && '' !== trim( $problem['detail'] );
 
-		if ( $exception instanceof Exceptions\AuthenticationException ) {
-			$code = 'shipbg_authentication_error';
-		} elseif ( $exception instanceof Exceptions\AuthorizationException ) {
-			$code = 'shipbg_authorization_error';
-		} elseif ( $exception instanceof Exceptions\ValidationException ) {
-			$code   = 'shipbg_validation_error';
-			$errors = $exception->get_errors();
-
-			return $this->error_response(
-				$code,
-				$exception->getMessage(),
-				$status,
-				array( 'errors' => $errors )
-			);
-		} elseif ( $exception instanceof Exceptions\NotFoundException ) {
-			$code = 'shipbg_not_found';
-		} elseif ( $exception instanceof Exceptions\RateLimitException ) {
-			$code = 'shipbg_rate_limit';
-		} elseif ( $exception instanceof Exceptions\ConnectionException ) {
-			$code = 'shipbg_connection_error';
-		}
-
-		return $this->error_response( $code, $exception->getMessage(), $status );
+		return new \WP_REST_Response(
+			array_merge( $problem, array( 'message' => $has_detail ? $problem['detail'] : $problem['title'] ) ),
+			$status,
+			array( 'Content-Type' => 'application/problem+json' )
+		);
 	}
 
 	/**

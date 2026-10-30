@@ -1,5 +1,13 @@
 /* eslint-disable camelcase, no-alert */
 jQuery( function ( $ ) {
+	function emit( name, detail ) {
+		document.dispatchEvent(
+			new window.CustomEvent( 'shipbg:' + name, {
+				detail: Object.freeze( detail ),
+			} )
+		);
+	}
+
 	$( document ).on( 'click', '.shipbg-refresh-button', function ( e ) {
 		e.preventDefault();
 
@@ -20,10 +28,17 @@ jQuery( function ( $ ) {
 			} )
 			.then( function ( response ) {
 				if ( response.success ) {
-					$( '.shipbg-tracking-timeline' ).replaceWith(
-						response.data.html
-					);
+					const $timeline = $( '<div>' )
+						.html( response.data.html )
+						.children();
+					$( '.shipbg-tracking-timeline' ).replaceWith( $timeline );
+					emit( 'tracking-refreshed', {
+						order_id: orderId,
+						count: $timeline.find( '.shipbg-timeline-content' )
+							.length,
+					} );
 				} else {
+					emit( 'tracking-refresh-failed', { order_id: orderId } );
 					window.alert(
 						response.data.message || 'Error refreshing tracking.'
 					);
@@ -32,6 +47,7 @@ jQuery( function ( $ ) {
 				}
 			} )
 			.catch( function ( response ) {
+				emit( 'tracking-refresh-failed', { order_id: orderId } );
 				window.alert(
 					response.message || 'Error refreshing tracking.'
 				);

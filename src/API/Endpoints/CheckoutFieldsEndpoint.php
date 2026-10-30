@@ -42,7 +42,7 @@ class CheckoutFieldsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'fix_phone' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'manage_settings' ),
 				),
 			)
 		);
@@ -54,7 +54,7 @@ class CheckoutFieldsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'clear_cache' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'manage_settings' ),
 				),
 			)
 		);

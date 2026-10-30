@@ -45,13 +45,13 @@ final class FallbackRateAmountSanitizer {
 		}
 
 		try {
-			return Money::to_decimal( Money::parse_decimal( $raw ) );
+			return Money::to_decimal( Money::parse_merchant_decimal( $raw ) );
 		} catch ( InvalidMoneyException $e ) {
 			if ( class_exists( '\WC_Admin_Settings' ) ) {
 				\WC_Admin_Settings::add_error(
 					sprintf(
 						/* translators: %s: the rejected price. */
-						__( 'Fallback price "%s" is invalid. Use a non-negative number with at most two decimals; the previous value was kept.', 'shipbg-for-woocommerce' ),
+						__( 'Fallback price "%s" is invalid. Use a non-negative number with at most two decimals, for example 5.50 or 5,50; the previous value was kept.', 'shipbg-for-woocommerce' ),
 						is_scalar( $raw ) ? (string) $raw : ''
 					)
 				);
@@ -66,18 +66,15 @@ final class FallbackRateAmountSanitizer {
 	 *
 	 * Read-only: the stored values are never rewritten.
 	 *
-	 * @param array<int, string> $carrier_slugs Carrier slugs to inspect.
+	 * @param array<int, string> $option_ids Price option ids to inspect.
 	 * @return array<int, string> Offending option ids.
 	 */
-	public static function find_unparsable_saved_amounts( array $carrier_slugs ): array {
+	public static function find_unparsable_saved_amounts( array $option_ids ): array {
 		$invalid = array();
-		foreach ( $carrier_slugs as $slug ) {
-			foreach ( array( '_amount', '_pickup_amount' ) as $suffix ) {
-				$id  = 'shipbg_fallback_' . $slug . $suffix;
-				$raw = trim( (string) get_option( $id, '' ) );
-				if ( '' !== $raw && null === Money::try_parse_decimal( $raw ) ) {
-					$invalid[] = $id;
-				}
+		foreach ( $option_ids as $id ) {
+			$raw = trim( (string) get_option( $id, '' ) );
+			if ( '' !== $raw && null === Money::try_parse_decimal( $raw ) ) {
+				$invalid[] = $id;
 			}
 		}
 

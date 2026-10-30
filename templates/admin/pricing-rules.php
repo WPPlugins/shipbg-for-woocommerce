@@ -129,6 +129,36 @@ defined( 'ABSPATH' ) || exit;
 						<input type="checkbox" id="rule-enabled" data-testid="shipbg-rule-enabled" checked />
 					</td>
 				</tr>
+				<tr class="shipbg-rule-dates-row" hidden>
+					<th scope="row">
+						<label for="rule-starts-on"><?php esc_html_e( 'Start date', 'shipbg-for-woocommerce' ); ?></label>
+					</th>
+					<td>
+						<input type="date" id="rule-starts-on" data-testid="shipbg-rule-starts-on" />
+						<span class="description"><?php esc_html_e( '(optional) The rule applies from 00:00 on this day.', 'shipbg-for-woocommerce' ); ?></span>
+					</td>
+				</tr>
+				<tr class="shipbg-rule-dates-row" hidden>
+					<th scope="row">
+						<label for="rule-ends-on"><?php esc_html_e( 'End date', 'shipbg-for-woocommerce' ); ?></label>
+					</th>
+					<td>
+						<input type="date" id="rule-ends-on" data-testid="shipbg-rule-ends-on" />
+						<span class="description"><?php esc_html_e( '(optional, inclusive) The rule applies until 23:59 on this day.', 'shipbg-for-woocommerce' ); ?></span>
+						<p class="description">
+							<?php
+							printf(
+								/* translators: %s: store timezone from the WordPress settings (e.g. Europe/Sofia) */
+								esc_html__( 'Days follow the store timezone: %s. An expired rule stays in the list and stays enabled; extend its end date or delete it.', 'shipbg-for-woocommerce' ),
+								esc_html( \ShipBG\WooCommerce\Internal\TrackingDateFormatter::site_timezone_string() )
+							);
+							?>
+						</p>
+						<button type="button" id="rule-dates-clear" class="button button-small" data-testid="shipbg-rule-dates-clear">
+							<?php esc_html_e( 'Clear dates', 'shipbg-for-woocommerce' ); ?>
+						</button>
+					</td>
+				</tr>
 			</table>
 
 			<p class="submit" style="margin-top:12px;">

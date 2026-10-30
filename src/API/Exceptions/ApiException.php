@@ -67,4 +67,60 @@ class ApiException extends \RuntimeException {
 	public function get_type(): ?string {
 		return $this->type;
 	}
+
+	/**
+	 * Problem extension members (RFC 7807) other than the standard ones.
+	 *
+	 * @var array<string, mixed>
+	 */
+	protected $extensions = array();
+
+	/**
+	 * Attach the backend problem extensions unchanged.
+	 *
+	 * @param array<string, mixed> $extensions Extension members.
+	 * @return static
+	 */
+	public function with_extensions( array $extensions ) {
+		$this->extensions = $extensions;
+
+		return $this;
+	}
+
+	/**
+	 * The problem body exactly as the backend (or the client for a transport failure) produced it.
+	 *
+	 * @var array<string, mixed>
+	 */
+	protected $problem = array();
+
+	/**
+	 * Attach the normalized problem body.
+	 *
+	 * @param array<string, mixed> $problem Problem body.
+	 * @return static
+	 */
+	public function with_problem( array $problem ) {
+		$this->problem = $problem;
+
+		return $this;
+	}
+
+	/**
+	 * The normalized problem body; empty when the exception was not built from an API answer.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function problem(): array {
+		return $this->problem;
+	}
+
+	/**
+	 * Get the backend problem extensions.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function get_extensions(): array {
+		return $this->extensions;
+	}
 }

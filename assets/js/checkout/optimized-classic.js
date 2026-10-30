@@ -43,8 +43,91 @@
 		'#shipping_postcode',
 	];
 
+	const extend = window.ShipBGExtend;
+	const SURFACE = 'optimized-classic';
+	let filteredLabels = null;
+	let lastOptionsKey = null;
+	let lastConfirmedKey = '';
+	let lastSearchQuery = '';
+
 	function params() {
 		return window.shipbg_checkout_params || {};
+	}
+
+	function emit( name, detail ) {
+		extend.emit( name, Object.assign( { surface: SURFACE }, detail ) );
+	}
+
+	function label( key, fallback ) {
+		if ( ! filteredLabels ) {
+			filteredLabels = extend.labels( params().labels || {} );
+		}
+		return filteredLabels[ key ] || fallback || '';
+	}
+
+	function rateOptionSnapshot( input ) {
+		const rateId = String( input.value || '' );
+		const inputId = String( input.id || '' );
+		const $label = inputId
+			? $( 'label[for="' + inputId + '"]' ).first().clone()
+			: $();
+		$label.find( '.shipbg-rate-extras' ).remove();
+		return extend.optionSnapshot( {
+			id: rateId,
+			carrier: carrierFromRateId( rateId ),
+			delivery_type: renderedDeliveryType( rateId ),
+			label: String( $label.text() || '' ).trim(),
+		} );
+	}
+
+	function shipbgRateInputs() {
+		return $(
+			'form.checkout input[name^="shipping_method["], form.woocommerce-checkout input[name^="shipping_method["]'
+		).filter( function () {
+			return isShipbgRateId( String( this.value || '' ) );
+		} );
+	}
+
+	function announceOptions() {
+		const snapshots = shipbgRateInputs().get().map( rateOptionSnapshot );
+		const key = snapshots
+			.map( function ( o ) {
+				return o.id;
+			} )
+			.join( '|' );
+		if ( key === lastOptionsKey ) {
+			return;
+		}
+		const hadOptions = lastOptionsKey;
+		lastOptionsKey = key;
+		if ( snapshots.length || hadOptions ) {
+			emit( 'options-loaded', {
+				options: snapshots,
+				count: snapshots.length,
+			} );
+		}
+	}
+
+	function announceConfirmed() {
+		const rateId = chosenRateId();
+		if ( ! isShipbgRateId( rateId ) ) {
+			lastConfirmedKey = '';
+			return;
+		}
+		const pointId = String(
+			$( 'input[name="shipbg_carrier_point_id"]' ).first().val() || ''
+		);
+		const key = rateId + '|' + pointId;
+		if ( key === lastConfirmedKey ) {
+			return;
+		}
+		lastConfirmedKey = key;
+		emit( 'selection-confirmed', {
+			option_id: rateId,
+			carrier: carrierFromRateId( rateId ),
+			delivery_type: renderedDeliveryType( rateId ),
+			pickup_point_id: pointId || null,
+		} );
 	}
 
 	function compatibilityAdapters() {
@@ -80,16 +163,6 @@
 		return ( rateId || '' ).replace( /:\d+$/, '' );
 	}
 
-	function isPickupKindRateId( rateId ) {
-		const base = stripInstance( rateId );
-		if ( ! isShipbgRateId( base ) ) {
-			return false;
-		}
-		const parts = base.split( '_' );
-		const deliveryType = parts[ parts.length - 1 ];
-		return PICKUP_KINDS.indexOf( deliveryType ) !== -1;
-	}
-
 	function carrierFromRateId( rateId ) {
 		const base = stripInstance( rateId );
 		const parts = base.split( '_' );
@@ -99,9 +172,33 @@
 		return parts[ 1 ] || '';
 	}
 
-	function deliveryTypeFromRateId( rateId ) {
-		const parts = stripInstance( rateId ).split( '_' );
-		return parts[ parts.length - 1 ] || '';
+	/**
+	 * The delivery type PHP rendered for a rate (`data-delivery-type` on its
+	 * `.shipbg-rate-extras`), or null when the row does not expose it. The rate
+	 * id suffix is not a delivery type (it can be a hash or a multi-word type).
+	 *
+	 * @param {string} rateId Rate id (value of the radio).
+	 * @return {string|null} Delivery type.
+	 */
+	function renderedDeliveryType( rateId ) {
+		const $input = $( 'input[name^="shipping_method["]' ).filter(
+			function () {
+				return String( this.value || '' ) === rateId;
+			}
+		);
+		const $extras = $input
+			.first()
+			.closest( 'li' )
+			.find( '.shipbg-rate-extras' )
+			.first();
+		return String( $extras.attr( 'data-delivery-type' ) || '' ) || null;
+	}
+
+	function isPickupKindRateId( rateId ) {
+		if ( ! isShipbgRateId( stripInstance( rateId ) ) ) {
+			return false;
+		}
+		return PICKUP_KINDS.indexOf( renderedDeliveryType( rateId ) ) !== -1;
 	}
 
 	function chosenRateId() {
@@ -190,7 +287,7 @@
 			configurePickupSelect( rateId );
 			$( 'body' ).addClass( 'shipbg-pickup-active' );
 		} else {
-			clearPickupSelection();
+			clearPickupSelection( 'delivery_type_changed' );
 			hideSubform();
 			$( 'body' ).removeClass( 'shipbg-pickup-active' );
 		}
@@ -328,6 +425,27 @@
 	}
 
 	/**
+	 * Close the pickup picker that is about to be replaced and take the focus
+	 * out of it first. SelectWoo keeps its open and focus state on the
+	 * instance and listens for Space, Enter and Down on the whole document. A
+	 * focused picker removed from the page never sees its blur, so the next
+	 * Space typed anywhere (the street field) opens its detached dropdown at
+	 * the top of the page and moves the focus into its search box.
+	 *
+	 * @param {Object} $slot Picker slot whose contents are replaced.
+	 */
+	function releasePickupSelect( $slot ) {
+		$slot
+			.find( '#shipbg-pickup-select.select2-hidden-accessible' )
+			.selectWoo( 'close' );
+		const slot = $slot.get( 0 );
+		const active = slot.ownerDocument.activeElement;
+		if ( active && $.contains( slot, active ) ) {
+			active.blur();
+		}
+	}
+
+	/**
 	 * Relocate the native WC shipping-method radio list out of the
 	 * #order_review table (right column) and into #shipbg-optimized-picker-slot
 	 * inside #customer_details (left column). WC's update_checkout AJAX
@@ -377,6 +495,7 @@
 
 		const $summary = selectedShippingSummary( $rateContents );
 
+		releasePickupSelect( $slot );
 		$slot.empty();
 		if ( $rateContents.length ) {
 			$slot.append( $rateContents );
@@ -494,7 +613,23 @@
 		const name = String( point.name || point.location_name || '' );
 		const address = String( point.address || '' );
 		const city = String( point.city || '' );
-		const location = [ address, city ].filter( Boolean ).join( ', ' );
+		const location = extend.rowsText(
+			extend.pickupPointDetails(
+				[
+					{ label: '', value: address },
+					{ label: '', value: city },
+				],
+				extend.pickupPointSnapshot( {
+					id: point.id,
+					name,
+					address,
+					city,
+					type: point.type,
+				} ),
+				{ surface: SURFACE, view: 'search-result' }
+			),
+			', '
+		);
 
 		return name + ( location ? ' — ' + location : '' );
 	}
@@ -520,17 +655,23 @@
 		return $( '#' + section + '_' + name );
 	}
 
-	function clearPickupSelection() {
+	function clearPickupSelection( reason ) {
 		const $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
 		if ( ! $form.length ) {
 			return;
 		}
 
-		$form
-			.find(
-				'input[name="shipbg_pickup_point_id"], input[name="shipbg_pickup_point_name"], input[name="shipbg_carrier_point_id"]'
-			)
-			.val( '' );
+		const $inputs = $form.find(
+			'input[name="shipbg_pickup_point_id"], input[name="shipbg_pickup_point_name"], input[name="shipbg_carrier_point_id"]'
+		);
+		const hadSelection = $inputs.filter( function () {
+			return String( $( this ).val() || '' ) !== '';
+		} ).length;
+		$inputs.val( '' );
+		if ( hadSelection ) {
+			lastConfirmedKey = '';
+			emit( 'selection-cleared', { reason } );
+		}
 	}
 
 	function applyPickupPointSelection( point ) {
@@ -548,6 +689,19 @@
 		const name = pickupPointSelectionLabel( point );
 		const address = String( point.address || '' );
 		const pointName = address ? name + ', ' + address : name;
+
+		emit( 'pickup-point-selected', {
+			carrier:
+				String( point.carrier || '' ) ||
+				carrierFromRateId( chosenRateId() ),
+			pickup_point: extend.pickupPointSnapshot( {
+				id: carrierPointId,
+				name,
+				address,
+				city: point.city,
+				type: point.type,
+			} ),
+		} );
 
 		$form.find( 'input[name="shipbg_pickup_point_id"]' ).val( pointId );
 		$form.find( 'input[name="shipbg_pickup_point_name"]' ).val( pointName );
@@ -570,6 +724,15 @@
 			items = response.data;
 		}
 
+		items = extend.pickupPoints( items, {
+			surface: SURFACE,
+			view: 'search',
+		} );
+		emit( 'pickup-search-completed', {
+			carrier: String( $( '#shipbg-pickup-select' ).attr( 'data-carrier' ) || '' ) || null,
+			count: items.length,
+		} );
+
 		return {
 			results: items.map( function ( point ) {
 				return Object.assign( {}, point, {
@@ -587,7 +750,7 @@
 		}
 
 		const carrier = carrierFromRateId( rateId );
-		const deliveryType = deliveryTypeFromRateId( rateId );
+		const deliveryType = renderedDeliveryType( rateId ) || '';
 		const previousCarrier = String( $select.attr( 'data-carrier' ) || '' );
 		const previousType = String( $select.attr( 'data-type' ) || '' );
 
@@ -595,7 +758,7 @@
 			previousCarrier &&
 			( previousCarrier !== carrier || previousType !== deliveryType )
 		) {
-			clearPickupSelection();
+			clearPickupSelection( 'rate_changed' );
 			$select.val( null ).trigger( 'change' );
 		}
 
@@ -615,17 +778,23 @@
 			return;
 		}
 
+		// With the city already entered, the picker opens on the points of
+		// that city, as if the customer had typed it, instead of asking for a
+		// city the checkout already has. It is the same text search as typing,
+		// so the backend's spelling handling (Varna / Варна) applies.
+		const knownCity = String( deliveryField( 'city' ).val() || '' ).trim();
+
 		$select.data( 'shipbgSelectWoo', true );
 		$select.selectWoo( {
 			width: '100%',
 			placeholder: String( $select.attr( 'data-placeholder' ) || '' ),
-			minimumInputLength: 2,
+			minimumInputLength: knownCity !== '' ? 0 : 2,
 			language: {
 				searching() {
-					return ( p.labels && p.labels.searching ) || 'Searching...';
+					return label( 'searching', 'Searching...' );
 				},
 				noResults() {
-					return ( p.labels && p.labels.no_results ) || 'No results';
+					return label( 'no_results', 'No results' );
 				},
 			},
 			ajax: {
@@ -633,12 +802,27 @@
 				dataType: 'json',
 				delay: 250,
 				headers: p.rest_nonce ? { 'X-WP-Nonce': p.rest_nonce } : {},
+				transport( ajaxParams, success, failure ) {
+					const request = $.ajax( ajaxParams );
+					request.then( success );
+					request.fail( function ( _jqXHR, textStatus ) {
+						if ( textStatus !== 'abort' ) {
+							emit( 'pickup-search-failed', {
+								carrier:
+									String( $select.attr( 'data-carrier' ) || '' ) || null,
+							} );
+						}
+						failure();
+					} );
+					return request;
+				},
 				data( query ) {
+					lastSearchQuery = query.term || '';
 					// The country leaves out points abroad (Speedy's partner lockers).
 					return {
 						carrier: String( $select.attr( 'data-carrier' ) || '' ),
 						type: String( $select.attr( 'data-type' ) || '' ),
-						query: query.term || '',
+						query: query.term ? query.term : knownCity,
 						recipient_country_code: String(
 							deliveryField( 'country' ).val() || ''
 						),
@@ -661,15 +845,14 @@
 			.on( 'select2:open.shipbg-optimized', function () {
 				$( '.select2-container--open .select2-search__field' ).attr(
 					'aria-label',
-					( p.labels && p.labels.search_point ) ||
-						'Search for a pickup point'
+					label( 'search_point', 'Search for a pickup point' )
 				);
 			} )
 			.on( 'select2:select.shipbg-optimized', function ( event ) {
 				applyPickupPointSelection( event.params.data );
 			} )
 			.on( 'select2:clear.shipbg-optimized', function () {
-				clearPickupSelection();
+				clearPickupSelection( 'cleared' );
 				$( 'body' ).trigger( 'update_checkout' );
 			} );
 	}
@@ -681,6 +864,14 @@
 				'change.shipbg-optimized',
 				'input[name^="shipping_method["]',
 				function () {
+					const rateId = String( this.value || '' );
+					if ( isShipbgRateId( rateId ) ) {
+						emit( 'option-selected', {
+							option_id: rateId,
+							carrier: carrierFromRateId( rateId ),
+							delivery_type: renderedDeliveryType( rateId ),
+						} );
+					}
 					syncSubformToChosenRate();
 				}
 			);
@@ -884,12 +1075,11 @@
 			return;
 		}
 
-		const labels = params().labels || {};
-		const label = String(
-			labels.updating_rates || 'Updating delivery prices…'
-		);
 		const $indicator = $( '<span>', {
-			'aria-label': label,
+			'aria-label': label(
+				'updating_rates',
+				'Updating delivery prices…'
+			),
 			class: 'shipbg-shipping-methods-loading',
 			role: 'status',
 		} ).append(
@@ -1027,6 +1217,7 @@
 
 	$document.ready( function () {
 		observeReviewForStrayShippingList();
+		announceOptions();
 		relocatePicker();
 		relocateAddressFieldsBelowPicker();
 		bindRateChange();
@@ -1077,5 +1268,7 @@
 		bindCompatibilityAddressRefresh();
 		syncSubformToChosenRate();
 		bindPickupSelect();
+		announceOptions();
+		announceConfirmed();
 	} );
 } )( window.jQuery );

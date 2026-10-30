@@ -69,10 +69,6 @@ defined( 'ABSPATH' ) || exit;
 
 	<?php // ── Bulk action buttons ────────────────────────────────────── ?>
 	<div class="shipbg-bulk-actions">
-		<button type="button" class="button button-primary" id="shipbg-bulk-create-shipments" disabled>
-			<?php esc_html_e( 'Create Shipments', 'shipbg-for-woocommerce' ); ?>
-			<span class="spinner shipbg-spinner"></span>
-		</button>
 		<button type="button" class="button button-primary" id="shipbg-bulk-generate-labels" disabled>
 			<?php esc_html_e( 'Generate Labels', 'shipbg-for-woocommerce' ); ?>
 			<span class="spinner shipbg-spinner"></span>
@@ -173,6 +169,7 @@ defined( 'ABSPATH' ) || exit;
 					}
 					?>
 					<tr data-order-id="<?php echo esc_attr( (string) $order_id ); ?>"
+						data-order-number="<?php echo esc_attr( (string) $order_number ); ?>"
 						data-shipment-id="<?php echo esc_attr( (string) $shipment_id ); ?>"
 						data-carrier="<?php echo esc_attr( (string) $order_carrier ); ?>"
 						data-shipment-status="<?php echo esc_attr( (string) $status_class ); ?>">

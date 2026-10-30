@@ -102,7 +102,7 @@ class TrackingHandler {
 
 		try {
 			$events = $this->tracking_service->get_events( $shipment_id );
-			$this->tracking_service->update_order_from_tracking( $order, $events, $latest_status );
+			$this->tracking_service->update_order_from_tracking( $order, $events, $latest_status, 'webhook' );
 		} catch ( ApiException $exception ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			error_log( 'ShipBG Webhook: Failed to fetch tracking for ' . $shipment_id . ': ' . $exception->getMessage() );

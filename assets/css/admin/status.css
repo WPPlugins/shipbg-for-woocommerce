@@ -1,0 +1,29 @@
+/* Status badges shared by the order metabox and the "ShipBG batches" screen. */
+
+.shipbg-status {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 3px;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.shipbg-status--yellow {
+	background: #fef3cd;
+	color: #856404;
+}
+
+.shipbg-status--green {
+	background: #d1e7dd;
+	color: #0f5132;
+}
+
+.shipbg-status--blue {
+	background: #cfe2ff;
+	color: #084298;
+}
+
+.shipbg-status--red {
+	background: #f8d7da;
+	color: #842029;
+}

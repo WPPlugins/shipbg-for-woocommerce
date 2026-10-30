@@ -195,7 +195,9 @@ class WebhookService {
 			array(
 				'url'    => $url,
 				'events' => $events,
-			)
+			),
+			// The backend words a refused address for the merchant, in their language.
+			array( 'headers' => array( 'Accept-Language' => Client::accept_language() ) )
 		);
 
 		$webhook = is_array( $response ) ? $response : array();
@@ -464,12 +466,20 @@ class WebhookService {
 	 * @return void
 	 */
 	private function record_registration_failure( \Exception $e ): void {
-		$reason = self::FAILURE_GENERIC;
+		$reason  = self::FAILURE_GENERIC;
+		$message = $e->getMessage();
 
 		if ( $e instanceof ValidationException ) {
 			$errors = $e->get_errors();
 			if ( array_key_exists( 'url', $errors ) ) {
 				$reason = self::FAILURE_INSECURE_SITE_URL;
+				// The envelope message is a generic "The given data was
+				// invalid."; the `url` field error is the reason the backend
+				// refused this address, so that is what the merchant reads.
+				$url_errors = (array) $errors['url'];
+				if ( isset( $url_errors[0] ) && is_string( $url_errors[0] ) && '' !== $url_errors[0] ) {
+					$message = $url_errors[0];
+				}
 			}
 		}
 
@@ -477,7 +487,7 @@ class WebhookService {
 			self::OPTION_REGISTRATION_FAILURE,
 			array(
 				'reason'  => $reason,
-				'message' => $e->getMessage(),
+				'message' => $message,
 				'url'     => $this->get_webhook_url(),
 				'time'    => time(),
 			),
@@ -515,7 +525,11 @@ class WebhookService {
 				'reason'    => $failure['reason'],
 				'title'     => __( 'ShipBG cannot send tracking updates to this store', 'shipbg-for-woocommerce' ),
 				'impact'    => $impact,
-				'detail'    => __( 'ShipBG delivers webhooks only to a publicly reachable HTTPS address, so a local or HTTP-only store URL is refused.', 'shipbg-for-woocommerce' ),
+				'detail'    => sprintf(
+					/* translators: %s: reason returned by the ShipBG API, e.g. "The url field must start with one of the following: https://." */
+					__( 'ShipBG sends updates only to a public store address that starts with https://, and it refused this store\'s address. Reason from ShipBG: %s', 'shipbg-for-woocommerce' ),
+					$failure['message']
+				),
 				'url'       => $failure['url'],
 				'steps'     => array(
 					__( 'Serve the store over HTTPS on a public domain, then update the WordPress Site Address.', 'shipbg-for-woocommerce' ),

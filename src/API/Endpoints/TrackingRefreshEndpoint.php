@@ -111,7 +111,7 @@ class TrackingRefreshEndpoint extends RestController {
 			// Persist the projection alongside rendering, so the admin order
 			// list reflects the refreshed status even on stores where webhook
 			// delivery is not configured (local or HTTP-only site URLs).
-			$service->project_latest_from_events( $order, $service->get_events( $shipment_id ) );
+			$service->project_latest_from_events( $order, $service->get_events( $shipment_id ), 'refresh' );
 
 			$display = new TrackingDisplay( $service );
 			ob_start();
@@ -120,7 +120,7 @@ class TrackingRefreshEndpoint extends RestController {
 
 			return $this->success_response( array( 'html' => $html ) );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		} catch ( \Exception $e ) {
 			return $this->error_response(
 				'shipbg_tracking_error',

@@ -45,7 +45,7 @@ class ReturnEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'create_return' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_return' ),
 					'args'                => array(
 						'id'     => array(
 							'required'          => true,
@@ -104,7 +104,7 @@ class ReturnEndpoint extends RestController {
 
 			return $this->success_response( $return_data );
 		} catch ( ApiException $exception ) {
-			return $this->handle_api_exception( $exception );
+			return $this->problem_response( $exception );
 		} catch ( \InvalidArgumentException $exception ) {
 			return $this->error_response( 'shipbg_invalid_argument', $exception->getMessage(), 400 );
 		}

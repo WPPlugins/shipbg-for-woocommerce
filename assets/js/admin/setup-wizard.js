@@ -2,50 +2,141 @@
 	'use strict';
 
 	var config = window.shipbgWizard || {};
-	var settings = window.shipbgSettings || {};
-	var restBase = ( window.shipbg_rest && window.shipbg_rest.base_url ) ? window.shipbg_rest.base_url : '/wp-json/shipbg/v1/';
-	var restNonce = ( window.shipbg_rest && window.shipbg_rest.rest_nonce ) ? window.shipbg_rest.rest_nonce : '';
 
 	var currentStep = 1;
 	var totalSteps = 6;
-	var selectedCarriers = config.selectedCarriers || [];
-	// verifiedCarriers[slug] === true means the merchant has successfully saved + live-tested
-	// the carrier's credentials in this session, or their pre-existing credentials passed
-	// re-verification on configure-step mount. The Next button stays disabled until every
-	// entry in selectedCarriers has verifiedCarriers[slug] === true.
-	var verifiedCarriers = {};
-	var senderReadyCarriers = {};
-	var rateScenarioState = [];
-	var rateScenarioDefaults = {};
-	var rateScenarioCurrent = {};
+	var hubCarriers = [];
+	var hubCarriersLoaded = false;
+	var carrierLoop = null;
+	var hubLoading = false;
+	var flowScope = window.location.pathname + window.location.search;
+	var flowRestoring = false;
+	var flowPending = null;
+	var flowLoops = new Map();
 
-	// editingState[slug + '-' + env] === true means the merchant has explicitly clicked Edit
-	// to expand a connected card and replace credentials. Default (undefined) means: render
-	// collapsed if the env-side has saved credentials, expanded otherwise.
-	var editingState = {};
-
-	function shouldEnhanceSelect( field, isDynamic ) {
-		var options = field && field.options ? Object.keys( field.options ) : [];
-		return !! isDynamic || options.length > 5;
+	function flowEntry( state ) {
+		return state && state.shipbgScreen && state.shipbgScreen.scope === flowScope ? state.shipbgScreen : null;
 	}
 
-	function getSelectClass( field, isDynamic ) {
-		return shouldEnhanceSelect( field, isDynamic ) ? 'wc-enhanced-select' : '';
+	function flowLocationEntry() {
+		var params = new URLSearchParams( window.location.hash.slice( 1 ) );
+		if ( ! params.has( 'shipbg' ) ) { return null; }
+		return { scope: flowScope, index: Number( params.get( 'depth' ) ), route: {
+			page: params.has( 'page' ) ? Number( params.get( 'page' ) ) : null,
+			carrier: params.get( 'carrier' ), screen: params.get( 'shipbg' ),
+			group: params.get( 'group' ), environment: params.get( 'environment' )
+		} };
 	}
 
-	function getAutocompleteValue( type ) {
-		return ( type || '' ).toLowerCase() === 'password' ? 'new-password' : 'off';
+	function writeFlowEntry( entry, push ) {
+		var url = new URL( window.location.href );
+		var params = new URLSearchParams( { shipbg: entry.route.screen, depth: entry.index } );
+		[ 'page', 'carrier', 'group', 'environment' ].forEach( function ( key ) {
+			if ( entry.route[ key ] !== null ) { params.set( key, entry.route[ key ] ); }
+		} );
+		url.hash = params.toString();
+		window.history[ push ? 'pushState' : 'replaceState' ]( Object.assign( {}, window.history.state, { shipbgScreen: entry } ), '', url );
 	}
 
-	function getNoAutofillName() {
-		return 'sbg_na_' + Date.now().toString( 36 ) + '_' + Math.random().toString( 36 ).slice( 2, 10 );
+	function flowRoute() {
+		var route = { page: currentStep, carrier: null, screen: 'wizard', group: null, environment: null };
+		if ( carrierLoop && $( '#shipbg-carrier-loop' ).is( ':visible' ) ) {
+			route.carrier = carrierLoop.carrier;
+			route.screen = $( '#shipbg-carrier-loop > .shipbg-screen-layer' ).last().attr( 'data-step' );
+			route.environment = carrierLoop.doc.environment;
+			flowLoops.set( route.carrier, carrierLoop );
+		}
+		return route;
+	}
+
+	function rememberFlowScreen() {
+		var route = flowRoute();
+		if ( flowRestoring || flowPending ) { return; }
+		var previous = flowEntry( window.history.state );
+		if ( previous && JSON.stringify( previous.route ) === JSON.stringify( route ) ) { return; }
+		// History contains routing only; credentials and form values stay out of browser storage.
+		var entry = { scope: flowScope, index: previous ? previous.index + 1 : 0, route: route };
+		writeFlowEntry( entry, !! previous );
+	}
+
+	function queueFlowNavigation() {
+		if ( flowPending ) { window.setTimeout( restoreFlowNavigation, 0 ); }
+	}
+
+	function backInFlow() {
+		if ( flowRestoring || flowPending ) { return true; }
+		var entry = flowEntry( window.history.state );
+		if ( ! entry || entry.index === 0 ) { return false; }
+		window.history.back();
+		return true;
+	}
+
+	async function restoreFlowNavigation() {
+		if ( ! flowPending || flowRestoring || hubLoading || ( carrierLoop && ( carrierLoop.busy || carrierLoop.settingsWrites ) ) ) { return; }
+		var entry = flowPending;
+		flowPending = null;
+		flowRestoring = true;
+		var finish = wizardFeedback( $( '#shipbg-carrier-loop' ) );
+		try {
+			var route = entry.route;
+			if ( config.carriersOnly ) { route.page = 2; }
+			if ( config.isConnected && route.page === 1 ) { route.page = 2; }
+			if ( ! route.carrier ) {
+				if ( route.page !== 2 ) {
+					carrierLoop = null;
+					$( '#shipbg-wizard' ).removeClass( 'is-in-carrier-loop' );
+					$( '.shipbg-wizard-nav' ).show();
+				}
+				await showStep( route.page );
+				return;
+			}
+			currentStep = route.page;
+			$( '.shipbg-wizard-step' ).hide();
+			$( '#shipbg-step-' + currentStep ).show();
+			var loop = flowLoops.get( route.carrier ) || { carrier: route.carrier, doc: null, busy: false, screen: 0, current: null };
+			carrierLoop = loop;
+			// The server decides what each screen contains; history only restores which one, and never saves.
+			var doc = await loadCarrierDocument( route.carrier, route.environment || undefined );
+			if ( route.screen === 'summary' ) { await renderCarrierRecap( doc ); }
+			else { await v1ShowQuestion( doc, route.screen ); }
+		} catch ( error ) {
+			var $error = $( '#shipbg-loop-error' );
+			if ( ! $error.length ) { $error = $( '<div>', { class: 'shipbg-request-error', role: 'alert' } ).appendTo( '#shipbg-carrier-hub' ); }
+			showProblem( $error, error, { retry: function () { flowPending = entry; restoreFlowNavigation(); } } );
+		} finally {
+			finish();
+			if ( ! flowPending ) { writeFlowEntry( entry, false ); }
+			flowRestoring = false;
+			queueFlowNavigation();
+		}
 	}
 
 	function init() {
-		currentStep = parseInt( $( '.shipbg-step-item.is-active' ).data( 'step' ), 10 ) || 1;
+		if ( ! $( '#shipbg-wizard' ).length ) { return; }
+		var resume = flowEntry( window.history.state ) || flowLocationEntry();
+		// A successful Connect reload starts at carriers, even with the old connection screen in history.
+		if ( resume && config.isConnected && resume.route.page === 1 ) { resume = null; }
+		var navigation = window.performance.getEntriesByType( 'navigation' )[0];
+		if ( resume && navigation && navigation.type === 'navigate' ) { resume.index = 0; }
+		flowRestoring = !! resume;
+		if ( resume ) { config.setupCarrier = ''; }
+		window.addEventListener( 'popstate', function ( event ) {
+			var entry = flowEntry( event.state ) || flowLocationEntry();
+			if ( entry ) { flowPending = entry; restoreFlowNavigation(); }
+		} );
+		function ready() {
+			flowRestoring = false;
+			if ( resume ) { flowPending = resume; restoreFlowNavigation(); }
+			else { rememberFlowScreen(); }
+			document.getElementById( 'shipbg-wizard' ).dataset.screenReady = 'true';
+			window.dispatchEvent( new Event( 'shipbg:screen-ready' ) );
+		}
+		currentStep = Number( $( '#shipbg-wizard' ).data( 'step' ) );
 
 		bindNav();
-		renderStep( currentStep );
+		updateStepIndicator( currentStep );
+		updateNav();
+		Promise.resolve( renderStep( currentStep ) ).then( ready );
 	}
 
 	function bindNav() {
@@ -56,180 +147,85 @@
 	function showStep( step ) {
 		$( '.shipbg-wizard-step' ).hide();
 		$( '#shipbg-step-' + step ).show();
+		// The stylesheet widens the progress row with the wider step 5 card.
+		$( '#shipbg-wizard' ).attr( 'data-step', step );
 		updateStepIndicator( step );
 		currentStep = step;
 		updateNav();
-		saveStep( step );
-		renderStep( step );
+		var rendering = renderStep( step );
+		enterWizardScreen( $( '#shipbg-step-' + step ) );
+		if ( step !== 2 ) { rememberFlowScreen(); }
+		return rendering;
 	}
 
 	function updateStepIndicator( step ) {
-		$( '.shipbg-step-item' ).each( function () {
-			var itemStep = parseInt( $( this ).data( 'step' ), 10 ) || 0;
-			$( this )
-				.toggleClass( 'is-active', itemStep === step )
-				.toggleClass( 'is-completed', itemStep > 0 && itemStep < step );
+		var steps = $( '#shipbg-wizard' ).data( 'progress-steps' );
+		var keys = Object.keys( steps );
+		setWizardProgress( { label: steps[ step ], current: keys.indexOf( String( step ) ) + 1, total: keys.length } );
+	}
+
+	function setWizardProgress( progress ) {
+		if ( config.carriersOnly ) { return; }
+		$( '#shipbg-progress-context' ).text( progress.label + ' · ' + progress.current + '/' + progress.total );
+		$( '#shipbg-progress-bar' ).attr( {
+			max: progress.total, value: progress.current,
+			'aria-valuemin': 0, 'aria-valuemax': progress.total, 'aria-valuenow': progress.current,
+			'aria-valuetext': config.i18n.hubScreenProgress.replace( '%1$s', function () { return progress.label; } ).replace( '%2$d', progress.current ).replace( '%3$d', progress.total )
 		} );
 	}
 
 	function updateNav() {
-		$( '#shipbg-wizard-back' ).toggle( currentStep > 1 );
+		if ( config.carriersOnly ) {
+			$( '.shipbg-wizard-progress' ).prop( 'hidden', ! carrierLoop );
+			$( '#shipbg-wizard-back' ).prop( 'disabled', ! carrierLoop );
+			return;
+		}
+		var firstStep = Number( Object.keys( $( '#shipbg-wizard' ).data( 'progress-steps' ) )[0] );
+		var atStart = ! carrierLoop && currentStep === firstStep;
+		$( '#shipbg-wizard-back' ).css( 'visibility', atStart ? 'hidden' : '' ).prop( 'disabled', atStart );
 		$( '#shipbg-wizard-next' ).toggle( currentStep < totalSteps );
 		refreshNextButton();
 	}
 
-	function allSelectedCarriersVerified() {
-		if ( ! selectedCarriers.length ) {
-			return false;
-		}
-		for ( var i = 0; i < selectedCarriers.length; i++ ) {
-			if ( ! verifiedCarriers[ selectedCarriers[ i ] ] ) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	function hasUnverifiedSavedCarrier() {
-		for ( var i = 0; i < selectedCarriers.length; i++ ) {
-			var slug = selectedCarriers[ i ];
-			var info = config.carriers[ slug ] || {};
-			if ( verifiedCarriers[ slug ] ) {
-				continue;
-			}
-			if ( info.has_credentials || info.account_id || info.sandbox_account_id ) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	function allSelectedCarriersSenderReady() {
-		if ( ! selectedCarriers.length ) {
-			return false;
-		}
-		for ( var i = 0; i < selectedCarriers.length; i++ ) {
-			if ( ! senderReadyCarriers[ selectedCarriers[ i ] ] ) {
-				return false;
-			}
-		}
-		return true;
-	}
-
 	function refreshNextButton() {
 		var $next = $( '#shipbg-wizard-next' );
-		var $configError = $( '#shipbg-carrier-config-error' );
-		var $senderError = $( '#shipbg-carrier-sender-error' );
-		if ( currentStep !== 3 && currentStep !== 4 ) {
-			$next.prop( 'disabled', false ).removeAttr( 'title' );
-			$configError.hide();
-			$senderError.hide();
+		$next.prop( 'hidden', currentStep === 1 && ! config.isConnected ).toggle( currentStep < totalSteps && !( currentStep === 1 && ! config.isConnected ) );
+		if ( currentStep === 2 ) {
+			$next.text( config.i18n.hubContinue ).prop( 'disabled', hubLoading || ! hubCarriers.some( hubConfigured ) ).attr( 'title', config.i18n.hubRequired );
 			return;
 		}
-		if ( currentStep === 3 && allSelectedCarriersVerified() ) {
-			$next.prop( 'disabled', false ).removeAttr( 'title' );
-			$configError.hide();
-			return;
-		}
-		if ( currentStep === 4 && allSelectedCarriersSenderReady() ) {
-			$next.prop( 'disabled', false ).removeAttr( 'title' );
-			$senderError.hide();
-			return;
-		}
-		if ( currentStep === 3 ) {
-			// Surface the "why you can't continue" message proactively — not just
-			// on a Next click — so merchants with pre-configured (but untested)
-			// carriers immediately see they must Re-test each one.
-			$next.prop( 'disabled', true ).attr( 'title', config.i18n.nextDisabledReason || 'Save and verify every selected carrier before continuing.' );
-			$configError.toggle( hasUnverifiedSavedCarrier() );
-		} else if ( currentStep === 4 ) {
-			$next.prop( 'disabled', true ).attr( 'title', config.i18n.senderNextDisabledReason || 'Complete sender information before continuing.' );
-			$senderError.show();
-		}
-	}
-
-	function saveStep( step ) {
-		window.ShipBGRestClient.post( 'wizard/step', { step: step } );
+		$next.prop( 'disabled', false ).removeAttr( 'title' );
 	}
 
 	function handleNext() {
-		if ( ! validateStep( currentStep ) ) {
+		if ( currentStep === 2 ) {
+			if ( hubLoading || carrierLoop || ! hubCarriers.some( hubConfigured ) ) {
+				return;
+			}
+			showStep( 5 );
 			return;
 		}
-		saveStepData( currentStep );
+		if ( currentStep === 1 && ! config.isConnected ) {
+			return;
+		}
 		if ( currentStep < totalSteps ) {
 			showStep( currentStep + 1 );
 		}
 	}
 
 	function handleBack() {
-		if ( currentStep > 1 ) {
-			showStep( currentStep - 1 );
-		}
-	}
-
-	function validateStep( step ) {
-		if ( step === 1 && ! config.isConnected ) {
-			alert( config.i18n.connectRequired );
-			return false;
-		}
-		if ( step === 2 ) {
-			var nextSelected = [];
-			$( '.shipbg-carrier-check:checked' ).each( function () {
-				nextSelected.push( $( this ).val() );
-			} );
-			if ( nextSelected.length === 0 ) {
-				$( '#shipbg-carrier-selection-error' ).show();
-				return false;
-			}
-			$( '#shipbg-carrier-selection-error' ).hide();
-			// Drop any prior verifications for carriers that are no longer selected so a
-			// deselect+reselect forces a fresh save+test on configure step. Without this, removing
-			// a carrier on step 3 then re-adding it could carry an old verified flag.
-			var kept = {};
-			for ( var k = 0; k < nextSelected.length; k++ ) {
-				if ( verifiedCarriers[ nextSelected[ k ] ] ) {
-					kept[ nextSelected[ k ] ] = true;
-				}
-			}
-			verifiedCarriers = kept;
-			senderReadyCarriers = {};
-			selectedCarriers = nextSelected;
-		}
-		if ( step === 3 ) {
-			if ( ! allSelectedCarriersVerified() ) {
-				$( '#shipbg-carrier-config-error' ).toggle( hasUnverifiedSavedCarrier() );
-				return false;
-			}
-			$( '#shipbg-carrier-config-error' ).hide();
-		}
-		if ( step === 4 ) {
-			if ( ! allSelectedCarriersSenderReady() ) {
-				$( '#shipbg-carrier-sender-error' ).show();
-				return false;
-			}
-			$( '#shipbg-carrier-sender-error' ).hide();
-		}
-		return true;
-	}
-
-	function saveStepData( step ) {
-		if ( step === 2 ) {
-			saveCarriersSelection();
-		}
+		if ( hubLoading || ( carrierLoop && carrierLoop.busy ) ) { return; }
+		if ( backInFlow() ) { return; }
+		if ( carrierLoop ) { v1GoBack(); return; }
+		var steps = Object.keys( $( '#shipbg-wizard' ).data( 'progress-steps' ) );
+		var index = steps.indexOf( String( currentStep ) );
+		if ( index > 0 ) { showStep( Number( steps[ index - 1 ] ) ); }
 	}
 
 	function renderStep( step ) {
 		switch ( step ) {
 			case 2:
-				renderStep3();
-				break;
-			case 3:
-				renderAuthStep();
-				break;
-			case 4:
-				renderSenderStep();
-				break;
+				return renderCarrierHub();
 			case 5:
 				renderStep5();
 				break;
@@ -239,2110 +235,1297 @@
 		}
 	}
 
-	function renderStep3() {
-		var $grid = $( '#shipbg-carrier-selection' );
-		if ( $grid.children().length > 0 ) {
-			return;
-		}
-
-		var imagesUrl = ( config.carrierImagesUrl || '' ).replace( /\/$/, '' ) + '/';
-
-		$.each( config.carriers || {}, function ( slug, info ) {
-			var unavailable = !! info.unavailable;
-			var preselected = ! unavailable && ( selectedCarriers.indexOf( slug ) !== -1 );
-			var selectedClass = preselected ? ' is-selected' : '';
-			var unavailableClass = unavailable ? ' is-unavailable' : '';
-			var checked = preselected ? ' checked' : '';
-			var disabled = unavailable ? ' disabled aria-disabled="true"' : '';
-			var logoUrl = imagesUrl + slug + '.png';
-			var badge = unavailable
-				? '<span class="shipbg-coming-soon-badge">' + escapeHtml( info.unavailable_label || config.i18n.comingSoon || 'Coming soon' ) + '</span>'
-				: '';
-			var html =
-				'<label class="shipbg-carrier-card' + selectedClass + unavailableClass + '" data-slug="' + slug + '">' +
-				'<input type="checkbox" class="shipbg-carrier-check" value="' + slug + '"' + checked + disabled + ' autocomplete="off" />' +
-				'<img class="shipbg-carrier-logo" src="' + escapeHtml( logoUrl ) + '" alt="" />' +
-				'<span class="shipbg-carrier-name">' + escapeHtml( info.name ) + '</span>' +
-				badge +
-				'</label>';
-			$grid.append( html );
-		} );
-
-		$grid.on( 'change', '.shipbg-carrier-check', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-card' );
-			if ( $card.hasClass( 'is-unavailable' ) ) {
-				$( this ).prop( 'checked', false );
-				return;
-			}
-			$card.toggleClass( 'is-selected', $( this ).is( ':checked' ) );
-		} );
+	// Hub rows are onboarding.carrier.v1 list items: { carrier, readiness, resume }.
+	function hubConfigured( item ) {
+		return [ 'live', 'test' ].indexOf( item.readiness.status ) !== -1;
 	}
 
-	function saveCarriersSelection() {
-		window.ShipBGRestClient.post( 'wizard/carriers', { carriers: selectedCarriers.filter( function ( slug ) {
-			return ! ( config.carriers[ slug ] && config.carriers[ slug ].unavailable );
-		} ) } );
+	function carrierStatusLabel( item ) {
+		return item.readiness.label;
 	}
 
-	function renderAuthStep() {
-		var $container = $( '#shipbg-carrier-auth-configs' );
-		$container.empty();
-
-		var toShow = selectedCarriers.length > 0
-			? selectedCarriers
-			: Object.keys( config.carriers || {} ).filter( function ( slug ) {
-				return ! ( config.carriers[ slug ] && config.carriers[ slug ].unavailable );
+	async function onboardingRequest( method, path, payload, query ) {
+		var route = 'onboarding/' + path;
+		var data = payload;
+		if ( method === 'GET' ) {
+			data = {};
+			Object.keys( query || {} ).forEach( function ( key ) {
+				if ( query[ key ] !== '' && query[ key ] != null ) { data[ key ] = query[ key ]; }
 			} );
-		var i18n = config.i18n || {};
-		verifiedCarriers = {};
-
-		$.each( toShow, function ( i, slug ) {
-			var info = config.carriers[ slug ];
-			if ( ! info || info.unavailable ) {
-				return;
-			}
-			var fields = filterCarrierFieldsForStage( ( config.carrierFields || {} )[ slug ] || {}, 'auth', slug );
-			var defaultSandbox = !! ( info.has_sandbox_credentials && ! info.has_prod_credentials );
-			var hasActiveAccount = defaultSandbox ? !! info.sandbox_account_id : !! info.account_id;
-			if ( hasActiveAccount ) {
-				verifiedCarriers[ slug ] = true;
-			}
-			var html = '<div class="shipbg-carrier-config" data-slug="' + slug + '" data-account-id="' + ( info.account_id || '' ) + '" data-sandbox-account-id="' + ( info.sandbox_account_id || '' ) + '">';
-			html += '<div class="shipbg-carrier-config-header">';
-			html += '<strong>' + escapeHtml( info.name ) + '</strong>';
-			html += '<span class="shipbg-carrier-status" style="display:none;"></span>';
-			html += '</div>';
-			html += '<p class="shipbg-carrier-help">' + ( info.help_html || escapeHtml( info.help ) ) + '</p>';
-			html += '<div class="shipbg-carrier-fields">';
-
-			$.each( fields, function ( key, field ) {
-				var type = field.type || 'text';
-				var isDynamic = 'select' === type && !! field.dynamic_source;
-				var settingsAttr = ( field.settings_field || field.sender_config_field ) ? ' data-settings-field="1"' : '';
-				html += '<div class="shipbg-carrier-field' + ( isDynamic ? ' shipbg-carrier-field--dynamic' : '' ) + '">';
-				html += '<label>' + escapeHtml( field.label ) + '</label>';
-				if ( 'select' === type ) {
-					var dynAttr = isDynamic ? ' data-dynamic-source="' + escapeHtml( String( field.dynamic_source ) ) + '"' : '';
-					var emptyLabelAttr = field.dynamic_empty_label ? ' data-dynamic-empty-label="' + escapeHtml( String( field.dynamic_empty_label ) ) + '"' : '';
-					html += '<select class="' + getSelectClass( field, isDynamic ) + ' shipbg-credential-input regular-text" data-key="' + key + '"' + dynAttr + emptyLabelAttr + settingsAttr + ' autocomplete="off"' + ( isDynamic ? ' disabled' : '' ) + '>';
-					if ( isDynamic ) {
-						var loadingLabel = field.dynamic_empty_label || config.i18n.dynamicLoading || ( field.description || 'Loading options...' );
-						html += '<option value="">' + escapeHtml( String( loadingLabel ) ) + '</option>';
-					} else {
-						var options = field.options || {};
-						var defaultValue = field[ 'default' ] != null ? String( field[ 'default' ] ) : '';
-						$.each( options, function ( value, label ) {
-							var optValue = String( value );
-							var selected = defaultValue === optValue ? ' selected' : '';
-							html += '<option value="' + escapeHtml( optValue ) + '"' + selected + '>' + escapeHtml( String( label ) ) + '</option>';
-						} );
-					}
-					html += '</select>';
-					if ( field.description ) {
-						html += '<p class="shipbg-field-description">' + escapeHtml( String( field.description ) ) + '</p>';
-					}
-				} else {
-					html += '<input type="' + type + '" class="shipbg-credential-input regular-text" data-key="' + key + '"' + settingsAttr + ' autocomplete="' + getAutocompleteValue( type ) + '" />';
-				}
-				html += '</div>';
-			} );
-
-			html += '</div>';
-			if ( info.supports_sandbox === true ) {
-				html += '<div class="shipbg-carrier-sandbox">';
-				html += '<label class="shipbg-sandbox-label">';
-				html += '<input type="checkbox" class="shipbg-sandbox-check"' + ( defaultSandbox ? ' checked' : '' ) + ' autocomplete="off" /> ';
-				html += escapeHtml( config.i18n.useSandbox || 'Use sandbox/test mode' );
-				html += '</label>';
-				html += '</div>';
-			}
-			html += '<div class="shipbg-carrier-summary">';
-			html += '<span class="shipbg-carrier-summary-text"></span>';
-			html += '<button type="button" class="button button-secondary shipbg-edit-carrier">' + escapeHtml( i18n.edit || 'Edit' ) + '</button>';
-			html += '<button type="button" class="button-link shipbg-retest-carrier">' + escapeHtml( i18n.retest || 'Re-test' ) + '</button>';
-			html += '<button type="button" class="button-link shipbg-remove-carrier">' + escapeHtml( i18n.remove || 'Remove' ) + '</button>';
-			html += '<span class="shipbg-carrier-msg shipbg-carrier-msg-summary" aria-live="polite"></span>';
-			html += '</div>';
-			html += '<div class="shipbg-carrier-actions">';
-			html += '<button type="button" class="button button-primary shipbg-save-carrier">' + escapeHtml( i18n.saveAndTest || 'Save & test' ) + '</button>';
-			html += '<button type="button" class="button-link shipbg-cancel-edit">' + escapeHtml( i18n.cancel || 'Cancel' ) + '</button>';
-			html += '<button type="button" class="button-link shipbg-remove-carrier">' + escapeHtml( i18n.remove || 'Remove' ) + '</button>';
-			html += '<span class="shipbg-carrier-msg" aria-live="polite"></span>';
-			html += '</div>';
-			html += '<div class="shipbg-carrier-pending">';
-			html += '<p class="shipbg-pending-msg">' + escapeHtml( i18n.credsSavedPickToFinish || 'Credentials saved. Pick the option above to finish setup.' ) + '</p>';
-			html += '<button type="button" class="button-link shipbg-remove-carrier">' + escapeHtml( i18n.remove || 'Remove' ) + '</button>';
-			html += '<span class="shipbg-carrier-msg shipbg-carrier-msg-pending" aria-live="polite"></span>';
-			html += '</div>';
-			html += '</div>';
-			$container.append( html );
-
-			var $card = $container.find( '.shipbg-carrier-config[data-slug="' + slug + '"]' );
-			populateCredentialFields( $card, info, defaultSandbox, 'auth' );
-			initializeEnhancedSelects( $card );
-		} );
-
-		$container.off( 'click.shipbg-save click.shipbg-remove click.shipbg-edit click.shipbg-retest click.shipbg-cancel change.shipbg-sandbox change.shipbg-dynamic' );
-		$container.on( 'click.shipbg-save', '.shipbg-save-carrier', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			saveAndTestCarrier( $card );
-		} );
-		$container.on( 'click.shipbg-remove', '.shipbg-remove-carrier', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			removeCarrier( $card );
-		} );
-		$container.on( 'click.shipbg-edit', '.shipbg-edit-carrier', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			editCarrier( $card );
-		} );
-		$container.on( 'click.shipbg-retest', '.shipbg-retest-carrier', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			retestCarrier( $card );
-		} );
-		$container.on( 'click.shipbg-cancel', '.shipbg-cancel-edit', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			cancelEdit( $card );
-		} );
-		$container.on( 'change.shipbg-sandbox', '.shipbg-sandbox-check', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			var slug = $card.data( 'slug' );
-			var info = config.carriers[ slug ];
-			// Switching env invalidates any prior verification for this carrier card.
-			delete verifiedCarriers[ slug ];
-			$card.removeData( 'shipbg-verified-snapshot' );
-			// Reset edit state on env toggle — new side decides collapsed/expanded based on its own connection status.
-			delete editingState[ slug + '-sandbox' ];
-			delete editingState[ slug + '-prod' ];
-			// Clear any stale failure/success message from the previous side; without this the
-			// old red lines persist after env toggle and re-flow next to the buttons.
-			$card.find( '.shipbg-carrier-msg' ).empty().removeClass( 'is-error is-success is-stale' );
-			populateCredentialFields( $card, info, $( this ).is( ':checked' ), 'auth' );
-			initializeEnhancedSelects( $card );
-			refreshNextButton();
-		} );
-		$container.on( 'change.shipbg-dynamic', '.shipbg-credential-input[data-dynamic-source]', function () {
-			if ( ! $( this ).val() ) {
-				return;
-			}
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			saveAndTestCarrier( $card );
-		} );
-		refreshNextButton();
-	}
-
-	function renderSenderStep() {
-		var $container = $( '#shipbg-carrier-sender-configs' );
-		$container.empty();
-		senderReadyCarriers = {};
-
-		var toShow = selectedCarriers.length > 0
-			? selectedCarriers
-			: Object.keys( config.carriers || {} ).filter( function ( slug ) {
-				return ! ( config.carriers[ slug ] && config.carriers[ slug ].unavailable );
-			} );
-		var i18n = config.i18n || {};
-
-		$.each( toShow, function ( i, slug ) {
-			var info = config.carriers[ slug ];
-			if ( ! info || info.unavailable ) {
-				return;
-			}
-			var fields = filterCarrierFieldsForStage( ( config.carrierFields || {} )[ slug ] || {}, 'sender', slug );
-			var defaultSandbox = !! ( info.has_sandbox_credentials && ! info.has_prod_credentials );
-			var html = '<div class="shipbg-carrier-config shipbg-carrier-sender-config" data-slug="' + slug + '" data-account-id="' + ( info.account_id || '' ) + '" data-sandbox-account-id="' + ( info.sandbox_account_id || '' ) + '" data-is-test="' + ( defaultSandbox ? '1' : '0' ) + '">';
-			html += '<div class="shipbg-carrier-config-header">';
-			html += '<strong>' + escapeHtml( info.name ) + '</strong>';
-			html += '<span class="shipbg-carrier-status"></span>';
-			html += '</div>';
-			html += renderSenderSetupSection( slug, info, defaultSandbox, fields );
-			html += renderSenderFields( slug, info, defaultSandbox );
-			html += '<div class="shipbg-carrier-actions">';
-			html += '<button type="button" class="button button-primary shipbg-save-sender">' + escapeHtml( i18n.saveSenderDetails || 'Save sender information' ) + '</button>';
-			html += '<button type="button" class="button-link shipbg-remove-carrier">' + escapeHtml( i18n.remove || 'Remove' ) + '</button>';
-			html += '<span class="shipbg-carrier-msg" aria-live="polite"></span>';
-			html += '</div>';
-			html += '</div>';
-			$container.append( html );
-
-			var $card = $container.find( '.shipbg-carrier-config[data-slug="' + slug + '"]' );
-			populateCredentialFields( $card, info, defaultSandbox, 'sender' );
-			initializeSettingWidgets( $card );
-			initializeEnhancedSelects( $card );
-			updateSenderCardState( $card );
-		} );
-
-		$container.off( 'click.shipbg-save-sender click.shipbg-remove change.shipbg-dynamic change.shipbg-sender input.shipbg-sender' );
-		$container.on( 'click.shipbg-save-sender', '.shipbg-save-sender', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			saveSenderDetails( $card );
-		} );
-		$container.on( 'click.shipbg-remove', '.shipbg-remove-carrier', function () {
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			removeCarrier( $card );
-		} );
-		$container.on( 'change.shipbg-dynamic change.shipbg-sender input.shipbg-sender change.shipbg-settings input.shipbg-settings', '.shipbg-carrier-identity-fields .shipbg-credential-input, .shipbg-sender-input, .shipbg-setting-input', function () {
-			if ( $( this ).data( 'shipbg-loading-options' ) ) {
-				return;
-			}
-			var $card = $( this ).closest( '.shipbg-carrier-config' );
-			var slug = $card.data( 'slug' );
-			delete senderReadyCarriers[ slug ];
-			$card.data( 'shipbg-sender-dirty', true );
-			updateSenderCardState( $card );
-		} );
-		refreshNextButton();
-	}
-
-	function renderSenderSetupSection( slug, info, isTest, credentialFields ) {
-		var i18n = config.i18n || {};
-		var settingsFields = ( getCarrierSetupSection( slug ).sender_setup_settings || [] );
-		if ( ! Object.keys( credentialFields || {} ).length && ! settingsFields.length ) {
-			return '';
 		}
-
-		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
-		var defaults = getCarrierDefaults( info, isTest );
-		var html = '<div class="shipbg-carrier-settings-section shipbg-carrier-settings-section--sender-setup shipbg-carrier-identity-fields">';
-		html += '<h4>' + escapeHtml( i18n.senderSetup || 'Sender setup' ) + '</h4>';
-		html += '<p class="shipbg-field-description">' + escapeHtml( i18n.senderSetupHelp || 'Choose how this carrier collects parcels from you, and select the registered sender location or profile when required.' ) + '</p>';
-
-		$.each( credentialFields || {}, function ( key, field ) {
-			var value = senderConfig[ key ] != null ? senderConfig[ key ] : ( field[ 'default' ] != null ? field[ 'default' ] : '' );
-			html += renderCredentialSetupField( key, field, value, true );
-		} );
-
-		$.each( settingsFields, function ( _, field ) {
-			html += renderSettingField( field, getFieldValue( field, defaults ) );
-		} );
-
-		html += '</div>';
-		return html;
-	}
-
-	function renderCredentialSetupField( key, field, value, required ) {
-		var type = field.type || 'text';
-		var isDynamic = 'select' === type && !! field.dynamic_source;
-		var requiredMark = required ? ' *' : '';
-		var settingsAttr = ( field.settings_field || field.sender_config_field ) ? ' data-settings-field="1"' : '';
-		var html = '<div class="shipbg-carrier-field' + ( isDynamic ? ' shipbg-carrier-field--dynamic' : '' ) + '">';
-		html += '<label>' + escapeHtml( field.label || key ) + requiredMark + '</label>';
-
-		if ( 'select' === type ) {
-			var dynAttr = isDynamic ? ' data-dynamic-source="' + escapeHtml( String( field.dynamic_source ) ) + '"' : '';
-			var emptyLabelAttr = field.dynamic_empty_label ? ' data-dynamic-empty-label="' + escapeHtml( String( field.dynamic_empty_label ) ) + '"' : '';
-			html += '<select class="' + getSelectClass( field, isDynamic ) + ' shipbg-credential-input regular-text" data-key="' + escapeHtml( key ) + '"' + dynAttr + emptyLabelAttr + settingsAttr + ' autocomplete="off"' + ( isDynamic ? ' disabled' : '' ) + '>';
-			if ( isDynamic ) {
-				var loadingLabel = field.dynamic_empty_label || config.i18n.dynamicLoading || ( field.description || 'Loading options...' );
-				html += '<option value="">' + escapeHtml( String( loadingLabel ) ) + '</option>';
-			} else {
-				var options = field.options || {};
-				var selectedValue = value != null ? String( value ) : '';
-				html += '<option value="">' + escapeHtml( field.empty_label || config.i18n.dynamicEmpty || '— Select —' ) + '</option>';
-				$.each( options, function ( optionValue, optionLabel ) {
-					var optValue = String( optionValue );
-					var selected = selectedValue === optValue ? ' selected' : '';
-					html += '<option value="' + escapeHtml( optValue ) + '"' + selected + '>' + escapeHtml( String( optionLabel ) ) + '</option>';
-				} );
-			}
-			html += '</select>';
-		} else {
-			html += '<input type="' + escapeHtml( type ) + '" class="shipbg-credential-input regular-text" data-key="' + escapeHtml( key ) + '"' + settingsAttr + ' value="' + escapeHtml( value || '' ) + '" autocomplete="' + getAutocompleteValue( type ) + '" />';
+		if ( data && ! Object.keys( data ).length && method === 'GET' ) { data = undefined; }
+		var client = window.ShipBGRestClient;
+		var request = { GET: client.get, POST: client.post, PUT: client.put, PATCH: client.patch }[ method ];
+		// The connection check changes nothing, so the carrier list stays as it was.
+		if ( method !== 'GET' && ! /\/check$/.test( route ) ) {
+			hubCarriersLoaded = false;
 		}
+		return ( await request( route, data ) ).data;
+	}
 
-		if ( field.description ) {
-			html += '<p class="shipbg-field-description">' + escapeHtml( String( field.description ) ) + '</p>';
+	function hubButton( text, callback, primary ) {
+		return $( '<button>', { type: 'button', class: primary ? 'button button-primary button-large' : 'button', text: text } ).on( 'click', callback );
+	}
+
+	async function loadHubCarriers() {
+		if ( ! hubCarriersLoaded ) {
+			hubCarriers = await onboardingRequest( 'GET', 'v1/carriers' );
+			hubCarriersLoaded = true;
 		}
-		html += '</div>';
-		return html;
+		return hubCarriers;
 	}
 
-	function filterCarrierFieldsForStage( fields, stage, slug ) {
-		var filtered = {};
-		var sections = ( config.carrierFieldSections || {} )[ slug ] || {};
-		var targetSection = stage === 'sender' ? 'sender_setup' : 'authentication';
-
-		$.each( fields || {}, function ( key, field ) {
-			var mappedSection = sections[ key ] || '';
-			if ( mappedSection ) {
-				if ( mappedSection === targetSection ) {
-					filtered[ key ] = field;
-				}
-				return;
-			}
-
-			var explicitStage = field.wizard_stage || field.stage || '';
-			if ( explicitStage ) {
-				if ( explicitStage === stage ) {
-					filtered[ key ] = field;
-				}
-				return;
-			}
-			var isSenderIdentity = !! field.dynamic_source;
-			if ( stage === 'sender' && isSenderIdentity ) {
-				filtered[ key ] = field;
-			}
-			if ( stage === 'auth' && ! isSenderIdentity ) {
-				filtered[ key ] = field;
-			}
-		} );
-		return filtered;
-	}
-
-	function hasUnsetRequiredDynamicFieldForInfo( slug, info, isTest ) {
-		var fields = ( config.carrierFields || {} )[ slug ] || {};
-		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
-		var hasUnset = false;
-		Object.keys( fields ).forEach( function ( key ) {
-			var field = fields[ key ];
-			if ( ! field || ( ! field.dynamic_source && field.wizard_stage !== 'sender' && field.stage !== 'sender' ) ) {
-				return;
-			}
-			var value = senderConfig[ key ];
-			if ( value != null && value !== '' ) {
-				return;
-			}
-			// Speedy sender_account is stored as sender_type + client_id (not as sender_account directly).
-			// Treat the field as configured when either storage key carries a value.
-			if ( slug === 'speedy' && key === 'sender_account' ) {
-				if ( senderConfig.sender_type === 'private_person' || senderConfig.sender_type === 'company' ) {
-					return;
-				}
-			}
-			hasUnset = true;
-		} );
-		return hasUnset;
-	}
-
-	function getCarrierSetupSection( slug ) {
-		return ( config.carrierSetupSections || {} )[ slug ] || {};
-	}
-
-	function getCarrierDefaults( info, isTest ) {
-		return $.extend( {}, isTest ? ( info.sandbox_defaults || {} ) : ( info.production_defaults || {} ) );
-	}
-
-	function getFieldValue( field, defaults ) {
-		var key = field.storage_key || field.key || '';
-		if ( key && defaults && defaults[ key ] != null ) {
-			return String( defaults[ key ] );
+	var wizardTrigger = null;
+	var feedbackSelector = '#shipbg-carrier-hub button, #shipbg-carrier-loop button, #shipbg-step-5 button, #shipbg-wizard-back';
+	document.addEventListener( 'pointerdown', function ( event ) {
+		var button = event.target.closest( feedbackSelector );
+		if ( button && ! button.disabled ) {
+			wizardTrigger = button;
+			button.classList.add( 'is-pressed' );
 		}
-		if ( field[ 'default' ] != null && ! Array.isArray( field[ 'default' ] ) ) {
-			return String( field[ 'default' ] );
+	}, true );
+	[ 'pointerup', 'pointercancel' ].forEach( function ( type ) {
+		document.addEventListener( type, function () {
+			$( feedbackSelector ).removeClass( 'is-pressed' );
+		}, true );
+	} );
+	document.addEventListener( 'click', function ( event ) {
+		var button = event.target.closest( feedbackSelector );
+		if ( button && ! button.disabled ) {
+			wizardTrigger = button;
 		}
-		return '';
+	}, true );
+
+	function wizardFeedback( $scope, $trigger ) {
+		if ( ! $trigger ) {
+			$trigger = wizardTrigger && ( $scope[0].contains( wizardTrigger ) || wizardTrigger.id === 'shipbg-wizard-back' ) ? $( wizardTrigger ) : $scope.find( 'button[type="submit"]' ).first();
+		}
+		return carrierFeedback( $scope, $trigger );
 	}
 
-	function renderSettingField( field, value ) {
-		var type = String( field.type || 'text' );
-		var key = String( field.storage_key || field.key || '' );
-		var label = field.label || key;
-		var description = field.description || '';
-		var appliesWhen = field.applies_when ? JSON.stringify( field.applies_when ) : '';
-		var wrapperAttr = appliesWhen ? ' data-applies-when="' + escapeHtml( appliesWhen ) + '"' : '';
-		var html = '<div class="shipbg-carrier-field shipbg-setting-field-wrap"' + wrapperAttr + '>';
-		if ( type !== 'checkbox' && type !== 'boolean' ) {
-			html += '<label>' + escapeHtml( label ) + '</label>';
-		}
-
-		if ( type === 'select' ) {
-			html += '<select class="' + getSelectClass( field, false ) + ' shipbg-setting-input regular-text" data-key="' + escapeHtml( key ) + '" autocomplete="off">';
-			html += '<option value="">' + escapeHtml( field.empty_label || config.i18n.dynamicEmpty || '— Select —' ) + '</option>';
-			$.each( field.options || {}, function ( optionValue, optionLabel ) {
-				var optValue = String( optionValue );
-				var selected = String( value ) === optValue ? ' selected' : '';
-				html += '<option value="' + escapeHtml( optValue ) + '"' + selected + '>' + escapeHtml( String( optionLabel ) ) + '</option>';
-			} );
-			html += '</select>';
-		} else if ( type === 'checkbox' || type === 'boolean' ) {
-			var checked = value && value !== '0' && value !== 'false' ? ' checked' : '';
-			html += '<label class="shipbg-checkbox-label"><input type="checkbox" class="shipbg-setting-input" data-key="' + escapeHtml( key ) + '" value="1"' + checked + ' autocomplete="off" /> ' + escapeHtml( label ) + '</label>';
-		} else if ( type === 'office_search' ) {
-			html += '<select class="wc-enhanced-select shipbg-setting-input shipbg-office-search-input regular-text" data-key="' + escapeHtml( key ) + '" data-selected-office="' + escapeHtml( value ) + '" autocomplete="off">';
-			if ( value ) {
-				html += '<option value="' + escapeHtml( value ) + '" selected>' + escapeHtml( value ) + '</option>';
-			}
-			html += '</select>';
-			html += '<p class="shipbg-office-search-error shipbg-field-description" style="display:none;color:#b32d2e;"></p>';
-		} else if ( type === 'async_select' && key === 'cod_agreement_num' ) {
-			html += '<select class="wc-enhanced-select shipbg-setting-input shipbg-econt-agreement-input regular-text" data-key="' + escapeHtml( key ) + '" data-selected-value="' + escapeHtml( value ) + '" autocomplete="off">';
-			html += '<option value="">' + escapeHtml( field.empty_label || config.i18n.none || 'None' ) + '</option>';
-			if ( value ) {
-				html += '<option value="' + escapeHtml( value ) + '" selected>' + escapeHtml( value ) + '</option>';
-			}
-			html += '</select>';
-		} else {
-			var inputType = type === 'number' ? 'number' : ( type === 'date' ? 'date' : 'text' );
-			html += '<input type="' + inputType + '" class="shipbg-setting-input regular-text" data-key="' + escapeHtml( key ) + '" value="' + escapeHtml( value ) + '" autocomplete="off" />';
-		}
-
-		if ( description && type !== 'checkbox' && type !== 'boolean' ) {
-			html += '<p class="shipbg-field-description">' + escapeHtml( description ) + '</p>';
-		}
-		html += '</div>';
-		return html;
-	}
-
-	function populateSettingFields( $card, info, isTest ) {
-		var defaults = getCarrierDefaults( info, isTest );
-
-		$card.find( '.shipbg-setting-input' ).each( function () {
-			var $input = $( this );
-			var key = String( $input.data( 'key' ) || '' );
-			var value = key && defaults[ key ] != null ? String( defaults[ key ] ) : String( $input.data( 'selected-office' ) || $input.data( 'selected-value' ) || $input.val() || '' );
-
-			if ( $input.is( ':checkbox' ) ) {
-				$input.prop( 'checked', value && value !== '0' && value !== 'false' );
-				return;
-			}
-
-			if ( value ) {
-				$input.val( value );
-				if ( $input.hasClass( 'shipbg-office-search-input' ) && ! $input.find( 'option[value="' + value + '"]' ).length ) {
-					$input.append( $( '<option>' ).val( value ).text( value ) );
-				}
-			}
+	function nativeCarrierActions( $root ) {
+		$root.find( 'button[type="submit"], button.shipbg-loop-choice, button.shipbg-check-connection' ).each( function () {
+			if ( $( this ).parent().hasClass( 'shipbg-action-control' ) ) { return; }
+			$( this ).wrap( '<span class="shipbg-action-control"></span>' ).after( $( '<span>', { class: 'spinner shipbg-save-spinner', 'aria-hidden': 'true' } ) );
 		} );
 	}
 
-	function renderSenderFields( slug, info, isTest ) {
-		var i18n = config.i18n || {};
-		var fields = {
-			name: 'Name',
-			company: 'Company',
-			phone: 'Phone',
-			email: 'Email',
-			country_code: i18n.country || 'Country',
-			city: 'City',
-			postal_code: 'Postal Code',
-			street: 'Street',
-			street_number: 'Street Number',
+	function carrierFeedback( $scope, $trigger ) {
+		var $controls = $scope.find( 'button:enabled, input:enabled, select:enabled, textarea:enabled' ).add( '#shipbg-wizard-back:enabled' ).prop( 'disabled', true );
+		var $spinner = $trigger.next( '.shipbg-save-spinner' );
+		var temporary = ! $spinner.length;
+		if ( temporary ) { $spinner = $( '<span>', { class: 'spinner shipbg-save-spinner', 'aria-hidden': 'true' } ).insertAfter( $trigger ); }
+		$scope.attr( 'aria-busy', 'true' );
+		$trigger.addClass( 'shipbg-control-saving' ).attr( 'aria-busy', 'true' );
+		$spinner.addClass( 'is-active' );
+		return function () {
+			$spinner.removeClass( 'is-active' );
+			if ( temporary ) { $spinner.remove(); }
+			$trigger.removeClass( 'shipbg-control-saving is-pressed' ).removeAttr( 'aria-busy' );
+			$controls.prop( 'disabled', false );
+			$scope.removeAttr( 'aria-busy' );
+			queueFlowNavigation();
 		};
-		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
-		var required = {};
-		getRequiredSenderFields( slug, senderConfig ).forEach( function ( key ) {
-			required[ key ] = true;
-		} );
-		var html = '<div class="shipbg-carrier-sender"><h4>' + escapeHtml( i18n.pickupSenderAddress || 'Sender information' ) + '</h4><p class="shipbg-field-description">' + escapeHtml( i18n.senderAddressHelp || 'Enter the sender contact details ShipBG sends to this carrier. For courier pickup, the carrier uses this address as the pickup location. If you drop parcels at an office or warehouse, select that sender location in Sender setup above. These details should match the sender registered with the carrier.' ) + '</p>';
-		$.each( fields, function ( key, label ) {
-			html += '<div class="shipbg-carrier-field">';
-			html += '<label>' + escapeHtml( label ) + ( required[ key ] ? ' *' : '' ) + '</label>';
-			if ( key === 'country_code' ) {
-				html += '<select class="wc-enhanced-select shipbg-sender-input shipbg-sender-country-select regular-text" data-key="' + key + '" name="' + getNoAutofillName( slug, key ) + '" autocomplete="off">';
-				html += '<option value="">' + escapeHtml( i18n.selectCountry || 'Select country' ) + '</option>';
-				html += renderCountryOptions( '' );
-				html += '</select>';
-			} else {
-				html += '<input type="text" class="shipbg-sender-input regular-text" data-key="' + key + '" name="' + getNoAutofillName( slug, key ) + '" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />';
-			}
-			html += '</div>';
-		} );
-		html += '</div>';
-		return html;
 	}
 
-	function hasUnsetRequiredDynamicField( $card, info, isTest ) {
-		return hasUnsetRequiredDynamicFieldForInfo( $card.data( 'slug' ), info, isTest );
+	function enterWizardScreen( $root ) {
+		wizardTrigger = null;
+		var heading = $root.find( 'h2' )[0];
+		if ( heading ) {
+			heading.setAttribute( 'tabindex', '-1' );
+			heading.focus( { preventScroll: true } );
+		}
 	}
 
-	function populateCredentialFields( $card, info, isTest, stage ) {
-		stage = stage || 'auth';
-		// Seed data-account-id so getCarrierFormData() flips to update mode and omits empty fields.
-		if ( info.account_id ) {
-			$card.data( 'account-id', info.account_id );
+	async function commitCarrierScreen( $next ) {
+		nativeCarrierActions( $next );
+		var $host = $( '#shipbg-carrier-loop' );
+		var $previous = $host.children( '.shipbg-screen-layer' );
+		var previousHeight = $host.outerHeight();
+		var previousScroll = window.scrollY;
+		$( '#shipbg-wizard' ).addClass( 'is-in-carrier-loop' );
+		$( '#shipbg-carrier-hub, .shipbg-wizard-nav' ).hide();
+		$host.prop( 'hidden', false );
+		$previous.attr( { 'aria-hidden': 'true', inert: '' } ).find( '[id]' ).removeAttr( 'id' );
+		$next.attr( 'inert', '' );
+		if ( $previous.length ) {
+			$host.css( { height: previousHeight, minHeight: 0, overflow: 'hidden' } );
 		}
-		if ( info.sandbox_account_id ) {
-			$card.data( 'sandbox-account-id', info.sandbox_account_id );
-		}
-
-		var slug = $card.data( 'slug' );
-		var env = isTest ? 'sandbox' : 'prod';
-		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
-		var sender = isTest ? ( info.sandbox_sender || {} ) : ( info.production_sender || {} );
-		var hasAccount = isTest ? !! info.has_sandbox_credentials : !! info.has_prod_credentials;
-		var placeholder = hasAccount ? ( config.i18n.leaveBlankToKeep || '' ) : '';
-		var isEditing = !! editingState[ slug + '-' + env ];
-		var isCollapsed = hasAccount && ! isEditing;
-		if ( 'sender' === stage ) {
-			isCollapsed = false;
-		}
-
-		var isPending = false;
-		if ( isPending ) {
-			isCollapsed = false;
-		}
-
-		$card.toggleClass( 'is-collapsed', isCollapsed );
-		$card.toggleClass( 'is-pending-config', isPending );
-		$card.find( '.shipbg-cancel-edit' ).toggle( hasAccount );
-		$card.find( '.shipbg-carrier-summary-text' ).empty().hide();
-
-		$card.find( '.shipbg-credential-input' ).each( function () {
-			var $input = $( this );
-			var key = $input.data( 'key' );
-			var type = ( $input.attr( 'type' ) || 'text' ).toLowerCase();
-			var tag = ( this.tagName || '' ).toLowerCase();
-			var prefill = senderConfig ? senderConfig[ key ] : null;
-
-			// Speedy: derive sender_account form value from stored sender_type + client_id.
-			if ( slug === 'speedy' && key === 'sender_account' && ( prefill == null || prefill === '' ) && senderConfig ) {
-				if ( senderConfig.sender_type === 'private_person' ) {
-					prefill = 'private_person';
-				} else if ( senderConfig.sender_type === 'company' && senderConfig.client_id != null && senderConfig.client_id !== '' ) {
-					prefill = String( senderConfig.client_id );
-				}
-			}
-			if ( Array.isArray( prefill ) ) {
-				prefill = prefill.join( ',' );
-			}
-
-			// Show "Leave blank to keep current" when stored creds exist AND user is not in Edit mode.
-			// In Edit mode, the placeholder is empty so the user is not confused about whether to type.
-			if ( hasAccount && ! isEditing && 'select' !== tag ) {
-				$input.attr( 'placeholder', placeholder );
-			} else if ( isEditing ) {
-				$input.removeAttr( 'placeholder' );
-			}
-
-			// Prefill non-password fields with stored values UNLESS the user is editing. In Edit
-			// mode every field starts blank so the user can re-type cleanly (Q1B sub-decision).
-			if ( ! isEditing && 'password' !== type && prefill != null && prefill !== '' ) {
-				$input.val( prefill );
-				if ( $input.data( 'shipbg-saved-value' ) === undefined ) {
-					$input.data( 'shipbg-saved-value', prefill );
-				}
-			}
-		} );
-
-		$card.find( '.shipbg-sender-input' ).each( function () {
-			var $input = $( this );
-			var key = $input.data( 'key' );
-			$input.val( sender && sender[ key ] != null ? sender[ key ] : '' );
-		} );
-		populateSettingFields( $card, info, isTest );
-
-		var $status = $card.find( '.shipbg-carrier-status' );
-		if ( hasAccount ) {
-			$status.text( isTest ? ( config.i18n.sandboxConnected || '' ) : ( config.i18n.productionConnected || '' ) ).show();
-		} else {
-			$status.hide();
-		}
-
-		var accountId = isTest ? ( info.sandbox_account_id || '' ) : ( info.account_id || '' );
-		if ( hasAccount && accountId ) {
-			loadDynamicSelects( $card, accountId );
-		}
-		initializeSettingWidgets( $card );
-
-	}
-
-	function getSenderStatus( $card ) {
-		var slug = $card.data( 'slug' );
-		var isTest = getCardIsTest( $card );
-		var info = config.carriers[ slug ] || {};
-		var hasAccount = isTest ? !! info.has_sandbox_credentials : !! info.has_prod_credentials;
-		var sender = isTest ? ( info.sandbox_sender || {} ) : ( info.production_sender || {} );
-		var senderConfig = isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} );
-		var missingSender = getMissingSenderFields( sender, slug, senderConfig );
-		var missingIdentity = hasUnsetRequiredDynamicFieldForInfo( slug, info, isTest );
-
-		if ( ! hasAccount ) {
-			return 'unauthenticated';
-		}
-		if ( $card.data( 'shipbg-sender-dirty' ) ) {
-			return 'unsaved';
-		}
-		if ( missingSender.length ) {
-			return 'needs_sender';
-		}
-		if ( missingIdentity ) {
-			return 'needs_identity';
-		}
-		return 'ready';
-	}
-
-	function getSenderStatusLabel( status ) {
-		var i18n = config.i18n || {};
-		var labels = {
-			unauthenticated: i18n.authenticated || 'Authenticated',
-			needs_sender: i18n.needsSenderDetails || 'Needs sender information',
-			needs_identity: i18n.needsCarrierSenderSelection || 'Needs carrier sender selection',
-			unsaved: i18n.saveSenderDetails || 'Save sender information',
-			ready: i18n.readyForLiveCheck || 'Ready for live check',
-		};
-		return labels[ status ] || status;
-	}
-
-	function updateSenderCardState( $card ) {
-		var slug = $card.data( 'slug' );
-		var status = getSenderStatus( $card );
-		var ready = status === 'ready';
-		$card.find( '.shipbg-carrier-status' )
-			.text( getSenderStatusLabel( status ) )
-			.toggleClass( 'is-warning', ! ready )
-			.toggleClass( 'is-ready', ready )
-			.show();
-
-		if ( ready ) {
-			senderReadyCarriers[ slug ] = true;
-		} else {
-			delete senderReadyCarriers[ slug ];
-		}
-		refreshNextButton();
-	}
-
-	function getSenderFormStatus( $card ) {
-		var slug = $card.data( 'slug' );
-		var isTest = getCardIsTest( $card );
-		var info = config.carriers[ slug ] || {};
-		var hasAccount = isTest ? !! info.has_sandbox_credentials : !! info.has_prod_credentials;
-		var sender = collectSenderInputValues( $card );
-		var senderConfig = collectSenderConfigInputValues( $card, info, isTest );
-		var missingSender = getMissingSenderFields( sender, slug, senderConfig );
-		var missingIdentity = hasUnsetRequiredDynamicFieldForCard( $card );
-
-		if ( ! hasAccount ) {
-			return 'unauthenticated';
-		}
-		if ( missingSender.length ) {
-			return 'needs_sender';
-		}
-		if ( missingIdentity ) {
-			return 'needs_identity';
-		}
-		return 'ready';
-	}
-
-	function collectSenderInputValues( $card ) {
-		var sender = {};
-		$card.find( '.shipbg-sender-input' ).each( function () {
-			sender[ $( this ).data( 'key' ) ] = $( this ).val();
-		} );
-		return sender;
-	}
-
-	function collectSenderConfigInputValues( $card, info, isTest ) {
-		var senderConfig = $.extend( {}, isTest ? ( info.sandbox_sender_config || {} ) : ( info.production_sender_config || {} ) );
-		$card.find( '.shipbg-credential-input' ).each( function () {
-			var key = $( this ).data( 'key' );
-			var value = $( this ).val();
-			if ( key && value != null && value !== '' ) {
-				senderConfig[ key ] = value;
-			}
-		} );
-		return senderConfig;
-	}
-
-	function getRequiredSenderFields( slug, senderConfig ) {
-		senderConfig = senderConfig || {};
-		if ( slug === 'econt' ) {
-			return [ 'name', 'phone', 'country_code', 'city', 'postal_code', 'street', 'street_number' ];
-		}
-		if ( slug === 'speedy' ) {
-			if ( senderConfig.sender_account && senderConfig.sender_account !== 'private_person' ) {
-				return [ 'name', 'phone' ];
-			}
-			if ( senderConfig.sender_type === 'company' && senderConfig.client_id ) {
-				return [ 'name', 'phone' ];
-			}
-			return [ 'name', 'phone', 'country_code', 'city', 'postal_code', 'street', 'street_number' ];
-		}
-		if ( slug === 'boxnow' ) {
-			return [ 'name', 'phone', 'email' ];
-		}
-		if ( slug === 'pigeon' && senderConfig.pickup_type === 'address' ) {
-			return [ 'name', 'phone', 'country_code', 'city', 'postal_code', 'street', 'street_number' ];
-		}
-		if ( slug === 'postone' ) {
-			return [];
-		}
-		if ( slug === 'direx' ) {
-			return [];
-		}
-		if ( slug === 'sameday' || slug === 'pigeon' ) {
-			return [];
-		}
-		return [ 'name', 'phone', 'country_code' ];
-	}
-
-	function getMissingSenderFields( sender, slug, senderConfig ) {
-		var missing = [];
-		getRequiredSenderFields( slug, senderConfig ).forEach( function ( key ) {
-			if ( ! sender[ key ] ) {
-				missing.push( key );
-			}
-		} );
-		return missing;
-	}
-
-	function hasUnsetRequiredDynamicFieldForCard( $card ) {
-		var hasUnset = false;
-		$card.find( '.shipbg-carrier-identity-fields .shipbg-credential-input' ).each( function () {
-			var value = $( this ).val();
-			if ( value == null || value === '' ) {
-				hasUnset = true;
-			}
-		} );
-		return hasUnset;
-	}
-
-	function loadDynamicSelects( $card, accountId ) {
-		var $selects = $card.find( '.shipbg-credential-input[data-dynamic-source]' );
-		if ( ! $selects.length || ! accountId ) {
-			return;
-		}
-
-		window.ShipBGRestClient.get( 'carriers/' + encodeURIComponent( accountId ) + '/discovery' ).then( function ( response ) {
-			var payload = response || {};
-			if ( payload.data && typeof payload.data === 'object' ) {
-				payload = payload.data;
-			}
-			if ( payload.data && typeof payload.data === 'object' ) {
-				payload = payload.data;
-			}
-
-			$selects.each( function () {
-				var $select = $( this );
-				var source = $select.data( 'dynamic-source' );
-				var emptyLabel = $select.data( 'dynamic-empty-label' ) || config.i18n.dynamicEmpty || '— Select —';
-				var rows = Array.isArray( payload[ source ] ) ? payload[ source ] : [];
-				var savedValue = String( $select.data( 'shipbg-saved-value' ) || $select.val() || '' );
-				var $selectCard = $select.closest( '.shipbg-carrier-config' );
-				var slug = $selectCard.data( 'slug' );
-				var key = $select.data( 'key' );
-				var info = ( config.carriers || {} )[ slug ] || {};
-				var field = ( ( config.carrierFields || {} )[ slug ] || {} )[ key ] || {};
-				var staticOptions = field.options && typeof field.options === 'object' ? field.options : {};
-				var staticKeys = Object.keys( staticOptions );
-
-				$select.empty().prop( 'disabled', false );
-				$select.append( $( '<option>' ).val( '' ).text( emptyLabel ) );
-				$.each( staticKeys, function ( _, optValue ) {
-					$select.append( $( '<option>' ).val( optValue ).text( staticOptions[ optValue ] ) );
-				} );
-
-				$.each( rows, function ( _, item ) {
-					var value, label;
-				if ( source === 'senders' ) {
-					value = String( item.id );
-					label = ( item.name || item.identifier || item.id ) + ( item.identifier ? ' (' + item.identifier + ')' : '' );
-				} else if ( source === 'contracts' ) {
-					value = String( item.clientId || item.id || '' );
-					label = ( item.name || ( 'Contract ' + value ) ) + ' (' + value + ')';
-				} else if ( source === 'pickup_points' ) {
-					value = String( item.id );
-					var pickupLabel = item.alias || item.name || ( 'Pickup Point ' + item.id );
-					if ( item.address ) {
-						pickupLabel += ' — ' + item.address;
-					}
-					var cityName = item.city && typeof item.city === 'object' ? item.city.name : item.city;
-					if ( cityName ) {
-						pickupLabel += ' (' + cityName + ')';
-					}
-					label = pickupLabel;
-				} else {
-					value = String( item.id || item.value || item.code || '' );
-					label = item.name || item.label || value;
-				}
-					$select.append( $( '<option>' ).val( value ).text( label ) );
-				} );
-
-				if ( savedValue ) {
-					$select.val( savedValue );
-				}
-				$select.data( 'shipbg-loading-options', true );
-				$select.trigger( 'change' );
-				$select.removeData( 'shipbg-loading-options' );
-				// Do NOT auto-select the only option for source='contracts' — empty value ("Send as private person") must remain the explicit user choice.
-			} );
-			if ( $card.hasClass( 'shipbg-carrier-sender-config' ) ) {
-				updateSenderCardState( $card );
-			} else {
-				syncLoadedDynamicFields( $card );
-			}
-			initializeEnhancedSelects( $card );
-		} ).catch( function () {
-			$selects.each( function () {
-				var $select = $( this );
-				var emptyLabel = $select.data( 'dynamic-empty-label' ) || config.i18n.dynamicLoadFailed || 'Failed to load options.';
-				$select.empty().prop( 'disabled', false );
-				$select.append( $( '<option>' ).val( '' ).text( emptyLabel ) );
-			} );
-			initializeEnhancedSelects( $card );
-		} );
-	}
-
-	function syncLoadedDynamicFields( $card ) {
-		var slug = $card.data( 'slug' );
-		var info = ( config.carriers || {} )[ slug ];
-		if ( ! info ) {
-			return;
-		}
-
-		var isTest = getCardIsTest( $card );
-		var senderConfigKey = isTest ? 'sandbox_sender_config' : 'production_sender_config';
-		info[ senderConfigKey ] = info[ senderConfigKey ] || {};
-
-		$card.find( '.shipbg-credential-input[data-dynamic-source]' ).each( function () {
-			var $select = $( this );
-			var key = $select.data( 'key' );
-			var value = $select.val();
-			if ( key && value != null && value !== '' ) {
-				info[ senderConfigKey ][ key ] = value;
-			}
-		} );
-
-		if ( hasUnsetRequiredDynamicFieldForInfo( slug, info, isTest ) ) {
-			return;
-		}
-
-		verifiedCarriers[ slug ] = true;
-		$card.removeClass( 'is-pending-config' );
-		$card.find( '.shipbg-carrier-msg-summary, .shipbg-carrier-msg-pending' )
-			.text( '✓ ' + ( ( config.i18n || {} ).verified || 'Verified' ) )
-			.removeClass( 'is-error is-stale' )
-			.addClass( 'is-success' );
-		refreshNextButton();
-	}
-
-	function getCarrierFormData( $card ) {
-		var credentials = {};
-		var settings = {};
-		// Update mode = this card already has a stored account on the selected side.
-		// In update mode any empty input means "leave the stored value as-is" (matches the
-		// placeholder hint); the backend never sees the key and won't re-validate it.
-		// In create mode (no stored account) empty values are still sent so the backend
-		// applies its required-field validation and the merchant sees the real error.
-		var isTest = getCardIsTest( $card );
-		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
-		var isUpdate = !! accountId;
-
-		$card.find( '.shipbg-credential-input' ).each( function () {
-			var $input = $( this );
-			var key = $input.data( 'key' );
-			var value = $input.val();
-			var isSettings = $input.attr( 'data-settings-field' ) === '1';
-			var isEmpty = value == null || value === '';
-
-			if ( isUpdate && isEmpty ) {
-				return;
-			}
-			// Create mode: still skip empty password fields. A blank password on create is
-			// never a meaningful submit (cred schemas require it) and lets the backend
-			// surface a clean required-field error instead of empty-string noise.
-			if ( ! isUpdate && ( $input.attr( 'type' ) || '' ).toLowerCase() === 'password' && isEmpty ) {
-				return;
-			}
-
-			if ( isSettings ) {
-				setSettingValue( settings, key, value );
-			} else {
-				credentials[ key ] = value;
-			}
-		} );
-		$card.find( '.shipbg-sender-input' ).each( function () {
-			setSettingValue( settings, 'sender.' + $( this ).data( 'key' ), $( this ).val() );
-		} );
-		$card.find( '.shipbg-setting-input' ).each( function () {
-			var $input = $( this );
-			var key = $input.data( 'key' );
-			if ( ! key ) {
-				return;
-			}
-
-			if ( $input.is( ':checkbox' ) ) {
-				setSettingValue( settings, key, $input.is( ':checked' ) ? '1' : '0' );
-				return;
-			}
-
-			setSettingValue( settings, key, $input.val() );
-		} );
-		return { credentials: credentials, settings: settings };
-	}
-
-	function setSettingValue( settings, key, value ) {
-		var parts = String( key ).split( '.' );
-		if ( parts.length === 1 ) {
-			settings[ key ] = value;
-			return;
-		}
-
-		settings[ parts[ 0 ] ] = settings[ parts[ 0 ] ] || {};
-		settings[ parts[ 0 ] ][ parts[ 1 ] ] = value;
-	}
-
-	function saveAndTestCarrier( $card ) {
-		if ( $card.data( 'shipbg-saving' ) ) {
-			return;
-		}
-		var slug = $card.data( 'slug' );
-		var isTest = getCardIsTest( $card );
-		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
-		var $msg = $card.find( '.shipbg-carrier-msg' );
-		var i18n = config.i18n || {};
-
-		var formData = getCarrierFormData( $card );
-		// Q3A: when the card is already verified and the form values are unchanged since the
-		// last successful save+test, skip the round-trip. Keeps the green pill and avoids
-		// hammering the carrier API on idle button mashes.
-		var snapshot = $card.data( 'shipbg-verified-snapshot' );
-		var currentSig = JSON.stringify( formData );
-		if ( verifiedCarriers[ slug ] && snapshot && snapshot === currentSig ) {
-			$msg.text( '✓ ' + ( i18n.verified || 'Verified' ) ).removeClass( 'is-error is-stale' ).addClass( 'is-success' );
-			return;
-		}
-
-		$msg.empty().removeClass( 'is-error is-success is-stale' );
-
-		// Drop any prior verified flag while the round-trip is in flight. If the merchant
-		// hits Next mid-verify, the disabled-Next gate must still hold.
-		delete verifiedCarriers[ slug ];
-		$card.removeData( 'shipbg-verified-snapshot' );
-		refreshNextButton();
-
-		$card.data( 'shipbg-saving', true );
-		var $saveBtn = $card.find( '.shipbg-save-carrier' );
-		$saveBtn.prop( 'disabled', true );
-
-		window.ShipBGRestClient.post( 'carriers', {
-			carrier: slug,
-			credentials: formData.credentials,
-			carrier_settings: formData.settings,
-			is_test: isTest,
-			account_id: accountId,
-			wizard_stage: 'auth',
-		} ).then( function ( res ) {
-			var info = config.carriers[ slug ];
-			if ( res.data && res.data.account_id ) {
-				if ( isTest ) {
-					$card.data( 'sandbox-account-id', res.data.account_id );
-					info.sandbox_account_id = res.data.account_id;
-					info.has_sandbox_credentials = true;
-				} else {
-					$card.data( 'account-id', res.data.account_id );
-					info.account_id = res.data.account_id;
-					info.has_prod_credentials = true;
-				}
-				info.has_credentials = true;
-			}
-			var senderConfigKey = isTest ? 'sandbox_sender_config' : 'production_sender_config';
-			info[ senderConfigKey ] = info[ senderConfigKey ] || {};
-			Object.keys( formData.credentials || {} ).forEach( function ( k ) {
-				info[ senderConfigKey ][ k ] = formData.credentials[ k ];
-			} );
-			Object.keys( formData.settings || {} ).forEach( function ( k ) {
-				if ( k === 'sender' ) {
-					info[ isTest ? 'sandbox_sender' : 'production_sender' ] = formData.settings[ k ];
-				} else {
-					info[ senderConfigKey ][ k ] = formData.settings[ k ];
-				}
-			} );
-			delete editingState[ slug + '-' + ( isTest ? 'sandbox' : 'prod' ) ];
-			populateCredentialFields( $card, info, isTest );
-			verifiedCarriers[ slug ] = true;
-			// Snapshot the form so a follow-up Save & test with no edits skips the API call.
-			$card.data( 'shipbg-verified-snapshot', JSON.stringify( getCarrierFormData( $card ) ) );
-			$card.find( '.shipbg-carrier-msg-summary' ).text( '✓ ' + ( i18n.verified || 'Verified' ) ).removeClass( 'is-error is-stale' ).addClass( 'is-success' );
-			refreshNextButton();
-		} ).catch( function ( res ) {
-			var headline = ( res && res.message ) || ( i18n.verifyFailed || 'Verification failed' );
-			var errors = res && res.errors;
-			delete verifiedCarriers[ slug ];
-
-			// Q1A: dedupe. Backend ProblemDetails often carries the headline both as `message`
-			// AND as a single-item entry in `errors[*]`. Render each unique string once. If
-			// only one unique string exists, drop the list and just show it as the message.
-			var uniqueMessages = [];
-			var seen = {};
-			var push = function ( raw ) {
-				if ( raw == null ) { return; }
-				var s = String( raw ).trim();
-				if ( ! s || seen[ s ] ) { return; }
-				seen[ s ] = true;
-				uniqueMessages.push( s );
+		$host.append( $next );
+		setWizardProgress( $next.data( 'progress' ) );
+		updateNav();
+		if ( $previous.length && ! window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches ) {
+			var targetHeight = $next.outerHeight( true );
+			var targetScroll = Math.min( previousScroll, Math.max( 0, document.documentElement.scrollHeight - previousHeight + targetHeight - window.innerHeight ), Math.max( 0, $next.find( 'h2' ).offset().top - 64 ) );
+			var timing = { duration: 180, easing: 'ease-in-out', fill: 'forwards' };
+			var animations = [
+				$previous[0].animate( [ { opacity: 1 }, { opacity: 0 } ], timing ),
+				$next[0].animate( [ { opacity: 0 }, { opacity: 1 } ], timing ),
+				$host[0].animate( [ { height: previousHeight + 'px' }, { height: targetHeight + 'px' } ], timing )
+			];
+			var scrollFrame;
+			var followHeight = function () {
+				var progress = animations[2].effect.getComputedTiming().progress;
+				window.scrollTo( 0, previousScroll + ( targetScroll - previousScroll ) * progress );
+				scrollFrame = window.requestAnimationFrame( followHeight );
 			};
-			push( headline );
-			if ( errors && typeof errors === 'object' ) {
-				Object.keys( errors ).forEach( function ( field ) {
-					var msgs = errors[ field ];
-					if ( typeof msgs === 'string' ) { msgs = [ msgs ]; }
-					if ( ! Array.isArray( msgs ) ) { return; }
-					msgs.forEach( push );
-				} );
-			}
-
-			if ( uniqueMessages.length <= 1 ) {
-				$msg.text( uniqueMessages[ 0 ] || ( i18n.verifyFailed || 'Verification failed' ) ).addClass( 'is-error' );
-			} else {
-				var items = uniqueMessages.slice( 1 ).map( function ( m ) {
-					return '<li>' + escapeHtml( m ) + '</li>';
-				} ).join( '' );
-				$msg.html( '<strong>' + escapeHtml( uniqueMessages[ 0 ] ) + '</strong><ul class="shipbg-error-list">' + items + '</ul>' ).addClass( 'is-error' );
-			}
-			refreshNextButton();
-		} ).then( clearSaving, clearSaving );
-
-		function clearSaving() {
-			$card.removeData( 'shipbg-saving' );
-			$saveBtn.prop( 'disabled', false );
-		}
-	}
-
-	function removeCarrier( $card ) {
-		var slug = $card.data( 'slug' );
-		var info = config.carriers[ slug ] || {};
-		var i18n = config.i18n || {};
-		if ( ! window.confirm( i18n.removeConfirm || 'Remove this carrier?' ) ) {
-			return;
-		}
-
-		var prodId = $card.data( 'account-id' ) || info.account_id || '';
-		var sandboxId = $card.data( 'sandbox-account-id' ) || info.sandbox_account_id || '';
-		var deletes = [];
-		if ( prodId ) {
-			deletes.push( window.ShipBGRestClient.del( 'carriers/' + encodeURIComponent( prodId ) ) );
-		}
-		if ( sandboxId ) {
-			deletes.push( window.ShipBGRestClient.del( 'carriers/' + encodeURIComponent( sandboxId ) ) );
-		}
-
-		var finish = function () {
-			info.account_id = '';
-			info.sandbox_account_id = '';
-			info.has_prod_credentials = false;
-			info.has_sandbox_credentials = false;
-			info.has_credentials = false;
-			delete verifiedCarriers[ slug ];
-			selectedCarriers = selectedCarriers.filter( function ( s ) { return s !== slug; } );
-			// Sync the step-3 checkbox grid so the merchant sees the carrier is no longer
-			// selected if they navigate back.
-			$( '.shipbg-carrier-check[value="' + slug + '"]' ).prop( 'checked', false )
-				.closest( '.shipbg-carrier-card' ).removeClass( 'is-selected' );
-			saveCarriersSelection();
-			$card.remove();
-			refreshNextButton();
-		};
-
-		if ( ! deletes.length ) {
-			finish();
-			return;
-		}
-		Promise.all( deletes.map( function ( p ) { return Promise.resolve( p ).catch( function () { return null; } ); } ) ).then( finish );
-	}
-
-	function editCarrier( $card ) {
-		var slug = $card.data( 'slug' );
-		var isTest = getCardIsTest( $card );
-		var info = config.carriers[ slug ] || {};
-		// Editing invalidates the verified-this-session flag — user is about to replace creds.
-		delete verifiedCarriers[ slug ];
-		$card.removeData( 'shipbg-verified-snapshot' );
-		editingState[ slug + '-' + ( isTest ? 'sandbox' : 'prod' ) ] = true;
-		$card.find( '.shipbg-carrier-msg' ).empty().removeClass( 'is-error is-success is-stale' );
-		$card.find( '.shipbg-carrier-msg-summary' ).empty().removeClass( 'is-error is-success is-stale' );
-		// Q1B: blank everything on Edit — user re-types all fields.
-		$card.find( '.shipbg-credential-input' ).each( function () {
-			var $input = $( this );
-			var tag = ( this.tagName || '' ).toLowerCase();
-			if ( 'select' === tag ) {
-				$input.val( $input.find( 'option' ).first().val() );
-			} else {
-				$input.val( '' );
-			}
-		} );
-		populateCredentialFields( $card, info, isTest );
-		refreshNextButton();
-	}
-
-	function cancelEdit( $card ) {
-		var slug = $card.data( 'slug' );
-		var isTest = getCardIsTest( $card );
-		var info = config.carriers[ slug ] || {};
-		delete editingState[ slug + '-' + ( isTest ? 'sandbox' : 'prod' ) ];
-		$card.find( '.shipbg-carrier-msg' ).empty().removeClass( 'is-error is-success is-stale' );
-		populateCredentialFields( $card, info, isTest );
-	}
-
-	function retestCarrier( $card ) {
-		if ( $card.data( 'shipbg-saving' ) ) {
-			return;
-		}
-		var slug = $card.data( 'slug' );
-		var isTest = getCardIsTest( $card );
-		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
-		var $msg = $card.find( '.shipbg-carrier-msg-summary' );
-		var i18n = config.i18n || {};
-
-		if ( ! accountId ) {
-			return;
-		}
-
-		$msg.text( i18n.retesting || 'Re-testing…' ).removeClass( 'is-error is-success is-stale' );
-		$card.data( 'shipbg-saving', true );
-		var $retestBtn = $card.find( '.shipbg-retest-carrier' );
-		$retestBtn.prop( 'disabled', true );
-
-		// verify=true forces the backend to run $verifier->execute() against the merged stored credentials.
-		window.ShipBGRestClient.post( 'carriers', {
-			carrier: slug,
-			credentials: {},
-			carrier_settings: {},
-			is_test: isTest,
-			account_id: accountId,
-			verify: true,
-			wizard_stage: 'auth',
-		} ).then( function () {
-			verifiedCarriers[ slug ] = true;
-			$msg.text( '✓ ' + ( i18n.verified || 'Verified' ) ).removeClass( 'is-error is-stale' ).addClass( 'is-success' );
-			refreshNextButton();
-		} ).catch( function ( res ) {
-			var info = config.carriers[ slug ] || {};
-			delete verifiedCarriers[ slug ];
-			// On Re-test failure expand the card so the merchant can replace credentials.
-			editingState[ slug + '-' + ( isTest ? 'sandbox' : 'prod' ) ] = true;
-			populateCredentialFields( $card, info, isTest );
-			var $msgExp = $card.find( '.shipbg-carrier-msg' ).not( '.shipbg-carrier-msg-summary' );
-			var headline = ( res && res.message ) || ( i18n.verifyFailed || 'Verification failed' );
-			$msgExp.text( headline ).addClass( 'is-error' );
-			refreshNextButton();
-		} ).then( function () {
-			$card.removeData( 'shipbg-saving' );
-			$retestBtn.prop( 'disabled', false );
-		}, function () {
-			$card.removeData( 'shipbg-saving' );
-			$retestBtn.prop( 'disabled', false );
-		} );
-	}
-
-	function saveSenderDetails( $card ) {
-		if ( $card.data( 'shipbg-saving' ) ) {
-			return;
-		}
-
-		var slug = $card.data( 'slug' );
-		var status = getSenderFormStatus( $card );
-		var i18n = config.i18n || {};
-		var $msg = $card.find( '.shipbg-carrier-msg' );
-		if ( status !== 'ready' ) {
-			$msg.text( getSenderStatusLabel( status ) ).removeClass( 'is-success is-stale' ).addClass( 'is-error' );
-			return;
-		}
-
-		var isTest = getCardIsTest( $card );
-		var accountId = isTest ? ( $card.data( 'sandbox-account-id' ) || '' ) : ( $card.data( 'account-id' ) || '' );
-		if ( ! accountId ) {
-			$msg.text( i18n.allCarriersRequired || 'Authenticate this carrier before continuing.' ).removeClass( 'is-success is-stale' ).addClass( 'is-error' );
-			return;
-		}
-
-		var formData = getCarrierFormData( $card );
-		$msg.text( i18n.saving || 'Saving...' ).removeClass( 'is-error is-success is-stale' );
-		$card.data( 'shipbg-saving', true );
-		var $saveBtn = $card.find( '.shipbg-save-sender' );
-		$saveBtn.prop( 'disabled', true );
-
-		window.ShipBGRestClient.post( 'carriers', {
-			carrier: slug,
-			credentials: formData.credentials,
-			carrier_settings: formData.settings,
-			is_test: isTest,
-			account_id: accountId,
-			wizard_stage: 'sender',
-		} ).then( function () {
-			var info = config.carriers[ slug ];
-			var senderConfigKey = isTest ? 'sandbox_sender_config' : 'production_sender_config';
-			info[ senderConfigKey ] = info[ senderConfigKey ] || {};
-			Object.keys( formData.credentials || {} ).forEach( function ( k ) {
-				info[ senderConfigKey ][ k ] = formData.credentials[ k ];
-			} );
-			Object.keys( formData.settings || {} ).forEach( function ( k ) {
-				if ( k === 'sender' ) {
-					info[ isTest ? 'sandbox_sender' : 'production_sender' ] = formData.settings[ k ];
-				} else {
-					info[ senderConfigKey ][ k ] = formData.settings[ k ];
-				}
-				} );
-				senderReadyCarriers[ slug ] = true;
-				$card.removeData( 'shipbg-sender-dirty' );
-				$msg.text( '✓ ' + ( i18n.readyForLiveCheck || 'Ready for live check' ) ).removeClass( 'is-error is-stale' ).addClass( 'is-success' );
-				updateSenderCardState( $card );
-				refreshNextButton();
-		} ).catch( function ( res ) {
-			var headline = ( res && res.message ) || ( i18n.verifyFailed || 'Save failed' );
-			delete senderReadyCarriers[ slug ];
-			$msg.text( headline ).removeClass( 'is-success is-stale' ).addClass( 'is-error' );
-			refreshNextButton();
-		} ).then( function () {
-			$card.removeData( 'shipbg-saving' );
-			$saveBtn.prop( 'disabled', false );
-		}, function () {
-			$card.removeData( 'shipbg-saving' );
-			$saveBtn.prop( 'disabled', false );
-		} );
-	}
-
-	var originalNextLabel = null;
-
-	function setStepLoading( loading ) {
-		var $next = $( '#shipbg-wizard-next' );
-		if ( originalNextLabel === null ) {
-			originalNextLabel = $next.text();
-		}
-		if ( loading ) {
-			$next.prop( 'disabled', true ).addClass( 'is-loading' ).text( config.i18n.verifying || 'Verifying...' );
+			if ( targetScroll !== previousScroll ) { followHeight(); }
+			await Promise.all( animations.map( function ( animation ) { return animation.finished; } ) );
+			window.cancelAnimationFrame( scrollFrame );
+			$previous.remove();
+			$host.css( { height: '', minHeight: '', overflow: '' } );
+			animations.forEach( function ( animation ) { animation.cancel(); } );
+			if ( targetScroll !== previousScroll ) { window.scrollTo( 0, targetScroll ); }
 		} else {
-			$next.prop( 'disabled', false ).removeClass( 'is-loading' ).text( originalNextLabel );
+			$previous.remove();
+			$host.css( { height: '', minHeight: '', overflow: '' } );
 		}
+		$next.removeAttr( 'inert' );
+		enterWizardScreen( $next );
+		rememberFlowScreen();
+		queueFlowNavigation();
 	}
 
-	function renderSupportBox() {
-		return '<div class="shipbg-support-box" role="alert">'
-			+ '<strong class="shipbg-support-title">' + escapeHtml( config.i18n.supportTitle || 'Need help?' ) + '</strong>'
-			+ '<p class="shipbg-support-message">' + escapeHtml( config.i18n.supportMessage || 'One or more checks did not pass. Please contact us.' ) + '</p>'
-			+ '<a class="button button-secondary shipbg-support-cta" href="' + escapeHtml( config.callbackUrl || 'https://shipbg.com/contacts' ) + '" target="_blank" rel="noopener noreferrer">'
-			+ escapeHtml( config.i18n.supportCta || 'Contact us' ) + '</a>'
-			+ '</div>';
-	}
-
-	function getCardIsTest( $card ) {
-		var $checkbox = $card.find( '.shipbg-sandbox-check' );
-		if ( $checkbox.length ) {
-			return $checkbox.is( ':checked' );
+	async function renderCarrierHub() {
+		if ( hubLoading ) {
+			return;
 		}
-
-		return String( $card.attr( 'data-is-test' ) || '' ) === '1';
-	}
-
-	function getCardAccountId( $card ) {
-		if ( getCardIsTest( $card ) ) {
-			return $card.data( 'sandbox-account-id' ) || '';
-		}
-
-		return $card.data( 'account-id' ) || '';
-	}
-
-	function initializeSettingWidgets( $card ) {
-		applySettingVisibility( $card );
-
-		$card.off( 'change.shipbg-setting-visibility' ).on( 'change.shipbg-setting-visibility', '.shipbg-setting-input', function () {
-			applySettingVisibility( $card );
-		} );
-
-		initOfficeSearchFields( $card );
-		initEcontAgreementFields( $card );
-		initializeEnhancedSelects( $card );
-	}
-
-	function applySettingVisibility( $card ) {
-		$card.find( '.shipbg-setting-field-wrap' ).each( function () {
-			var $wrap = $( this );
-			var rules = getSettingVisibilityRules( $card, $wrap );
-			if ( ! Object.keys( rules ).length ) {
-				return;
-			}
-
-			var visible = true;
-			$.each( rules, function ( dep, expected ) {
-				var $dep = $card.find( '.shipbg-setting-input[data-key="' + dep + '"]' );
-				if ( ! $dep.length || String( $dep.val() || '' ) !== String( expected ) ) {
-					visible = false;
-					return false;
-				}
-			} );
-
-			$wrap.toggle( visible );
-			if ( ! visible ) {
-				$wrap.find( '.shipbg-setting-input' ).each( function () {
-					if ( $( this ).is( ':checkbox' ) ) {
-						$( this ).prop( 'checked', false );
-					} else {
-						$( this ).val( '' ).trigger( 'change.select2' );
-					}
-				} );
-			}
-		} );
-	}
-
-	function getSettingVisibilityRules( $card, $wrap ) {
-		var raw = $wrap.attr( 'data-applies-when' ) || '';
-		var rules = {};
-
+		hubLoading = true;
+		var finish = wizardFeedback( $( '#shipbg-wizard' ) );
+		var $list = $( '#shipbg-carrier-selection' ).attr( 'aria-busy', 'true' );
 		try {
-			rules = raw ? JSON.parse( raw ) : {};
-		} catch ( e ) {
-			rules = {};
+			await loadHubCarriers();
+			$( '#shipbg-carrier-hub .shipbg-request-error' ).remove();
+			carrierLoop = null;
+			$( '#shipbg-wizard' ).removeClass( 'is-in-carrier-loop' );
+			$( '#shipbg-carrier-loop' ).prop( 'hidden', true ).empty().css( { height: '', minHeight: '', overflow: '' } );
+			$( '#shipbg-carrier-hub, .shipbg-wizard-nav' ).show();
+			updateStepIndicator( currentStep );
+			updateNav();
+			$list.empty();
+			hubCarriers.forEach( function ( item ) {
+				var id = item.carrier.id;
+				var comingSoon = item.carrier.coming_soon;
+				var $row = $( '<button>', { class: 'shipbg-hub-row', type: 'button', disabled: comingSoon } );
+				$row.append( $( '<img>', { src: config.carrierImagesUrl + encodeURIComponent( id ) + '.png', alt: '', class: 'shipbg-hub-logo', 'data-carrier': id } ) );
+				$row.append( $( '<strong>', { text: item.carrier.name, class: 'shipbg-hub-name' } ) );
+				$row.append( $( '<span>', { class: 'shipbg-hub-status', text: comingSoon ? config.i18n.hubSoon : carrierStatusLabel( item ) } ) );
+				if ( ! comingSoon ) {
+					$row.append( $( '<span>', { class: 'shipbg-hub-chevron', text: '›', 'aria-hidden': 'true' } ) );
+					$row.on( 'click', function () { openCarrierLoop( item ); } );
+				}
+				$list.append( $row );
+			} );
+			$( '#shipbg-carrier-selection-error' ).text( config.i18n.hubRequired ).toggle( ! hubCarriers.some( hubConfigured ) );
+			enterWizardScreen( $( '#shipbg-carrier-hub' ) );
+			rememberFlowScreen();
+		} catch ( error ) {
+			var $errorRoot = carrierLoop ? $( '#shipbg-carrier-loop' ) : $list;
+			$list.children( 'p, .shipbg-onboarding-skeleton' ).remove();
+			$errorRoot.find( '.shipbg-request-error' ).remove();
+			var $hubError = $( '<div>', { class: 'shipbg-request-error', role: 'alert' } ).appendTo( $errorRoot );
+			showProblem( $hubError, error, { retry: renderCarrierHub } );
+		} finally {
+			finish();
+			hubLoading = false;
+			$list.attr( 'aria-busy', 'false' );
+			updateNav();
 		}
-
-		if ( Object.keys( rules ).length ) {
-			return rules;
+		if ( config.setupCarrier ) {
+			var requested = config.setupCarrier;
+			config.setupCarrier = '';
+			var item = hubCarriers.find( function ( candidate ) { return candidate.carrier.id === requested && ! candidate.carrier.coming_soon; } );
+			if ( item ) { await openCarrierLoop( item ); }
 		}
-
-		var slug = String( $card.data( 'slug' ) || '' );
-		var key = String( $wrap.find( '.shipbg-setting-input' ).first().data( 'key' ) || '' );
-		if ( ( slug === 'speedy' && key === 'sender_office_id' ) || ( slug === 'econt' && key === 'sender_office_code' ) ) {
-			return { send_from: 'office' };
-		}
-
-		return {};
 	}
 
-	function selectEnhance( $element, options ) {
-		if ( $element.data( 'select2' ) || $element.data( 'selectWoo' ) ) {
-			return true;
+	async function openCarrierLoop( item ) {
+		if ( hubLoading ) {
+			return;
 		}
-
-		if ( $.isFunction( $element.selectWoo ) ) {
-			$element.selectWoo( options );
-			return true;
+		hubLoading = true;
+		var finish = wizardFeedback( $( '#shipbg-wizard' ) );
+		var loop = { carrier: item.carrier.id, doc: null, busy: true, screen: 0, current: null };
+		try {
+			var doc = await loadCarrierDocument( loop.carrier );
+			carrierLoop = loop;
+			$( '#shipbg-carrier-hub .shipbg-request-error' ).remove();
+			// The backend names where to resume; a complete carrier opens on its recap.
+			if ( doc.flow.resume ) { await v1ShowQuestion( doc, doc.flow.resume ); }
+			else { await renderCarrierRecap( doc ); }
+		} catch ( error ) {
+			carrierLoop = null;
+			$( '#shipbg-wizard' ).removeClass( 'is-in-carrier-loop' );
+			$( '#shipbg-carrier-loop' ).prop( 'hidden', true );
+			$( '#shipbg-carrier-hub, .shipbg-wizard-nav' ).show();
+			updateStepIndicator( currentStep );
+			updateNav();
+			$( '#shipbg-carrier-hub .shipbg-request-error' ).remove();
+			var $openError = $( '<div>', { class: 'shipbg-request-error', role: 'alert' } ).appendTo( '#shipbg-carrier-hub' );
+			showProblem( $openError, error, { retry: function () { openCarrierLoop( item ); } } );
+		} finally {
+			loop.busy = false;
+			finish();
+			hubLoading = false;
+			updateNav();
 		}
-
-		if ( $.isFunction( $element.select2 ) ) {
-			$element.select2( options );
-			return true;
-		}
-
-		return false;
 	}
 
-	function unifiedItems( response ) {
-		if ( ! response || ! response.success || ! response.data ) {
-			return [];
-		}
-
-		return Array.isArray( response.data.items ) ? response.data.items : [];
+	function loopCountryName( country ) {
+		return new Intl.DisplayNames( [ config.locale.replace( '_', '-' ) ], { type: 'region' } ).of( country );
 	}
 
-	function unifiedToOffice( item ) {
-		var fullAddress = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
-		return {
-			id: String( item.code || item.carrier_point_id || item.id || '' ),
-			name: String( item.name || '' ),
-			address: fullAddress.trim().replace( /^,\s*/, '' ),
+	var choiceDescriptionId = 0;
+
+	function describeCarrierChoice( $control ) {
+		var $title = $control.find( '.shipbg-disabled-title' );
+		if ( $title.length ) {
+			var labels = [ $title.attr( 'id' ) ];
+			var $badge = $control.find( '.shipbg-choice-badge' );
+			if ( $badge.length ) { labels.push( $badge.attr( 'id' ) ); }
+			$control.add( $control.find( 'input' ) ).attr( { 'aria-labelledby': labels.join( ' ' ), 'aria-describedby': $control.find( '.shipbg-choice-reason' ).attr( 'id' ) } );
+		}
+		return $control;
+	}
+
+	// ---- onboarding.carrier.v1: the document drives groups, rows, questions and operations.
+
+	function v1GoBack() {
+		var loop = carrierLoop;
+		if ( loop.busy ) { return; }
+		var doc = loop.doc;
+		if ( loop.current === 'summary' ) {
+			var last = doc.flow.wizard[ doc.flow.wizard.length - 1 ];
+			if ( ! last ) { renderCarrierHub(); } else { v1Open( doc, last.question ); }
+			return;
+		}
+		v1Back( doc, v1Question( doc, loop.current ) )();
+	}
+
+	function loadCarrierDocument( carrier, environment ) {
+		return onboardingRequest( 'GET', 'v1/carriers/' + encodeURIComponent( carrier ), undefined, environment ? { environment: environment } : undefined );
+	}
+
+	// The backend names the environment to disconnect; its account is read from that environment, never guessed.
+	function recapAccountId( doc ) {
+		var disconnect = doc.carrier.disconnect;
+		if ( ! disconnect || disconnect.op !== 'disconnect_environment' ) { return null; }
+		var environment = doc.carrier.environments[ disconnect.environment ];
+		return environment && environment.connected && environment.account_id ? environment.account_id : null;
+	}
+
+	function recapOperation( op, doc, $actions, code ) {
+		if ( op.op === 'open_question' ) {
+			$actions.append( hubButton( op.label, function () { v1Open( doc, op.question ); } ) );
+		} else if ( op.op === 'connect_environment' ) {
+			$actions.append( hubButton( op.label, function () { v1Connect( doc, op.environment ); } ) );
+		} else if ( op.op === 'refresh_question' ) {
+			var $refresh = hubButton( op.label, function () { v1Refresh( doc, op.question ); } ).addClass( 'shipbg-profile-refresh' );
+			$refresh.removeClass( 'button' ).addClass( 'button-link' );
+			$actions.append( $refresh );
+		} else if ( op.op === 'contact_support' ) {
+			$actions.append( hubButton( op.label, function () { loopSupport( $actions, code ); } ) );
+		} else if ( op.op === 'set_answer' ) {
+			$actions.append( hubButton( op.label, function () { v1SetAnswer( doc, op ); } ) );
+		} else if ( op.op === 'open_url' && 'string' === typeof op.url && 0 === op.url.indexOf( 'https://' ) ) {
+			$actions.append( $( '<a>', { class: 'button-link', text: op.label, href: op.url, target: '_blank', rel: 'noopener noreferrer' } ) );
+		} else if ( op.op === 'call' ) {
+			$actions.append( $( '<a>', { class: 'button-link', text: op.label, href: 'tel:' + op.phone } ) );
+		} else if ( op.op === 'compose_email' ) {
+			$actions.append( $( '<a>', { class: 'button-link', text: op.label, href: 'mailto:' + encodeURIComponent( op.email.to ) + '?subject=' + encodeURIComponent( op.email.subject ) + '&body=' + encodeURIComponent( op.email.body ) } ) );
+		}
+	}
+
+	// The connection in use is checked once when the recap opens: quietly, without disabling the page.
+	async function checkRecapConnection( doc, $row, $error, environment ) {
+		var $name = $row.find( '.shipbg-conn-name' );
+		var $status = $row.find( '.shipbg-check-status' ).text( doc.copy.checking );
+		$error.empty().prop( 'hidden', true );
+		try {
+			await onboardingRequest( 'POST', 'carriers/' + encodeURIComponent( doc.carrier.id ) + '/check', environment ? { environment: environment } : undefined );
+			$status.empty();
+		} catch ( error ) {
+			if ( ! $.contains( document.documentElement, $row[0] ) ) { return; }
+			$status.empty();
+			$name.text( $name.text().replace( /✓$/, '✗' ) );
+			showProblem( $error, error, { doc: doc, retry: function () { checkRecapConnection( doc, $row, $error, environment ); } } );
+		}
+	}
+
+	function recapEditRow( doc, row ) {
+		var edit = hubButton( doc.copy.edit, function () { if ( row.environment ) { v1OpenEnvironment( carrierLoop.doc, row.environment, row.question ); } else { v1Open( carrierLoop.doc, row.question ); } } ).addClass( 'shipbg-summary-edit' ).attr( 'aria-label', doc.copy.edit + ': ' + row.label );
+		return edit.removeClass( 'button' ).addClass( 'button-link' );
+	}
+
+	// Radio and choice controls render inline as one native select; an option that opens a question opens it.
+	async function recapInlineSelect( doc, question, control, $cell ) {
+		var options = control.remote ? ( await v1RemoteOptions( doc, question, control, '', {}, {} ) ).options : control.options;
+		if ( ! options.length ) { return null; }
+		var $input = $( '<select>', { id: 'shipbg-question-' + control.key, name: control.key, required: control.required } ).appendTo( $cell );
+		$input.append( $( '<option>', { value: '', disabled: ! control.empty_label, text: control.empty_label || doc.copy.choose } ) );
+		options.forEach( function ( option, index ) {
+			$input.append( $( '<option>', { value: String( index ), disabled: option.disabled, text: option.label + ( option.disabled && option.disabled_reason ? ' (' + option.disabled_reason + ')' : '' ) } ) );
+		} );
+		var indexOf = function ( value ) { return options.findIndex( function ( option ) { return value != null && String( option.value ) === String( value ); } ); };
+		var restore = function ( value ) { var index = indexOf( value ); $input.prop( 'selectedIndex', index < 0 ? 0 : index + 1 ); };
+		restore( control.value );
+		// The placeholder is index 0; a disabled selected placeholder reads as null through .val(), so go by index.
+		var current = function () { return options[ $input.prop( 'selectedIndex' ) - 1 ]; };
+		var saved = control.value;
+		$input.on( 'change', function () {
+			var option = current();
+			if ( option && option.opens ) { restore( saved ); v1Open( carrierLoop.doc, option.opens ); return; }
+			saved = option ? option.value : null;
+			$cell.trigger( 'shipbg:v1change', [ control.key ] );
+		} );
+		return v1Restorable( function () { var option = current(); return option ? option.value : null; }, function ( value ) { saved = value; restore( value ); } );
+	}
+
+	var recapChecks = [];
+
+	function recapRowOperations( doc, row, $row, empty ) {
+		var operations = ( row.operations || [] ).filter( function ( op ) { return row.edit !== 'inline' || op.op === 'refresh_question' || empty || ( op.op === 'open_url' && row.help ); } );
+		if ( ! operations.length ) { return $(); }
+		var $actions = $( '<span>', { class: 'shipbg-summary-row-actions' } );
+		operations.forEach( function ( op ) {
+			if ( op.op === 'check_connection' ) {
+				var $check = $( '<div>', { class: 'shipbg-loop-error', role: 'alert', tabindex: -1, hidden: true } );
+				$actions.append( $check );
+				recapChecks.push( function () { checkRecapConnection( doc, $row, $check, op.environment ); } );
+			} else if ( op.op === 'refresh_question' ) {
+				$actions.append( hubButton( op.label, function () { recapInlineRefresh( doc, op.question, $( this ) ); } ).addClass( 'shipbg-row-refresh' ) );
+			} else {
+				recapOperation( op, doc, $actions );
+			}
+		} );
+		if ( row.edit === 'inline' ) { $actions.children( 'button' ).removeClass( 'button' ).addClass( 'button-link shipbg-row-link' ); }
+		if ( row.environment ) { $actions.children( 'button' ).removeClass( 'button' ).addClass( 'button-link' ); }
+		$actions.children( 'a' ).addClass( 'shipbg-row-link' );
+		$row.addClass( 'has-row-actions' );
+		return $actions;
+	}
+
+	function recapInlineActions( $value, $ops ) {
+		if ( ! $value.find( 'select' ).length ) { return; }
+		$ops.children( '.shipbg-row-refresh' ).each( function () {
+			var $refresh = $( this );
+			$refresh.attr( { 'aria-label': $refresh.text(), title: $refresh.text() } )
+				.removeClass( 'button-link shipbg-row-link' ).addClass( 'button button-small shipbg-inline-refresh' )
+				.empty().append( $( '<span>', { class: 'dashicons dashicons-update', 'aria-hidden': 'true' } ) );
+			$value.find( 'select' ).after( $refresh );
+		} );
+	}
+
+	async function recapInlineRefresh( doc, questionId, $trigger ) {
+		var loop = carrierLoop;
+		if ( loop.busy ) { return; }
+		loop.busy = true;
+		var finish = carrierFeedback( $( '#shipbg-carrier-loop' ), $trigger );
+		var next;
+		try { next = await v1Json( 'POST', encodeURIComponent( doc.carrier.id ) + '/questions/' + encodeURIComponent( questionId ) + '/refresh' ); }
+		catch ( error ) { v1Failure( doc, error, null, $trigger.closest( '.shipbg-summary-row' ).children( '.shipbg-loop-error' ).last() ); }
+		finally { loop.busy = false; finish(); }
+		if ( next ) { await renderCarrierRecap( next ); }
+	}
+
+	// A save that changed other rows (the shipments mode switches which connection the settings show) redraws the recap.
+	function recapChangedElsewhere( before, after, questionId ) {
+		var shape = function ( doc ) {
+			return JSON.stringify( [ doc.settings_note, doc.groups.map( function ( group ) {
+				return group.rows.filter( function ( row ) { return row.question !== questionId; } );
+			} ) ] );
 		};
+		return shape( before ) !== shape( after );
 	}
 
-	function officeLabel( office ) {
-		return office.name + ( office.address ? ' — ' + office.address : '' ) + ' (' + office.id + ')';
+	// edit "inline": the question's single control sits in the value column and saves itself on change.
+	async function recapInlineControl( doc, row, $label, $error ) {
+		var question = v1Question( doc, row.question );
+		var control = question.controls[0];
+		var $cell = $( '<span>', { class: 'shipbg-summary-inline shipbg-loop-field', 'data-field-key': control.key } );
+		var read;
+		try {
+			read = [ 'radio', 'choice' ].indexOf( control.type ) !== -1
+				? await recapInlineSelect( doc, question, control, $cell )
+				: await v1Control( control, $cell, { doc: doc, question: question, readers: {}, $form: $cell, remotes: [], storeInputs: {}, storeAnswers: {}, onPick: function () {} } );
+		} catch ( error ) {
+			v1Failure( doc, error, null, $error );
+			return $( '<span>', { class: 'shipbg-summary-value', text: row.lines[0] } );
+		}
+		var $input = $cell.removeClass( 'shipbg-settings-checkbox' ).find( '[name]' ).first();
+		if ( ! read || ( $input.is( 'select' ) && $input.prop( 'disabled' ) && ! $input.find( 'option:enabled' ).length ) ) {
+			var empty = row.empty_state || ( question.empty_state ? question.empty_state.text : doc.copy.no_options );
+			return $( '<span>', { class: 'shipbg-summary-value shipbg-summary-empty', text: empty } );
+		}
+		$input.after( $( '<span>', { class: 'spinner shipbg-save-spinner', 'aria-hidden': 'true' } ) );
+		$label.attr( 'for', $input.attr( 'id' ) );
+		var saved = read();
+		$cell.on( 'shipbg:v1change', async function () {
+			var loop = carrierLoop;
+			var value = read();
+			if ( JSON.stringify( value ) === JSON.stringify( saved ) ) { return; }
+			if ( loop.busy || ! $input[0].checkValidity() ) { read.restore( saved ); if ( ! loop.busy ) { $input[0].reportValidity(); } return; }
+			loop.busy = true;
+			$error.empty().prop( 'hidden', true );
+			$cell.find( '.shipbg-field-error' ).remove();
+			$input.removeAttr( 'aria-invalid' );
+			var finish = carrierFeedback( $cell, $input );
+			var redraw = false;
+			try {
+				var next = await v1Json( 'PUT', encodeURIComponent( doc.carrier.id ) + '/questions/' + encodeURIComponent( question.id ), { values: { [ control.key ]: value } } );
+				saved = value;
+				redraw = recapChangedElsewhere( loop.doc, next, question.id );
+				if ( redraw ) { await renderCarrierRecap( next ); }
+				else { loop.doc = next; }
+			} catch ( error ) {
+				read.restore( saved );
+				v1Failure( doc, error, null, $error );
+			} finally {
+				loop.busy = false;
+				finish();
+			}
+			if ( redraw ) {
+				$( '#shipbg-question-' + control.key ).trigger( 'focus' );
+				return;
+			}
+			$input.trigger( 'focus' );
+		} );
+		return $cell;
 	}
 
-	function initOfficeSearchFields( $card ) {
-		var accountId = getCardAccountId( $card );
-		var slug = String( $card.data( 'slug' ) || '' );
-
-		$card.find( '.shipbg-office-search-input' ).each( function () {
-			var $select = $( this );
-			var $error = $select.siblings( '.shipbg-office-search-error' );
-			var stored = String( $select.data( 'selected-office' ) || $select.val() || '' );
-
-			if ( $select.data( 'shipbg-office-initialized' ) || ! accountId || ! slug ) {
-				return;
+	async function renderCarrierRecap( doc ) {
+		carrierLoop.doc = doc;
+		carrierLoop.current = 'summary';
+		carrierLoop.environment = null;
+		var $root = $( '<div>', { class: 'shipbg-screen-layer', 'data-step': 'summary' } );
+		var total = doc.flow.wizard.length;
+		$root.data( 'progress', { label: doc.carrier.name, current: total, total: total } );
+		recapChecks = [];
+		var $head = $( '<div>', { class: 'shipbg-recap-head' } ).append( $( '<h2>', { tabindex: -1, text: doc.carrier.name } ) ).appendTo( $root );
+		if ( doc.toggle ) { $head.append( recapToggle( doc ) ); }
+		$root.append( $( '<div>', { id: 'shipbg-loop-error', class: 'shipbg-loop-error', role: 'alert', tabindex: -1, hidden: true } ) );
+		var $list = $( '<div>', { class: 'shipbg-loop-summary' } );
+		for ( var group of doc.groups ) {
+			if ( group.id !== 'connection' && doc.settings_note && ! $list.find( '.shipbg-settings-note' ).length ) {
+				$list.append( $( '<p>', { class: 'shipbg-settings-note', text: doc.settings_note } ) );
 			}
-			$select.data( 'shipbg-office-initialized', true );
-
-			if ( ! selectEnhance( $select, {
-				placeholder: config.i18n.searchOffice || 'Search for an office...',
-				allowClear: true,
-				minimumInputLength: 2,
-				width: '100%',
-				dropdownParent: $card,
-				ajax: {
-					url: restBase + 'pickup-points',
-					type: 'GET',
-					dataType: 'json',
-					delay: 300,
-					data: function ( params ) {
-						return {
-							_wpnonce: restNonce,
-							carrier: slug,
-							account_id: accountId,
-							type: 'office',
-							query: params.term || '',
-						};
-					},
-					processResults: function ( response ) {
-						return {
-							results: $.map( unifiedItems( response ), function ( item ) {
-								var office = unifiedToOffice( item );
-								return { id: office.id, text: officeLabel( office ) };
-							} ),
-						};
-					},
-					cache: true,
-				},
-			} ) ) {
-				return;
+			var headingId = 'shipbg-summary-group-' + group.id;
+			var $group = $( '<section>', { class: 'shipbg-summary-group', 'aria-labelledby': headingId } ).append( $( '<h3>', { id: headingId, text: group.title } ) ).appendTo( $list );
+			for ( var row of group.rows ) {
+				var inline = row.edit === 'inline';
+				var $edit = row.edit === 'open' ? recapEditRow( doc, row ) : $();
+				var $row = $( '<div>', { class: 'shipbg-summary-row' } );
+				var $label = $( inline ? '<label>' : '<span>', { class: 'shipbg-summary-label', text: row.label } );
+				var $value = $( '<span>', { class: 'shipbg-summary-value', text: row.environment ? '' : row.lines[0] } );
+				if ( row.environment ) {
+					$value.append( $( '<span>', { class: 'shipbg-conn-name', text: row.lines[0] } ) );
+					if ( row.badge ) { $value.append( ' ', $( '<span>', { class: 'shipbg-conn-badge', text: '● ' + row.badge } ) ); }
+					$value.append( ' ', $( '<span>', { class: 'description shipbg-check-status', role: 'status' } ) );
+				}
+				var $error = $( '<div>', { class: 'shipbg-loop-error', role: 'alert', tabindex: -1, hidden: true } );
+				if ( inline ) {
+					$value = await recapInlineControl( doc, row, $label, $error );
+					$row.addClass( 'shipbg-summary-row--inline' );
+				}
+				var $copy = $( '<span>', { class: 'shipbg-summary-copy' } ).append( $label, $value );
+				row.lines.slice( 1 ).forEach( function ( line ) { $copy.append( $( '<span>', { class: 'description shipbg-summary-detail', text: line } ) ); } );
+				if ( inline && row.help && ! $value.hasClass( 'shipbg-summary-empty' ) ) {
+					var helpId = 'shipbg-summary-help-' + row.question;
+					$copy.append( $( '<span>', { id: helpId, class: 'description shipbg-summary-help', text: row.help } ) );
+					$value.find( '[name]' ).attr( 'aria-describedby', helpId );
+				}
+				var $ops = recapRowOperations( doc, row, $row, $value.hasClass( 'shipbg-summary-empty' ) );
+				if ( inline ) {
+					recapInlineActions( $value, $ops );
+					if ( $ops.children().length ) { $copy.append( $ops ); }
+					$ops = $();
+				}
+				$group.append( $row.append( $copy, $( '<span>', { class: 'shipbg-summary-buttons' } ).append( $ops, $edit ), $ops.find( '.shipbg-check-result, .shipbg-loop-error' ), $error ) );
 			}
+		}
+		$root.append( $list );
+		$root.append( hubButton( config.i18n.hubToCarriers, renderCarrierHub, true ) );
+		var account = recapAccountId( doc );
+		if ( account ) {
+			$root.append( $( '<div>', { class: 'shipbg-settings-disconnect' } ).append( hubButton( config.i18n.settingsDisconnect, function () { showCarrierDisconnect( account ); } ).removeClass( 'button' ).addClass( 'button-link-delete' ) ) );
+		}
+		await commitCarrierScreen( $root );
+		recapChecks.splice( 0 ).forEach( function ( run ) { run(); } );
+	}
 
-			if ( ! stored ) {
-				return;
+	// The enabled switch of the carrier header; the backend names its label, state, note and what flipping it does.
+	function recapToggle( doc ) {
+		var toggle = doc.toggle;
+		// A native checkbox with role="switch" keeps keyboard and screen-reader
+		// behaviour; WooCommerce's own toggle (woocommerce_admin_styles, as on
+		// its payment and shipping-zone lists) draws it.
+		var $input = $( '<input>', { type: 'checkbox', role: 'switch', class: 'screen-reader-text', checked: toggle.on } );
+		var $track = $( '<span>', { class: 'woocommerce-input-toggle', 'aria-hidden': 'true' } );
+		function paint() {
+			var on = $input.prop( 'checked' );
+			$track.toggleClass( 'woocommerce-input-toggle--enabled', on ).toggleClass( 'woocommerce-input-toggle--disabled', ! on );
+		}
+		paint();
+		$input.on( 'change', async function () {
+			paint();
+			$track.addClass( 'woocommerce-input-toggle--loading' );
+			try {
+				await v1SetAnswer( doc, toggle.operation );
+			} finally {
+				$track.removeClass( 'woocommerce-input-toggle--loading' );
+				if ( carrierLoop.doc === doc ) { $input.prop( 'checked', toggle.on ); paint(); }
 			}
+		} );
+		var $wrap = $( '<div>', { class: 'shipbg-recap-toggle' } ).append( $( '<label>' ).append( $input, $track, $( '<span>', { text: toggle.label } ) ) );
+		if ( toggle.note ) { $wrap.append( $( '<p>', { class: 'description', text: toggle.note } ) ); }
+		return $wrap;
+	}
 
-			window.ShipBGRestClient.get( 'pickup-points', {
-				carrier: slug,
-				account_id: accountId,
-				type: 'office',
-				carrier_point_id: stored,
-			} ).then( function ( response ) {
-				var items = unifiedItems( response );
-				if ( ! items.length ) {
+	// set_answer writes one value to the only control of its question and follows the save like any other answer.
+	function v1SetAnswer( doc, op ) {
+		var question = v1Question( doc, op.question );
+		return v1Save( doc, question, { [ question.controls[0].key ]: op.value } );
+	}
+
+	// ---- onboarding.carrier.v1 question renderer.
+
+	function v1Fact( name ) { return config.prefillValues[ 'store_' + name ]; }
+
+	function v1Json( method, path, body, query ) { return onboardingRequest( method, 'v1/carriers/' + path, body, query ); }
+
+	function v1Question( doc, id ) {
+		var question = doc.questions.find( function ( candidate ) { return candidate.id === id; } );
+		if ( ! question ) { throw new Error( 'Unusable onboarding document' ); }
+		return question;
+	}
+
+	function v1ChoiceContent( option ) {
+		var $copy = $( '<span>', { class: 'shipbg-choice-copy' } );
+		if ( option.disabled ) {
+			var id = 'shipbg-disabled-choice-' + ( ++choiceDescriptionId );
+			var $heading = $( '<span>', { class: 'shipbg-choice-heading' } ).append( $( '<span>', { class: 'shipbg-disabled-title', id: id + '-title', text: option.label } ) );
+			if ( option.badge ) { $heading.append( $( '<span>', { class: 'shipbg-choice-badge', id: id + '-badge', text: option.badge } ) ); }
+			$copy.addClass( 'is-disabled' ).append( $heading );
+			option.details.forEach( function ( detail ) { $copy.append( $( '<span>', { class: 'shipbg-choice-line', text: detail } ) ); } );
+			if ( option.disabled_reason ) {
+				$copy.append( $( '<span>', { class: 'shipbg-choice-reason', id: id + '-reason' } ).append( $( '<span>', { class: 'dashicons dashicons-info-outline', 'aria-hidden': 'true' } ), $( '<span>', { text: option.disabled_reason } ) ) );
+			}
+			return $copy;
+		}
+		if ( option.details.length ) {
+			$copy.append( $( '<strong>', { text: option.label } ) );
+			option.details.forEach( function ( detail ) { $copy.append( $( '<span>', { class: 'shipbg-choice-line', text: detail } ) ); } );
+		} else { $copy.text( option.label ); }
+		return $copy;
+	}
+
+	// An option's own text input (a service's checkout name): shown under the option while it is ticked, with the
+	// backend's placeholder as the hint, saved under its key only for a ticked option. An empty one is sent empty so the
+	// backend clears the saved text; an unticked one is not sent (the backend keeps its value).
+	function v1OptionInput( input, typed, ctx, ticked ) {
+		if ( ! ( input.key in typed ) ) {
+			typed[ input.key ] = typeof input.value === 'string' ? input.value : '';
+		}
+		var $field = $( '<input>', {
+			type: 'text',
+			class: 'regular-text',
+			name: input.key,
+			maxlength: input.max_length,
+			placeholder: typeof input.placeholder === 'string' ? input.placeholder : '',
+			'aria-label': input.label,
+		} ).val( typed[ input.key ] );
+		$field.on( 'input change', function () {
+			typed[ input.key ] = this.value;
+		} );
+		ctx.storeAnswers[ input.key ] = function () {
+			return ticked() ? typed[ input.key ] : undefined;
+		};
+		ctx.storeAnswers[ input.key ].sendsEmpty = true;
+		return $( '<span>', { class: 'shipbg-choice-line' } ).append(
+			$( '<span>', { text: input.label + ' ', 'aria-hidden': 'true' } ),
+			$field
+		);
+	}
+
+	// Remote options (R5): control-sourced params use the unsaved value of the named control; store-sourced use the store fact.
+	async function v1RemoteOptions( doc, question, control, search, readers, storeInputs ) {
+		var query = {};
+		if ( control.remote.search ) { query.q = search; }
+		var missing = false;
+		control.remote.params.forEach( function ( param ) {
+			var value = param.source === 'control' ? readers[ param.key ]() : ( storeInputs[ param.name ] ? storeInputs[ param.name ].val() : v1Fact( param.key ) );
+			if ( value == null || value === '' ) { missing = true; }
+			query[ param.name ] = value;
+		} );
+		if ( missing ) { return { options: [], truncated: false, missing: true }; }
+		return v1Json( 'GET', encodeURIComponent( doc.carrier.id ) + '/questions/' + encodeURIComponent( question.id ) + '/controls/' + encodeURIComponent( control.key ) + '/options', undefined, query );
+	}
+
+	function v1Password( $input ) {
+		$input.wrap( $( '<div>', { class: 'shipbg-loop-password' } ) );
+		var $toggle = $( '<button>', { type: 'button', class: 'shipbg-password-toggle', 'aria-label': config.i18n.hubShowPassword, 'aria-pressed': 'false' } ).append( $( '<span>', { class: 'dashicons dashicons-visibility', 'aria-hidden': 'true' } ) );
+		$toggle.on( 'click', function () {
+			var reveal = $input.attr( 'type' ) === 'password';
+			$input.attr( 'type', reveal ? 'text' : 'password' );
+			$toggle.attr( 'aria-pressed', reveal ? 'true' : 'false' ).attr( 'aria-label', reveal ? config.i18n.hubHidePassword : config.i18n.hubShowPassword );
+		} );
+		$input.parent().append( $toggle );
+	}
+
+	// Store-sourced remote params: a compact "label: value" line; editable ones get the existing Change toggle.
+	function v1StoreContext( control, $group, ctx ) {
+		if ( ! control.remote ) { return; }
+		var $context = $();
+		control.remote.params.filter( function ( param ) { return param.source === 'store'; } ).forEach( function ( param ) {
+			var current = param.value != null ? param.value : ( v1Fact( param.key ) || '' );
+			var shown = function () { return param.key === 'country' && current ? loopCountryName( current ) : current; };
+			var $value = $( '<span>', { class: 'shipbg-context-value shipbg-summary-value', text: shown() } );
+			var $location = $( '<div>', { class: 'shipbg-office-location' } ).append( $( '<span>' ).append( param.label ? $( '<strong>', { class: 'shipbg-context-label shipbg-summary-label', text: param.label } ) : $(), document.createTextNode( ' ' ), $value ) );
+			ctx.storeInputs[ param.name ] = { val: function () { return current; } };
+			if ( param.answer_key ) { ctx.storeAnswers[ param.answer_key ] = function () { return current; }; }
+			$context = $context.add( $location );
+			if ( param.editable ) {
+				var $editor = $( '<div>', { class: 'shipbg-location-editor', hidden: true } );
+				var $city = $( '<input>', { type: 'text', class: 'shipbg-loop-city', 'aria-label': param.label } );
+				var close = function () { $editor.prop( 'hidden', true ); $location.prop( 'hidden', false ); $change.trigger( 'focus' ); };
+				var $done = hubButton( config.i18n.hubLocationDone, function () {
+					var next = String( $city.val() ).trim();
+					if ( ! next ) { return; }
+					var changed = next !== current;
+					current = next;
+					$value.text( shown() );
+					close();
+					if ( changed ) { ctx.$form.trigger( 'shipbg:v1store', [ param.name ] ); }
+				} ).removeClass( 'button' ).addClass( 'button-link shipbg-city-action' );
+				var $cancel = hubButton( config.i18n.cancel, close ).removeClass( 'button' ).addClass( 'button-link shipbg-city-action' );
+				var $change = hubButton( ctx.doc.copy.change, function () {
+					$location.prop( 'hidden', true );
+					$editor.prop( 'hidden', false );
+					$city.val( current ).trigger( 'focus' );
+				} ).removeClass( 'button' ).addClass( 'button-link shipbg-city-change' );
+				$city.on( 'keydown', function ( event ) {
+					if ( event.key === 'Enter' && ! ( event.originalEvent && event.originalEvent.isComposing ) ) { event.preventDefault(); $done.trigger( 'click' ); }
+					if ( event.key === 'Escape' ) { event.preventDefault(); close(); }
+				} );
+				$location.append( $change );
+				$editor.append( $city, $done, $cancel );
+				$context = $context.add( $editor );
+			}
+		} );
+		$group.append( $context );
+	}
+
+	// Renders one control; returns a reader of the wire value. ctx: { doc, question, readers, $form, onPick }.
+	async function v1Control( control, $group, ctx ) {
+		var doc = ctx.doc;
+		var id = 'shipbg-question-' + control.key;
+		var type = control.type;
+		var $input;
+		var prefill = control.prefill && control.value == null ? v1Fact( control.prefill.from ) : undefined;
+		var changed = function () { ctx.$form.trigger( 'shipbg:v1change', [ control.key ] ); };
+		if ( type === 'text' || type === 'secret' ) {
+			var inputType = type === 'secret' ? 'password' : ( { email: 'email', phone: 'tel' }[ control.input ] || 'text' );
+			$input = $( '<input>', { id: id, name: control.key, type: inputType, required: control.required } ).attr( 'autocomplete', type === 'secret' ? 'new-password' : ( { 'postal-code': 'postal-code', email: 'email', phone: 'tel' }[ control.input ] || 'off' ) );
+			if ( type === 'secret' && control.has_value ) { $input.prop( 'required', false ).attr( 'placeholder', doc.copy.secret_kept ); }
+			if ( type !== 'secret' ) { $input.val( control.value != null ? control.value : ( prefill == null ? '' : prefill ) ); }
+			$group.append( $input );
+			if ( type === 'secret' ) { v1Password( $input ); }
+			$input.on( 'change', changed );
+			return v1Restorable( function () {
+				var value = $input.val();
+				if ( type === 'secret' ) { return value === '' ? undefined : value; }
+				if ( value === '' ) { return null; }
+				return value;
+			}, function ( value ) { $input.val( value == null ? '' : value ); } );
+		}
+		if ( type === 'money' ) {
+			var currencies = control.currencies;
+			var current = control.value || { amount: null, currency: currencies[0] };
+			var Money = window.ShipBGMoney;
+			var asDisplay = function ( cents ) { return Money.toDisplay( Money.format( cents ), config.decimalSeparator ); };
+			$input = $( '<input>', { id: id, name: control.key, type: 'text', inputmode: 'decimal', autocomplete: 'off', required: control.required } );
+			var validateAmount = function () {
+				var parsed = Money.parse( $input.val() );
+				var outOfRange = ! parsed.absent && ! parsed.error && ( ( control.min != null && parsed.cents < control.min ) || ( control.max != null && parsed.cents > control.max ) );
+				$input[0].setCustomValidity( parsed.error || outOfRange ? config.i18n.invalidAmount : '' );
+			};
+			if ( current.amount != null ) { $input.val( asDisplay( current.amount ) ); }
+			validateAmount();
+			$input.on( 'input', validateAmount );
+			var $currency = currencies.length > 1
+				? $( '<select>', { 'aria-label': control.label } ).append( currencies.map( function ( code ) { return $( '<option>', { value: code, text: code } ); } ) ).val( current.currency )
+				: $( '<span>', { class: 'shipbg-money-currency', text: currencies[0] } );
+			$group.append( $input, $currency );
+			$group.find( 'input, select' ).on( 'change', changed );
+			return v1Restorable( function () {
+				var parsed = Money.parse( $input.val() );
+				if ( parsed.absent || parsed.error ) { return null; }
+				return { amount: parsed.cents, currency: currencies.length > 1 ? $currency.val() : currencies[0] };
+			}, function ( value ) {
+				$input.val( value == null ? '' : asDisplay( value.amount ) );
+				validateAmount();
+				if ( value != null && currencies.length > 1 ) { $currency.val( value.currency ); }
+			} );
+		}
+		if ( type === 'checkbox' ) {
+			$input = $( '<input>', { id: id, name: control.key, type: 'checkbox', checked: control.value === true } );
+			$group.addClass( 'shipbg-settings-checkbox' ).prepend( $input );
+			$input.on( 'change', changed );
+			return v1Restorable( function () { return $input.prop( 'checked' ); }, function ( value ) { $input.prop( 'checked', value === true ); } );
+		}
+		if ( type === 'select' || type === 'country' ) {
+			$input = $( '<select>', { id: id, name: control.key, required: control.required } );
+			var $empty = $( '<div>', { class: 'shipbg-loop-empty', role: 'status' } );
+			var fill = function ( options, selected ) {
+				// Only the schema's empty_label makes "no value" a pickable (clearing) option; the generic placeholder is disabled.
+				$input.empty().append( $( '<option>', { value: '', disabled: ! control.empty_label, text: control.empty_label || ( options.length ? doc.copy.choose : doc.copy.no_options ) } ) );
+				options.forEach( function ( option ) { $input.append( $( '<option>', { value: option.value, disabled: option.disabled, text: option.label + ( option.disabled && option.disabled_reason ? ' — ' + option.disabled_reason : '' ) } ) ); } );
+				// A disabled placeholder is skipped by default selection, so select the saved option or the placeholder explicitly.
+				$input.prop( 'selectedIndex', 0 );
+				if ( selected != null ) { $input.val( String( selected ) ); }
+				$input.prop( 'disabled', ! options.length );
+				$empty.empty().toggle( ! options.length );
+				if ( ! options.length ) { v1EmptyState( ctx, $empty ); }
+			};
+			$group.append( $input, $empty );
+			$input.on( 'change', changed );
+			var initialLoad = true;
+			var reload = async function () {
+				var page = await v1RemoteOptions( doc, ctx.question, control, '', ctx.readers, ctx.storeInputs );
+				// The first load keeps the saved choice; later reloads happen because a source changed and clear it.
+				fill( page.options, initialLoad ? control.value : null );
+				initialLoad = false;
+			};
+			if ( control.remote ) { ctx.remotes.push( { control: control, reload: reload } ); await reload(); } else { fill( control.options, control.value ); }
+			return v1Restorable( function () { return $input.val() === '' ? null : $input.val(); }, function ( value ) { $input.val( value == null ? '' : String( value ) ); } );
+		}
+		if ( type === 'radio' ) {
+			var $fieldset = $( '<fieldset>', { 'aria-label': control.label } ).appendTo( $group );
+			control.options.forEach( function ( option ) {
+				$fieldset.append( $( '<label>', { class: 'shipbg-default-checkbox' } ).append( $( '<input>', { type: 'radio', name: control.key, value: option.value, disabled: option.disabled, required: control.required, checked: control.value === option.value } ), $( '<span>', { text: option.label } ) ) );
+			} );
+			$fieldset.on( 'change', changed );
+			return v1Restorable( function () { var value = $fieldset.find( ':checked' ).val(); return value === undefined ? null : value; }, function ( value ) {
+				$fieldset.find( 'input' ).each( function () { this.checked = this.value === value; } );
+			} );
+		}
+		if ( type === 'choice' || type === 'multi_choice' ) { return v1Choices( control, $group, ctx, changed ); }
+		if ( type === 'search_select' ) { return v1Search( control, $group, ctx, changed ); }
+		// controls@1 is guaranteed by the backend: an unknown type is a contract violation, surfaced by the generic error flow.
+		throw new Error( 'Unusable onboarding document' );
+	}
+
+	// A reader plus the means to put a control back to a previous wire value (rollback of a failed autosave).
+	function v1Restorable( reader, restore ) {
+		reader.restore = restore;
+		return reader;
+	}
+
+	async function v1Choices( control, $group, ctx, changed ) {
+		var doc = ctx.doc;
+		var multiple = control.type === 'multi_choice';
+		var selected = new Set( multiple ? ( control.value || [] ) : [] );
+		var picked = multiple ? null : control.value;
+		var $search = $( '<input>', { type: 'search', class: 'shipbg-loop-search', 'aria-label': doc.copy.search, placeholder: doc.copy.search } );
+		var $searchFrame = $( '<div>', { class: 'shipbg-office-search' } ).append( $search ).prop( 'hidden', ! ( control.remote && control.remote.search ) );
+		var $choices = $( '<div>', { class: 'shipbg-loop-choices', role: 'group', 'aria-label': control.label, 'aria-live': 'polite' } );
+		var $empty = $( '<div>', { class: 'shipbg-loop-empty', role: 'status' } ).hide();
+		$group.append( $searchFrame, $choices, $empty );
+		var lastOptions = [];
+		// Option inputs (the checkout name of a service) keep what was typed across repaints.
+		var typed = {};
+		var paint = function ( options ) {
+			lastOptions = options;
+			$choices.empty();
+			$empty.empty().hide();
+			options.forEach( function ( option, index ) {
+				if ( multiple ) {
+					var cid = 'shipbg-question-' + control.key + '-' + index;
+					var $check = $( '<input>', { type: 'checkbox', name: control.key, id: cid, value: option.value, disabled: option.disabled } ).prop( 'checked', selected.has( option.value ) );
+					var $content = v1ChoiceContent( option );
+					var $row = $( '<label>', { class: 'shipbg-loop-choice shipbg-option-check', for: cid } ).append( $check, $content ).toggleClass( 'is-selected', selected.has( option.value ) );
+					var $optionInput =
+						option.input && ! option.disabled
+							? v1OptionInput(
+									option.input,
+									typed,
+									ctx,
+									function () {
+										return selected.has( option.value );
+									}
+							  )
+							: $();
+					$content.append( $optionInput );
+					$optionInput.prop(
+						'hidden',
+						! selected.has( option.value )
+					);
+					$check.on( 'change', function () { if ( this.checked ) { selected.add( option.value ); } else { selected.delete( option.value ); } $row.toggleClass( 'is-selected', this.checked ); $optionInput.prop( 'hidden', ! this.checked ); changed(); } );
+					$choices.append( describeCarrierChoice( $row ) );
 					return;
 				}
-
-				var office = unifiedToOffice( items[ 0 ] );
-				$select.append( new window.Option( officeLabel( office ), office.id, true, true ) ).trigger( 'change' );
-			} ).catch( function () {
-				$error.text( config.i18n.failedLoadOffice || 'Failed to load office.' ).show();
+				var $button = hubButton( '', function () {
+					if ( option.disabled ) { return; }
+					if ( option.opens ) { v1Open( doc, option.opens ); return; }
+					picked = option.value;
+					if ( ctx.question.save_trigger === 'on_choice' ) { ctx.onPick(); } else { $choices.find( 'button' ).attr( 'aria-pressed', 'false' ); $button.attr( 'aria-pressed', 'true' ); changed(); }
+				} ).removeClass( 'button' ).addClass( 'shipbg-loop-choice' ).prop( 'disabled', option.disabled ).attr( { 'aria-disabled': String( option.disabled ), 'aria-pressed': picked === option.value ? 'true' : 'false' } ).append( v1ChoiceContent( option ) );
+				if ( ! option.disabled ) { $button.append( $( '<span>', { text: '›', 'aria-hidden': 'true' } ) ); }
+				$choices.append( describeCarrierChoice( $button ) );
 			} );
+			nativeCarrierActions( $choices );
+			if ( ! options.length ) { $empty.show(); v1EmptyState( ctx, $empty ); }
+		};
+		var load = async function () {
+			var page = control.remote ? await v1RemoteOptions( doc, ctx.question, control, String( $search.val() ).trim(), ctx.readers, ctx.storeInputs ) : { options: control.options };
+			paint( page.options );
+		};
+		if ( control.remote ) {
+			var timer;
+			$search.on( 'input', function () { clearTimeout( timer ); timer = setTimeout( function () { load().catch( function ( error ) { v1Failure( doc, ctx.question, error ); } ); }, 250 ); } );
+			ctx.remotes.push( { control: control, reload: function () { picked = null; selected.clear(); return load(); } } );
+		}
+		await load();
+		return v1Restorable( function () { return multiple ? Array.from( selected ) : picked; }, function ( value ) {
+			if ( multiple ) { selected = new Set( value || [] ); } else { picked = value; }
+			paint( lastOptions );
 		} );
 	}
 
-	function initEcontAgreementFields( $card ) {
-		var accountId = getCardAccountId( $card );
-		if ( String( $card.data( 'slug' ) || '' ) !== 'econt' || ! accountId ) {
+	function v1Search( control, $group, ctx, changed ) {
+		var doc = ctx.doc;
+		var id = 'shipbg-question-' + control.key;
+		var selected = control.value;
+		var label = control.value_label;
+		var labels = {};
+		if ( selected != null ) { labels[ selected ] = label; }
+		var options = [];
+		var sequence = 0;
+		var timer;
+		var $frame = $( '<div>', { class: 'shipbg-search-select' } );
+		var $input = $( '<input>', { id: id, name: control.key, type: 'text', role: 'combobox', required: control.required, 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': id + '-options' } ).attr( 'autocomplete', 'off' ).val( selected != null ? label : '' );
+		var $spinner = $( '<span>', { class: 'spinner', 'aria-hidden': 'true' } );
+		var $list = $( '<div>', { id: id + '-options', role: 'listbox', 'aria-label': control.label, hidden: true } );
+		var $status = $( '<div>', { class: 'shipbg-search-status', role: 'status' } );
+		var $popup = $( '<div>', { class: 'shipbg-search-popup', hidden: true } ).append( $list, $status );
+		$group.append( $frame.append( $input, $spinner, $popup ) );
+		var validity = function () { $input[0].setCustomValidity( control.required && selected == null ? doc.copy.choose : '' ); };
+		var active = -1;
+		var enabled = function () { return options.map( function ( option, index ) { return option.disabled ? -1 : index; } ).filter( function ( index ) { return index !== -1; } ); };
+		// Arrow keys move through the enabled options; the input keeps focus and names the active one.
+		var activate = function ( index ) {
+			active = index;
+			$list.children().attr( 'aria-selected', 'false' );
+			if ( index === -1 ) { $input.removeAttr( 'aria-activedescendant' ); return; }
+			var $option = $list.children().eq( index ).attr( 'aria-selected', 'true' );
+			$input.attr( 'aria-activedescendant', $option.attr( 'id' ) );
+			$option[0].scrollIntoView( { block: 'nearest' } );
+		};
+		var close = function () { activate( -1 ); $popup.prop( 'hidden', true ); $input.attr( 'aria-expanded', 'false' ); };
+		var choose = function ( option ) {
+			if ( option.disabled ) { return; }
+			selected = option.value; labels[ option.value ] = option.label; $input.val( option.label ); validity(); close(); changed();
+		};
+		var search = async function () {
+			var request = ++sequence;
+			var query = String( $input.val() ).trim();
+			if ( query.length < control.remote.min_query_length ) { options = []; $list.empty().prop( 'hidden', true ); close(); return; }
+			$spinner.addClass( 'is-active' );
+			try {
+				var page = await v1RemoteOptions( doc, ctx.question, control, query, ctx.readers, ctx.storeInputs );
+				if ( request !== sequence ) { return; }
+				options = page.options;
+				active = -1;
+				$input.removeAttr( 'aria-activedescendant' );
+				$list.empty().prop( 'hidden', ! options.length );
+				options.forEach( function ( option, index ) {
+					$list.append( $( '<div>', { class: 'shipbg-search-option', role: 'option', id: id + '-option-' + index, 'aria-selected': 'false', 'aria-disabled': String( option.disabled ), text: option.label } ).on( 'mousedown', function ( event ) { event.preventDefault(); choose( option ); } ) );
+				} );
+				$status.text( options.length ? '' : doc.copy.no_results );
+				$popup.prop( 'hidden', false );
+				$input.attr( 'aria-expanded', 'true' );
+			} catch ( error ) { if ( request === sequence ) { close(); v1Failure( doc, ctx.question, error ); } }
+			finally { if ( request === sequence ) { $spinner.removeClass( 'is-active' ); } }
+		};
+		$input.on( 'input', function () { selected = null; validity(); clearTimeout( timer ); timer = setTimeout( search, 250 ); } );
+		$input.on( 'keydown', function ( event ) {
+			var open = $popup.prop( 'hidden' ) === false;
+			var usable = enabled();
+			if ( event.key === 'Escape' ) { close(); }
+			if ( ( event.key === 'ArrowDown' || event.key === 'ArrowUp' ) && usable.length ) {
+				event.preventDefault();
+				if ( ! open ) { $popup.prop( 'hidden', false ); $input.attr( 'aria-expanded', 'true' ); }
+				var at = usable.indexOf( active );
+				var step = event.key === 'ArrowDown' ? 1 : -1;
+				activate( usable[ ( at === -1 ? ( step === 1 ? 0 : usable.length - 1 ) : at + step + usable.length ) % usable.length ] );
+			}
+			if ( event.key === 'Enter' && open && active !== -1 ) { event.preventDefault(); choose( options[ active ] ); }
+		} );
+		$input.on( 'blur', close );
+		validity();
+		ctx.remotes.push( { control: control, reload: function () { selected = null; $input.val( '' ); validity(); return Promise.resolve(); } } );
+		return v1Restorable( function () { return selected == null ? null : selected; }, function ( value ) {
+			selected = value;
+			$input.val( value == null ? '' : labels[ value ] );
+			validity();
+		} );
+	}
+
+	function v1EmptyState( ctx, $target ) {
+		$target.append( $( '<p>', { text: ctx.question.empty_state ? ctx.question.empty_state.text : ctx.doc.copy.no_options } ) );
+		if ( ctx.question.empty_state ) { v1Actions( ctx.question.empty_state.operations, ctx.doc, $target ); }
+	}
+
+	function v1Actions( operations, doc, $target ) {
+		if ( ! operations || ! operations.length ) { return; }
+		var $actions = $( '<div>', { class: 'shipbg-loop-actions' } ).appendTo( $target );
+		operations.forEach( function ( op ) { recapOperation( op, doc, $actions ); } );
+		nativeCarrierActions( $actions );
+	}
+
+	// The one place a failure reaches the screen: ShipBGProblem prints what the backend sent, its actions render as native links.
+	function showProblem( $target, error, options ) {
+		var opts = options || {};
+		var doc = opts.doc || ( carrierLoop && carrierLoop.doc );
+		var code = error && error.code;
+		window.ShipBGProblem.render( $target[0], error, {
+			fields: opts.fields && opts.fields.length ? opts.fields[0] : undefined,
+			retry: opts.retry,
+			renderAction: function ( op, actions ) {
+				var $actions = $( actions );
+				recapOperation( op, doc, $actions, code );
+				$actions.children( 'button' ).removeClass( 'button' ).addClass( 'button-link' );
+				nativeCarrierActions( $actions );
+			}
+		} );
+		$target.trigger( 'focus' );
+	}
+
+	function v1Failure( doc, error, retry, $target ) {
+		var $error = $target || $( '#shipbg-loop-error' );
+		var $row = $error.closest( '.shipbg-summary-row' );
+		showProblem( $error, error, { doc: doc, retry: retry, fields: $row.length ? $row : $( '#shipbg-carrier-loop' ) } );
+	}
+
+	// Saves one question (R3, or R6 when the question's save operation is connect_environment) and follows flow.after_save.
+	async function v1Save( doc, question, values ) {
+		var loop = carrierLoop;
+		if ( loop.busy ) { return; }
+		loop.busy = true;
+		var finish = wizardFeedback( $( '#shipbg-carrier-loop' ) );
+		$( '#shipbg-loop-error' ).prop( 'hidden', true );
+		$( '#shipbg-carrier-loop .shipbg-field-error' ).remove();
+		var next;
+		try {
+			var base = encodeURIComponent( doc.carrier.id );
+			next = question.save.op === 'connect_environment'
+				? await v1Json( 'POST', base + '/connections', { environment: question.save.environment, values: values } )
+				: await v1Json( 'PUT', base + '/questions/' + encodeURIComponent( question.id ), loop.environment ? { environment: loop.environment, values: values } : { values: values } );
+		} catch ( error ) {
+			loop.busy = false;
+			finish();
+			v1Failure( doc, error, error && error.type === 'shipbg_unreachable' ? function () { v1Save( doc, question, values ); } : undefined );
 			return;
 		}
+		try {
+			var target = next.flow.after_save.wizard;
+			if ( target === 'recap' ) { await renderCarrierRecap( next ); } else { await v1ShowQuestion( next, target ); }
+		} catch ( error ) { v1Failure( next, error ); }
+		finally { loop.busy = false; finish(); }
+	}
 
-		$card.find( '.shipbg-econt-agreement-input' ).each( function () {
-			var $select = $( this );
-			var saved = String( $select.data( 'selected-value' ) || $select.val() || '' );
+	// Open a question by id (open_question operations, options that open a sub-question, recap edits).
+	async function v1Open( doc, id ) {
+		var loop = carrierLoop;
+		if ( loop.busy ) { return; }
+		loop.busy = true;
+		var finish = wizardFeedback( $( '#shipbg-carrier-loop' ) );
+		try { await v1ShowQuestion( doc, id ); }
+		catch ( error ) { v1Failure( doc, error, function () { v1Open( doc, id ); } ); }
+		finally { loop.busy = false; finish(); }
+	}
 
-			if ( $select.data( 'shipbg-agreement-initialized' ) ) {
-				return;
+	// connect_environment carries only the environment: fetch that document and open the question that connects it.
+	async function v1Connect( doc, environment ) {
+		var loop = carrierLoop;
+		if ( loop.busy ) { return; }
+		loop.busy = true;
+		var finish = wizardFeedback( $( '#shipbg-carrier-loop' ) );
+		try {
+			var scoped = await loadCarrierDocument( doc.carrier.id, environment );
+			var question = scoped.questions.find( function ( candidate ) { return candidate.save.op === 'connect_environment' && candidate.save.environment === environment; } );
+			if ( ! question ) { throw new Error( 'Unusable onboarding document' ); }
+			await v1ShowQuestion( scoped, question.id );
+		} catch ( error ) { v1Failure( doc, error, function () { v1Connect( doc, environment ); } ); }
+		finally { loop.busy = false; finish(); }
+	}
+
+	// A connected environment's row edits its question from that environment's own document and saves it with that environment; the recap clears it.
+	async function v1OpenEnvironment( doc, environment, id ) {
+		var loop = carrierLoop;
+		if ( loop.busy ) { return; }
+		loop.busy = true;
+		var finish = wizardFeedback( $( '#shipbg-carrier-loop' ) );
+		try {
+			var scoped = await loadCarrierDocument( doc.carrier.id, environment );
+			loop.environment = environment;
+			await v1ShowQuestion( scoped, id );
+		} catch ( error ) {
+			loop.environment = null;
+			v1Failure( doc, error, function () { v1OpenEnvironment( doc, environment, id ); } );
+		}
+		finally { loop.busy = false; finish(); }
+	}
+
+	async function v1Refresh( doc, questionId ) {
+		var loop = carrierLoop;
+		if ( loop.busy ) { return; }
+		loop.busy = true;
+		var finish = wizardFeedback( $( '#shipbg-carrier-loop' ) );
+		try {
+			var next = await v1Json( 'POST', encodeURIComponent( doc.carrier.id ) + '/questions/' + encodeURIComponent( questionId ) + '/refresh' );
+			await v1ShowQuestion( next, questionId );
+		} catch ( error ) { v1Failure( doc, error ); }
+		finally { loop.busy = false; finish(); }
+	}
+
+	// Back: sub-question to its parent, otherwise the previous wizard entry (hub at 0).
+	function v1Back( doc, question ) {
+		if ( question.parent ) { return function () { v1Open( doc, question.parent ); }; }
+		var index = doc.flow.wizard.findIndex( function ( entry ) { return entry.question === question.id; } );
+		return index > 0 ? function () { v1Open( doc, doc.flow.wizard[ index - 1 ].question ); } : renderCarrierHub;
+	}
+
+	async function v1ShowQuestion( doc, id ) {
+		var question = v1Question( doc, id );
+		carrierLoop.doc = doc;
+		carrierLoop.current = id;
+		var $root = $( '<div>', { class: 'shipbg-screen-layer', 'data-step': question.id } );
+		var position = doc.flow.wizard.findIndex( function ( entry ) { return entry.question === ( question.parent || question.id ); } );
+		$root.data( 'progress', { label: doc.carrier.name, current: position < 0 ? doc.flow.wizard.length : position + 1, total: doc.flow.wizard.length } );
+		$root.append( $( '<h2>', { tabindex: -1, text: question.title } ) );
+		if ( question.help ) { $root.append( $( '<p>', { class: 'shipbg-step-desc', text: question.help } ) ); }
+		$root.append( $( '<div>', { id: 'shipbg-loop-error', class: 'shipbg-loop-error', role: 'alert', tabindex: -1, hidden: true } ) );
+		var $form = $( '<form>', { class: 'shipbg-loop-form' } ).attr( 'autocomplete', 'off' ).appendTo( $root );
+		var trigger = question.save_trigger;
+		if ( [ 'explicit', 'on_change', 'on_choice' ].indexOf( trigger ) === -1 ) { throw new Error( 'Unusable onboarding document' ); }
+		var single = trigger === 'on_choice';
+		var readers = {};
+		var ctx = { doc: doc, question: question, readers: readers, $form: $form, remotes: [], storeInputs: {}, storeAnswers: {}, onPick: function () { submit( true ); } };
+		for ( var control of question.controls ) {
+			var $group = $( '<div>', { class: 'shipbg-loop-field', 'data-field-key': control.key } ).appendTo( $form );
+			var grouped = [ 'choice', 'multi_choice', 'radio' ].indexOf( control.type ) !== -1;
+			if ( ! single && control.type !== 'checkbox' ) {
+				var $label = $( grouped ? '<span>' : '<label>', { class: 'shipbg-field-label', text: control.label } );
+				if ( ! grouped ) { $label.attr( 'for', 'shipbg-question-' + control.key ); }
+				if ( ! control.required && question.layout !== 'form' ) { $label.append( $( '<span>', { class: 'description', text: ' (' + doc.copy.optional + ')' } ) ); }
+				$group.append( $label );
 			}
-			$select.data( 'shipbg-agreement-initialized', true );
-
-			window.ShipBGRestClient.get( 'carriers/lookup/econt-agreements', { account_id: accountId } ).then( function ( response ) {
-				$select.empty();
-				$select.append( $( '<option>' ).val( '' ).text( config.i18n.none || 'None' ) );
-
-				if ( response.success && response.data.agreements && response.data.agreements.length ) {
-					$.each( response.data.agreements, function ( _, agreement ) {
-						var parts = [ agreement.num ];
-						if ( agreement.name ) {
-							parts.push( agreement.name );
-						}
-						if ( agreement.method ) {
-							parts.push( agreement.method );
-						}
-						$select.append( $( '<option>' ).val( agreement.num ).text( parts.join( ' — ' ) ) );
-					} );
+			v1StoreContext( control, $group, ctx );
+			readers[ control.key ] = await v1Control( control, $group, ctx );
+			if ( control.type === 'checkbox' ) {
+				$group.append( $( '<label>', { for: 'shipbg-question-' + control.key, text: control.label } ) );
+				// A lone checkbox named like its question: the page styles may show the label only to assistive tech.
+				$group.toggleClass( 'shipbg-label-is-title', question.controls.length === 1 && control.label.trim() === question.title.trim() );
+			}
+			if ( control.help ) { $group.append( $( '<p>', { class: 'description', text: control.help } ) ); }
+		}
+		var $select = $form.find( 'select[name]' ).first();
+		var operations = question.operations;
+		if ( $select.length ) {
+			$select.wrap( '<span class="shipbg-select-actions"></span>' );
+			var $selectActions = $select.parent();
+			operations = operations.filter( function ( op ) {
+				if ( op.op !== 'refresh_question' ) { return true; }
+				$selectActions.append( hubButton( op.label, function () { v1Refresh( doc, op.question ); } ).addClass( 'shipbg-row-refresh' ) );
+				return false;
+			} );
+			recapInlineActions( $selectActions, $selectActions );
+		}
+		var $operations = $( '<div>' );
+		v1Actions( operations, doc, $operations );
+		// Carrier links sit under the instructions, above the error box and the form.
+		$root.children( '#shipbg-loop-error' ).before( $operations.children() );
+		// Changing a source clears and reloads every control that depends on it.
+		$form.on( 'shipbg:v1change shipbg:v1store', function ( event, key ) {
+			ctx.remotes.forEach( function ( remote ) {
+				if ( remote.control.remote.params.some( function ( param ) { return param.source === 'control' && param.key === key; } ) ) {
+					remote.reload().catch( function ( error ) { v1Failure( doc, error ); } );
 				}
-
-				if ( saved ) {
-					$select.val( saved );
-				}
-				$select.trigger( 'change' );
 			} );
 		} );
+		$form.on( 'shipbg:v1store', function ( event, name ) {
+			ctx.remotes.forEach( function ( remote ) {
+				if ( remote.control.remote.params.some( function ( param ) { return param.name === name; } ) ) { remote.reload().catch( function ( error ) { v1Failure( doc, error ); } ); }
+			} );
+		} );
+		var saved = {};
+		question.controls.forEach( function ( control ) { saved[ control.key ] = readers[ control.key ](); } );
+		var withStoreAnswers = function ( values ) {
+			Object.keys( ctx.storeAnswers ).forEach( function ( answerKey ) {
+				var read = ctx.storeAnswers[ answerKey ];
+				var answer = read();
+				if ( answer != null && ( answer !== '' || read.sendsEmpty ) ) { values[ answerKey ] = answer; }
+			} );
+			return values;
+		};
+		var submit = function ( picked ) {
+			var values = {};
+			question.controls.forEach( function ( control ) {
+				var value = readers[ control.key ]();
+				// A multi-setting form sends only what changed; unchanged settings are never rewritten.
+				if ( question.layout === 'form' && JSON.stringify( value ) === JSON.stringify( saved[ control.key ] ) ) { return; }
+				if ( value !== undefined ) { values[ control.key ] = value; }
+			} );
+			if ( ! picked && ! $form[0].reportValidity() ) { return; }
+			v1Save( doc, question, withStoreAnswers( values ) );
+		};
+		// on_change: the changed control alone is written; a failure puts it back to the last saved value.
+		var autosave = async function ( control ) {
+			var loop = carrierLoop;
+			var value = readers[ control.key ]();
+			if ( loop.busy || JSON.stringify( value ) === JSON.stringify( saved[ control.key ] ) ) { return; }
+			var $control = $form.find( '.shipbg-loop-field' ).filter( function () { return this.getAttribute( 'data-field-key' ) === control.key; } ).find( '[name], button' ).first();
+			if ( ! $control[0].checkValidity() ) { $control[0].reportValidity(); return; }
+			loop.busy = true;
+			var finish = carrierFeedback( $( '#shipbg-carrier-loop' ), $control );
+			$( '#shipbg-loop-error' ).prop( 'hidden', true );
+			$form.find( '.shipbg-field-error' ).remove();
+			$form.find( '[aria-invalid]' ).removeAttr( 'aria-invalid' );
+			try {
+				var next = await v1Json( 'PUT', encodeURIComponent( doc.carrier.id ) + '/questions/' + encodeURIComponent( question.id ), { values: control.remote ? withStoreAnswers( { [ control.key ]: value } ) : { [ control.key ]: value } } );
+				loop.doc = next;
+				saved[ control.key ] = control.type === 'secret' ? undefined : value;
+				if ( control.type === 'secret' ) { readers[ control.key ].restore( undefined ); }
+			} catch ( error ) {
+				readers[ control.key ].restore( saved[ control.key ] );
+				v1Failure( doc, error );
+			} finally {
+				loop.busy = false;
+				finish();
+				$control.trigger( 'focus' );
+			}
+		};
+		$form.on( 'shipbg:v1change', function ( event, key ) {
+			var control = question.controls.find( function ( candidate ) { return candidate.key === key; } );
+			if ( trigger === 'on_change' ) { autosave( control ); }
+		} );
+		if ( trigger === 'explicit' ) {
+			var $continue = $( '<button>', { class: 'button button-primary button-large', type: 'submit', text: doc.copy.continue } );
+			$form.append( $continue );
+			// An optional single-control question has a "continue without choosing" action, so Continue waits for a choice.
+			if ( question.optional && question.controls.length === 1 ) {
+				var onlyKey = question.controls[0].key;
+				var syncContinue = function () {
+					var value = readers[ onlyKey ]();
+					$continue.prop( 'disabled', value == null || value === '' || ( Array.isArray( value ) && ! value.length ) );
+				};
+				syncContinue();
+				$form.on( 'change input shipbg:v1change shipbg:v1store', function () { setTimeout( syncContinue, 0 ); } );
+			}
+		}
+		if ( question.optional ) {
+			var $optional = $( '<div>', { class: 'shipbg-loop-secondary' } );
+			if ( question.optional.note ) { $optional.append( $( '<p>', { class: 'description', text: question.optional.note } ) ); }
+			$optional.append( hubButton( question.optional.label, function () {
+				v1Save( doc, question, {} );
+			} ) );
+			$form.append( $optional );
+		}
+		$form.on( 'submit', function ( event ) { event.preventDefault(); if ( trigger === 'explicit' ) { submit( false ); } } );
+		await commitCarrierScreen( $root );
+	}
+
+	function showCarrierDisconnect( accountId ) {
+		var trigger = document.activeElement;
+		var $dialog = $( '<dialog>', { class: 'shipbg-account-dialog', 'aria-labelledby': 'shipbg-disconnect-title', 'aria-describedby': 'shipbg-disconnect-help' } );
+		$dialog.append( $( '<h2>', { id: 'shipbg-disconnect-title', text: config.i18n.settingsConfirm } ), $( '<p>', { id: 'shipbg-disconnect-help', text: config.i18n.settingsDisconnectHelp } ) );
+		var $error = $( '<div>', { role: 'alert', hidden: true } ).appendTo( $dialog );
+		var busy = false;
+		var $cancel = hubButton( config.i18n.cancel, function () { $dialog[0].close(); } );
+		var $remove = hubButton( config.i18n.settingsDisconnect, async function () {
+			if ( busy ) { return; }
+			busy = true;
+			$dialog.find( 'button' ).prop( 'disabled', true );
+			$remove.text( config.i18n.hubLoading );
+			try {
+				await window.ShipBGRestClient.del( 'carriers/' + encodeURIComponent( accountId ) );
+				$dialog[0].close();
+				window.location.assign( config.wizardUrl );
+			} catch ( error ) { showProblem( $error, error ); }
+			finally { busy = false; $dialog.find( 'button' ).prop( 'disabled', false ); $remove.text( config.i18n.settingsDisconnect ); }
+		} ).addClass( 'shipbg-account-dialog__confirm' );
+		$dialog.append( $( '<div>', { class: 'shipbg-account-dialog__actions' } ).append( $cancel, $remove ) );
+		$dialog.on( 'cancel', function ( event ) { if ( busy ) { event.preventDefault(); } } );
+		$dialog.on( 'close', function () { $dialog.remove(); if ( trigger && trigger.isConnected ) { trigger.focus(); } } );
+		$( 'body' ).append( $dialog );
+		$dialog[0].showModal();
+		$cancel.trigger( 'focus' );
+	}
+
+	async function loopSupport( $target, code ) {
+		var sent = await window.ShipBGConcierge.open( { carrier: carrierLoop.carrier, errorCode: code || '' } );
+		if ( sent ) {
+			$target.replaceWith( $( '<div>', { class: 'notice notice-success inline', role: 'status' } ).append( $( '<p>', { text: config.i18n.hubSupportSent } ) ) );
+		}
 	}
 
 	function renderStep5() {
-		setStepLoading( true );
-		$( '#shipbg-step-5 .shipbg-support-box' ).remove();
-		renderCheckoutExposureSummary();
-
-		var ratePromise = runRateVerification();
-		$( '#shipbg-rate-verification-rerun' ).off( 'click' ).on( 'click', function () {
-			runRateVerification();
-		} );
-
+		var $error = $( '#shipbg-preflight-error' );
 		var $list = $( '#shipbg-preflight-list' );
-		var preflightFailed = false;
+		var busy = false;
+		var ready = false;
+		var appearanceReady = false;
+		var appearanceBusy = false;
 
-		// Fetch the preflight checks and render them. Every visible state —
-		// icon, label, fix button — comes straight from the backend response,
-		// so a green checkmark always reflects the real configuration. Pass
-		// autoFix=true to auto-apply the fixable checks on first load.
-		function loadPreflight( autoFix ) {
-			$list.html( '<p class="shipbg-preflight-loading"><span class="shipbg-spinner" aria-hidden="true"></span> ' + escapeHtml( config.i18n.checking || 'Checking...' ) + '</p>' );
+		function updateNext() {
+			$( '#shipbg-wizard-next' ).prop( 'disabled', busy || appearanceBusy || ! ready || ! appearanceReady );
+		}
+		window.ShipBGCheckoutExperience.mount( document.getElementById( 'shipbg-checkout-experience' ), function ( state ) {
+			appearanceReady = state.ready;
+			appearanceBusy = state.busy;
+			updateNext();
+		} );
 
-			return window.ShipBGRestClient.get( 'wizard/preflight' ).then( function ( res ) {
-				preflightFailed = false;
-				if ( res.success && res.data ) {
-					var html = '';
-
-					$.each( res.data, function ( id, check ) {
-						if ( ! check.ok && ! check.fixable ) {
-							preflightFailed = true;
-						}
-						var icon = check.ok ? '&#10004;' : ( check.fixable ? '&#128295;' : '&#9888;' );
-						var fixAttr = check.fixAction ? ' data-fix-action="' + check.fixAction + '"' : '';
-						var fixLabel = escapeHtml( check.fixLabel || 'Fix' );
-						html += '<div class="shipbg-preflight-item' + ( check.ok ? ' is-ok' : '' ) + ( check.fixable ? ' is-fixable' : '' ) + '" data-check="' + id + '"' + fixAttr + '>';
-						html += '<span class="shipbg-preflight-icon">' + icon + '</span>';
-						html += '<span class="shipbg-preflight-label">' + escapeHtml( check.label ) + '</span>';
-						if ( ! check.ok && check.fixable ) {
-							html += ' <button type="button" class="button button-small shipbg-fix-btn" data-fix-label="' + fixLabel + '">' + fixLabel + '</button>';
-						}
-						html += '</div>';
-					} );
-
-					$list.html( html );
-
-					if ( autoFix ) {
-						$list.find( '.shipbg-fix-btn' ).trigger( 'click' );
+		function showError( error, retry ) {
+			showProblem( $error, error, { retry: retry } );
+		}
+		async function loadChecks() {
+			var res = await window.ShipBGRestClient.get( 'wizard/preflight', { _locale: 'user' } );
+			if ( ! res.success || ! res.data ) { throw new Error( 'Preflight response has no data' ); }
+			$list.empty();
+			Object.keys( res.data ).forEach( function ( id ) {
+				var check = res.data[ id ];
+				var $row = $( '<div>', { class: 'shipbg-store-check', 'data-check': id } ).toggleClass( 'is-ok', check.ok );
+				$row.append( $( '<span>', { class: 'shipbg-store-check-icon', text: check.ok ? '✓' : '!', 'aria-hidden': 'true' } ), $( '<span>', { class: 'shipbg-store-check-copy', text: check.label } ) );
+				if ( ! check.ok ) {
+					var endpoints = { fix_phone: 'wizard/fix-phone', setup_zones: 'wizard/zone', set_default_location: 'wizard/default-location' };
+					if ( check.fixable && endpoints[ check.fixAction ] ) {
+						var $fix = hubButton( config.i18n.checkoutFix, function () {
+							perform( async function () { await window.ShipBGRestClient.post( endpoints[ check.fixAction ] + '?_locale=user' ); await loadChecks(); }, $fix );
+						} );
+						$row.append( $fix );
+					} else if ( check.fixUrl ) {
+						$row.append( $( '<a>', { class: 'button', href: check.fixUrl, text: check.fixLabel ? check.fixLabel : config.i18n.checkoutFix } ) );
 					}
-				} else {
-					preflightFailed = true;
-					$list.html( '<p class="shipbg-preflight-error">' + escapeHtml( config.i18n.preflightError || 'Preflight checks failed.' ) + '</p>' );
 				}
-			} ).catch( function () {
-				preflightFailed = true;
-				$list.html( '<p class="shipbg-preflight-error">' + escapeHtml( config.i18n.preflightError || 'Preflight checks failed.' ) + '</p>' );
+				$list.append( $row );
 			} );
 		}
-
-		// Delegated handler bound once per render. On a successful fix we
-		// re-fetch the whole checklist instead of toggling the row client-side,
-		// so the label can never disagree with the icon (the "green ✓ but still
-		// says missing" bug).
-		$list.off( 'click.shipbgfix' ).on( 'click.shipbgfix', '.shipbg-fix-btn', function () {
-			var fixAction = $( this ).closest( '.shipbg-preflight-item' ).data( 'fix-action' );
-			var $btn = $( this );
-			var endpoint = null;
-			if ( 'fix_phone' === fixAction ) {
-				endpoint = 'wizard/fix-phone';
-			} else if ( 'setup_zones' === fixAction ) {
-				endpoint = 'wizard/zone';
-			} else if ( 'set_default_location' === fixAction ) {
-				endpoint = 'wizard/default-location';
-			}
-			if ( ! endpoint ) {
-				return;
-			}
-			$btn.prop( 'disabled', true ).text( config.i18n.fixing || 'Fixing...' );
-			window.ShipBGRestClient.post( endpoint ).then( function () {
-				loadPreflight( false );
-			} ).catch( function () {
-				$btn.prop( 'disabled', false ).text( $btn.data( 'fix-label' ) || 'Fix' );
-			} );
-		} );
-
-		var preflightPromise = loadPreflight( true );
-
-		Promise.all( [ Promise.resolve( ratePromise ), Promise.resolve( preflightPromise ) ] ).finally( function () {
-			setStepLoading( false );
-			var rateFailed = $( '#shipbg-rate-verification' ).hasClass( 'has-failure' );
-			$( '#shipbg-step-5 .shipbg-support-box' ).remove();
-			if ( preflightFailed || rateFailed ) {
-				$( '#shipbg-rate-verification' ).after( renderSupportBox() );
-			}
-		} );
-	}
-
-	function renderCheckoutExposureSummary() {
-		var $summary = $( '#shipbg-checkout-exposure-summary' );
-		if ( ! $summary.length ) {
-			return;
+		async function perform( operation, $trigger ) {
+			if ( busy ) { return; }
+			busy = true;
+			$error.prop( 'hidden', true );
+			updateNext();
+			var finish = carrierFeedback( $list, $trigger || $() );
+			try { await operation(); }
+			catch ( error ) { showError( error, function () { perform( operation, $trigger ); } ); }
+			finally { busy = false; finish(); updateNext(); }
 		}
-
-		var i18n = config.i18n || {};
-		var selected = selectedCarriers.filter( function ( slug ) {
-			return config.carriers[ slug ] && ! config.carriers[ slug ].unavailable;
+		perform( async function () {
+			await loadChecks();
+			ready = true;
 		} );
-
-		if ( ! selected.length ) {
-			$summary
-				.html(
-					'<h3>' + escapeHtml( i18n.checkoutExposureSummary || 'Checkout exposure' ) + '</h3>'
-					+ '<p>' + escapeHtml( i18n.checkoutExposureNone || 'No carriers selected for this setup yet.' ) + '</p>'
-				)
-				.show();
-			return;
-		}
-
-		var selectedNames = selected.map( carrierDisplayName );
-		var configuredButNotSelected = Object.keys( config.carriers || {} ).filter( function ( slug ) {
-			var info = config.carriers[ slug ] || {};
-			return ! info.unavailable
-				&& selected.indexOf( slug ) === -1
-				&& !! ( info.has_credentials || info.has_prod_credentials || info.has_sandbox_credentials );
-		} ).map( carrierDisplayName );
-
-		var html = '<h3>' + escapeHtml( i18n.checkoutExposureSummary || 'Checkout exposure' ) + '</h3>';
-		html += '<p>' + escapeHtml( i18n.checkoutExposureSummaryHelp || 'The carriers selected here are used for this setup run. Every active connected carrier account participates in ShipBG checkout. Pricing Rules and Carrier Routing can be adjusted after setup.' ) + '</p>';
-		html += '<div class="shipbg-checkout-exposure-summary-list">';
-		html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureSelected || 'Selected for this setup' ) + '</strong><span>' + escapeHtml( selectedNames.join( ', ' ) ) + '</span></div>';
-		if ( configuredButNotSelected.length ) {
-			html += '<div class="shipbg-checkout-exposure-summary-row"><strong>' + escapeHtml( i18n.checkoutExposureConfigured || 'Configured outside this setup' ) + '</strong><span>' + escapeHtml( configuredButNotSelected.join( ', ' ) ) + '</span></div>';
-		}
-		html += '</div>';
-
-		$summary.html( html ).show();
-	}
-
-	function carrierDisplayName( slug ) {
-		var info = config.carriers[ slug ] || {};
-		return info.name || slug;
-	}
-
-	function runRateVerification( options ) {
-		options = options || {};
-		var $wrap = $( '#shipbg-rate-verification' );
-		var $list = $( '#shipbg-rate-verification-list' );
-		var $empty = $( '#shipbg-rate-verification-empty' );
-		var $debug = $( '#shipbg-rate-verification-debug' );
-		var payload = buildRateVerificationPayload( options );
-		var requestedScenarioIds = payload.scenario_ids || [];
-
-		$wrap.removeClass( 'has-failure is-complete' ).addClass( 'is-loading' );
-		$( '#shipbg-step-5 .shipbg-support-box' ).remove();
-
-		$list.html(
-			'<div class="shipbg-rate-verification-loading">'
-				+ '<span class="shipbg-spinner shipbg-spinner-lg" aria-hidden="true"></span>'
-				+ '<p class="shipbg-rate-verification-status">' + escapeHtml( config.i18n.calculating || 'Calculating rates...' ) + '</p>'
-				+ '</div>'
-		);
-		$empty.hide();
-		$debug.text( '' );
-
-		var $debugWrap = $( '.shipbg-rate-verification-debug' );
-
-		var ratePromise = window.ShipBGRestClient.post( 'wizard/verify-rates', payload ).then( function ( res ) {
-			if ( ! res.success ) {
-				$wrap.addClass( 'has-failure' );
-				$list.html( '<p class="shipbg-rate-verification-error">' + escapeHtml( res.message || 'Rate verification failed.' ) + '</p>' );
-				$debugWrap.show();
-				return;
-			}
-
-			var data = res.data || {};
-			var scenarios = data.scenarios || [];
-			if ( requestedScenarioIds.length && rateScenarioState.length ) {
-				scenarios = mergeRateScenarioState( rateScenarioState, scenarios );
-			}
-			rateScenarioState = scenarios;
-
-			if ( ! scenarios.length ) {
-				$wrap.addClass( 'has-failure' );
-				$list.html( '<p class="shipbg-rate-verification-error">' + escapeHtml( config.i18n.noRatesForCarrier || 'No applicable destinations.' ) + '</p>' );
-				$empty.show();
-				$debugWrap.show();
-				return;
-			}
-
-			var html = '';
-			var anyOk = false;
-			var hasFailure = false;
-
-			$.each( scenarios, function ( _, scenario ) {
-				html += '<div class="shipbg-rate-scenario" data-scenario-id="' + escapeHtml( String( scenario.id || '' ) ) + '">';
-				html += renderRateScenarioHeader( scenario );
-				html += renderRateScenarioAddressSummary( scenario );
-				html += renderRateScenarioAddressForm( scenario );
-
-				if ( scenario.error ) {
-					hasFailure = true;
-					html += '<div class="shipbg-rate-row-error">' + escapeHtml( scenario.error ) + '</div>';
-				}
-
-				$.each( scenario.results || [], function ( _, row ) {
-					anyOk = anyOk || row.ok;
-					if ( ! row.ok ) { hasFailure = true; }
-					html += '<div class="shipbg-rate-row' + ( row.ok ? ' is-ok' : ' is-err' ) + '">';
-					html += '<div class="shipbg-rate-row-head">';
-					html += '<span class="shipbg-rate-icon">' + ( row.ok ? '&#10004;' : '&#10006;' ) + '</span>';
-					html += '<strong>' + escapeHtml( row.name ) + '</strong>';
-					html += '</div>';
-
-					html += renderRateGroups( row );
-
-					if ( ! row.ok ) {
-						html += '<div class="shipbg-rate-row-error">' + escapeHtml( config.i18n.noRatesForCarrier || 'No rates returned for this carrier.' ) + '</div>';
-					}
-
-					html += '</div>';
-				} );
-
-				html += '</div>';
-			} );
-
-			$list.html( html );
-			bindRateScenarioActions();
-
-			if ( anyOk ) {
-				$empty.hide();
-			} else {
-				$empty.show();
-			}
-
-			if ( hasFailure ) {
-				$wrap.addClass( 'has-failure' );
-				$debug.text( JSON.stringify( scenarios.map( function ( s ) { return { scenario: s.id, recipient: s.recipient, debug: s.debug }; } ), null, 2 ) );
-				$debugWrap.show();
-			} else {
-				$debug.text( '' );
-				$debugWrap.hide();
-			}
-		} ).catch( function ( err ) {
-			$wrap.addClass( 'has-failure' );
-			$list.html( '<p class="shipbg-rate-verification-error">' + escapeHtml( err.message || 'Rate verification failed.' ) + '</p>' );
-			$empty.show();
-			$debugWrap.show();
-		} );
-
-		var cleanup = function () {
-			$wrap.removeClass( 'is-loading' ).addClass( 'is-complete' );
-			if ( $wrap.hasClass( 'has-failure' ) && ! $( '#shipbg-step-5 .shipbg-support-box' ).length ) {
-				$wrap.after( renderSupportBox() );
-			}
-		};
-		return ratePromise.then( cleanup, cleanup );
-	}
-
-	function buildRateVerificationPayload( options ) {
-		var scenarioIds = $.map( options.scenarioIds || [], function ( id ) {
-			return String( id || '' );
-		} ).filter( Boolean );
-		var payload = {};
-		var overrides = collectRateScenarioOverrides( scenarioIds );
-
-		if ( overrides.length ) {
-			payload.scenarios = overrides;
-		}
-		if ( scenarioIds.length ) {
-			payload.scenario_ids = scenarioIds;
-		}
-
-		return payload;
-	}
-
-	function collectRateScenarioOverrides( scenarioIds ) {
-		var only = {};
-		$.each( scenarioIds || [], function ( _, id ) {
-			only[ id ] = true;
-		} );
-
-		var overrides = [];
-		$( '.shipbg-rate-address-form' ).each( function () {
-			var $form = $( this );
-			var scenarioId = String( $form.data( 'scenario-id' ) || '' );
-			var defaults = rateScenarioDefaults[ scenarioId ] || {};
-			var recipient = {};
-			var changed = false;
-
-			if ( ! scenarioId || ( scenarioIds.length && ! only[ scenarioId ] ) ) {
-				return;
-			}
-
-			$form.find( '.shipbg-rate-address-input' ).each( function () {
-				var $input = $( this );
-				var field = String( $input.data( 'field' ) || '' );
-				var value = String( $input.val() || '' ).trim();
-
-				if ( ! field ) {
-					return;
-				}
-
-				if ( 'country' === field || 'country_code' === field ) {
-					value = value.toUpperCase().slice( 0, 2 );
-					$input.val( value );
-				}
-
-				recipient[ field ] = value;
-				if ( String( defaults[ field ] || '' ) !== value ) {
-					changed = true;
-				}
-			} );
-
-			if ( changed ) {
-				overrides.push( {
-					id: scenarioId,
-					recipient: recipient,
-				} );
-			}
-		} );
-
-		return overrides;
-	}
-
-	function mergeRateScenarioState( current, updates ) {
-		var byId = {};
-		$.each( updates || [], function ( _, scenario ) {
-			if ( scenario && scenario.id ) {
-				byId[ scenario.id ] = scenario;
-			}
-		} );
-
-		return $.map( current || [], function ( scenario ) {
-			return byId[ scenario.id ] || scenario;
-		} );
-	}
-
-	function bindRateScenarioActions() {
-		$( '#shipbg-rate-verification-list' )
-			.off( 'click.shipbgRates' )
-			.on( 'click.shipbgRates', '.shipbg-rate-scenario-edit', function () {
-				toggleRateScenarioEditing( String( $( this ).data( 'scenario-id' ) || '' ), true );
-			} )
-			.on( 'click.shipbgRates', '.shipbg-rate-scenario-cancel', function () {
-				var scenarioId = String( $( this ).data( 'scenario-id' ) || '' );
-				fillRateScenarioForm( scenarioId, rateScenarioCurrent[ scenarioId ] || {} );
-				toggleRateScenarioEditing( scenarioId, false );
-			} )
-			.on( 'click.shipbgRates', '.shipbg-rate-scenario-apply', function () {
-				var scenarioId = String( $( this ).data( 'scenario-id' ) || '' );
-				if ( scenarioId ) {
-					runRateVerification( { scenarioIds: [ scenarioId ] } );
-				}
-			} )
-			.on( 'click.shipbgRates', '.shipbg-rate-scenario-reset', function () {
-				fillRateScenarioForm( String( $( this ).data( 'scenario-id' ) || '' ), rateScenarioDefaults[ String( $( this ).data( 'scenario-id' ) || '' ) ] || {} );
-			} );
-	}
-
-	function toggleRateScenarioEditing( scenarioId, editing ) {
-		if ( ! scenarioId ) {
-			return;
-		}
-
-		$( '.shipbg-rate-scenario[data-scenario-id="' + scenarioId + '"]' ).toggleClass( 'is-editing', !! editing );
-		if ( editing ) {
-			initializeRateCountrySelects( $( '.shipbg-rate-scenario[data-scenario-id="' + scenarioId + '"]' ) );
-		}
-	}
-
-	function fillRateScenarioForm( scenarioId, recipient ) {
-		var $form = $( '.shipbg-rate-address-form[data-scenario-id="' + scenarioId + '"]' );
-		var formRecipient = normalizeRateScenarioFormRecipient( recipient );
-		$form.find( '.shipbg-rate-address-input' ).each( function () {
-			var $input = $( this );
-			var field = String( $input.data( 'field' ) || '' );
-			$input.val( formRecipient[ field ] || '' ).trigger( 'change' );
-		} );
-	}
-
-	function renderRateScenarioHeader( scenario ) {
-		var id = String( scenario.id || '' );
-		var html = '<div class="shipbg-rate-scenario-head">';
-		html += '<h4 class="shipbg-rate-scenario-title">' + escapeHtml( scenario.name || '' ) + '</h4>';
-		html += '<div class="shipbg-rate-scenario-actions">';
-		html += '<button type="button" class="button-link shipbg-rate-scenario-edit" data-scenario-id="' + escapeHtml( id ) + '">'
-			+ escapeHtml( config.i18n.editAddress || 'Edit address' )
-			+ '</button>';
-		html += '</div>';
-		html += '</div>';
-		return html;
-	}
-
-	function renderRateScenarioAddressSummary( scenario ) {
-		var recipient = scenario.recipient || {};
-		return '<div class="shipbg-rate-address-summary">'
-			+ '<span class="dashicons dashicons-location" aria-hidden="true"></span>'
-			+ '<span>' + escapeHtml( formatRateScenarioAddress( recipient ) ) + '</span>'
-			+ '</div>';
-	}
-
-	function normalizeRateScenarioFormRecipient( recipient ) {
-		recipient = recipient || {};
-
-		var streetParts = [ recipient.street || '', recipient.street_number || '' ];
-		var address1 = recipient.address_1 != null
-			? String( recipient.address_1 )
-			: streetParts.join( ' ' ).trim();
-
-		return {
-			country: String( recipient.country || recipient.country_code || '' ).toUpperCase(),
-			address_1: address1,
-			address_2: recipient.address_2 != null ? String( recipient.address_2 ) : String( recipient.address_line || '' ),
-			city: String( recipient.city || '' ),
-			state: recipient.state != null ? String( recipient.state ) : String( recipient.region || '' ),
-			postcode: recipient.postcode != null ? String( recipient.postcode ) : String( recipient.postal_code || '' ),
-			phone: String( recipient.phone || '' ),
-		};
-	}
-
-	function renderRateScenarioAddressForm( scenario ) {
-		var id = String( scenario.id || '' );
-		var recipient = scenario.recipient || {};
-		var formRecipient = normalizeRateScenarioFormRecipient( recipient );
-		rateScenarioDefaults[ id ] = normalizeRateScenarioFormRecipient( scenario.default_recipient || recipient );
-		rateScenarioCurrent[ id ] = recipient;
-
-		var fields = [
-			{ key: 'country', label: config.i18n.country || 'Country', type: 'country', wide: true },
-			{ key: 'address_1', label: config.i18n.addressLine1 || 'Street address', wide: true },
-			{ key: 'address_2', label: config.i18n.addressLine2 || 'Apartment, suite, etc. (optional)', wide: true },
-			{ key: 'city', label: config.i18n.city || 'City' },
-			{ key: 'state', label: config.i18n.state || 'State/County' },
-			{ key: 'postcode', label: config.i18n.postcode || config.i18n.postalCode || 'Postcode / ZIP' },
-			{ key: 'phone', label: config.i18n.phone || 'Phone' },
-		];
-
-		var html = '<div class="shipbg-rate-address-form" data-scenario-id="' + escapeHtml( id ) + '">';
-		$.each( fields, function ( _, field ) {
-			var value = formRecipient[ field.key ] == null ? '' : String( formRecipient[ field.key ] );
-			html += '<label class="shipbg-rate-address-field' + ( field.short ? ' is-short' : '' ) + ( field.wide ? ' is-wide' : '' ) + '">';
-			html += '<span>' + escapeHtml( field.label ) + '</span>';
-			if ( 'country' === field.type ) {
-				html += '<select class="wc-enhanced-select shipbg-rate-address-input shipbg-rate-country-select" data-field="' + escapeHtml( field.key ) + '" autocomplete="off">';
-				html += renderCountryOptions( value );
-				html += '</select>';
-			} else {
-				html += '<input type="text" class="regular-text shipbg-rate-address-input" data-field="' + escapeHtml( field.key ) + '" value="' + escapeHtml( value ) + '" autocomplete="off">';
-			}
-			html += '</label>';
-		} );
-		html += '<div class="shipbg-rate-address-actions">';
-		html += '<button type="button" class="button button-primary shipbg-rate-scenario-apply" data-scenario-id="' + escapeHtml( id ) + '">'
-			+ escapeHtml( config.i18n.applyAndTestAddress || 'Apply & test address' )
-			+ '</button>';
-		html += '<button type="button" class="button button-secondary shipbg-rate-scenario-reset" data-scenario-id="' + escapeHtml( id ) + '">'
-			+ escapeHtml( config.i18n.resetAddress || 'Reset' )
-			+ '</button>';
-		html += '<button type="button" class="button-link shipbg-rate-scenario-cancel" data-scenario-id="' + escapeHtml( id ) + '">'
-			+ escapeHtml( config.i18n.cancelEdit || 'Cancel edit' )
-			+ '</button>';
-		html += '</div>';
-		html += '</div>';
-
-		return html;
-	}
-
-	function formatRateScenarioAddress( recipient ) {
-		var address = normalizeRateScenarioFormRecipient( recipient );
-		var country = getCountryLabel( address.country || '' );
-		var city = [ address.city || '', address.state || '', country ].filter( Boolean ).join( ', ' );
-		var parts = [ city, address.address_1 || '', address.address_2 || '', address.postcode || '' ].filter( Boolean );
-
-		return parts.join( ' · ' );
-	}
-
-	function getCountryLabel( countryCode ) {
-		var countries = config.countries || {};
-		var code = String( countryCode || '' ).toUpperCase();
-		return countries[ code ] || code;
-	}
-
-	function renderCountryOptions( selected ) {
-		var countries = config.countries || {};
-		var selectedCode = String( selected || '' ).toUpperCase();
-		var html = '';
-
-		$.each( countries, function ( code, label ) {
-			code = String( code || '' ).toUpperCase();
-			html += '<option value="' + escapeHtml( code ) + '"' + ( code === selectedCode ? ' selected' : '' ) + '>'
-				+ escapeHtml( String( label || code ) )
-				+ '</option>';
-		} );
-
-		if ( selectedCode && ! countries[ selectedCode ] ) {
-			html = '<option value="' + escapeHtml( selectedCode ) + '" selected>' + escapeHtml( selectedCode ) + '</option>' + html;
-		}
-
-		return html;
-	}
-
-	function initializeRateCountrySelects( $scope ) {
-		$scope.find( '.shipbg-rate-country-select' ).each( function () {
-			var $select = $( this );
-			var $form = $select.closest( '.shipbg-rate-address-form' );
-			var options = {
-				width: '100%',
-				dropdownParent: $form.length ? $form : $( document.body ),
-			};
-
-			if ( $select.data( 'select2' ) || $select.data( 'selectWoo' ) ) {
-				return;
-			}
-
-			if ( $.isFunction( $select.selectWoo ) ) {
-				$select.selectWoo( options );
-				return;
-			}
-
-			if ( $.isFunction( $select.select2 ) ) {
-				$select.select2( options );
-			}
-		} );
-	}
-
-	function initializeEnhancedSelects( $scope ) {
-		$scope.find( '.wc-enhanced-select' ).each( function () {
-			var $select = $( this );
-			var $card = $select.closest( '.shipbg-carrier-config' );
-			var options = {
-				width: '100%',
-				dropdownParent: $card.length ? $card : $( document.body ),
-			};
-
-			if ( $select.data( 'select2' ) || $select.data( 'selectWoo' ) ) {
-				return;
-			}
-
-			if ( $.isFunction( $select.selectWoo ) ) {
-				$select.selectWoo( options );
-				return;
-			}
-
-			if ( $.isFunction( $select.select2 ) ) {
-				$select.select2( options );
-			}
-		} );
-	}
-
-	function renderRateGroups( row ) {
-		var groups = row.delivery_groups || null;
-		var labels = getRateGroupLabels();
-		var order = [ 'address', 'office', 'locker', 'postbox', 'pickup' ];
-		var html = '';
-
-		if ( groups ) {
-			$.each( order, function ( _, key ) {
-				html += renderRateGroup( labels[ key ] || key, groups[ key ] || [] );
-			} );
-			return html;
-		}
-
-		html += renderRateGroup( config.i18n.toAddress || 'To address', row.home_rates );
-		html += renderRateGroup( config.i18n.toPickupPoint || 'To pickup point', row.pickup_rates );
-		return html;
-	}
-
-	function getRateGroupLabels() {
-		return {
-			address: config.i18n.rateGroupAddress || config.i18n.toAddress || 'To address',
-			office: config.i18n.rateGroupOffice || 'To office',
-			locker: config.i18n.rateGroupLocker || 'To locker',
-			postbox: config.i18n.rateGroupPostbox || 'To postbox',
-			pickup: config.i18n.toPickupPoint || 'To pickup point',
-		};
-	}
-
-	function renderRateGroup( label, rates ) {
-		if ( ! rates || ! rates.length ) {
-			return '';
-		}
-		var html = '<div class="shipbg-rate-row-group">';
-		html += '<span class="shipbg-rate-row-label">' + escapeHtml( label ) + ':</span>';
-		var unique = {};
-		$.each( rates, function ( _, rate ) {
-			var priceObj = rate.price && typeof rate.price === 'object' ? rate.price : null;
-			var priceCents = priceObj && priceObj.amount != null
-				? priceObj.amount
-				: ( typeof rate.price === 'number' ? rate.price : null );
-			var currency = ( priceObj && priceObj.currency ) || rate.currency || '';
-			var key = [
-				rate.delivery_type || '',
-				rate.pickup_point_id || rate.carrier_point_id || rate.location_id || '',
-				rate.service_id || '',
-				rate.service_code || rate.service_name || '',
-				priceCents != null ? priceCents : rate.price_formatted,
-			].join( '|' );
-			if ( unique[ key ] ) { return; }
-			unique[ key ] = true;
-			var name = rate.service_name || rate.service_code || '—';
-			var location = rate.location_name || rate.pickup_point_name || rate.office_name || rate.locker_name || '';
-			if ( location ) {
-				name += ' — ' + location;
-			}
-			var amount = rate.price_formatted != null && rate.price_formatted !== ''
-				? rate.price_formatted
-				: ( priceCents != null ? window.ShipBGMoney.format( priceCents ) : '—' );
-			html += ' <span class="shipbg-rate-pill">' + escapeHtml( name ) + ': <strong>' + escapeHtml( String( amount ) ) + ' ' + escapeHtml( currency ) + '</strong></span>';
-		} );
-		html += '</div>';
-		return html;
 	}
 
 	function renderStep6() {
@@ -2350,32 +1533,18 @@
 		$( '.shipbg-wizard-finish-target' ).off( 'click' ).on( 'click', function () {
 			var targetUrl = $( this ).data( 'target-url' ) || '';
 			$( '.shipbg-wizard-finish-target' ).prop( 'disabled', true );
+			$( '#shipbg-finish-error' ).prop( 'hidden', true );
 			window.ShipBGRestClient.post( 'wizard/finish' ).then( function ( res ) {
 				if ( res.success && res.data && res.data.redirect ) {
 					window.location = targetUrl || res.data.redirect;
 				}
-			} ).catch( function () {
+			} ).catch( function ( error ) {
 				$( '.shipbg-wizard-finish-target' ).prop( 'disabled', false );
+				showProblem( $( '#shipbg-finish-error' ), error, { retry: function () { $( '.shipbg-wizard-finish-target' ).first().trigger( 'click' ); } } );
 			} );
 		} );
 	}
 
-	function escapeHtml( text ) {
-		if ( ! text ) {
-			return '';
-		}
-		text = String( text );
-		var map = {
-			'&': '&amp;',
-			'<': '&lt;',
-			'>': '&gt;',
-			'"': '&quot;',
-			"'": '&#039;',
-		};
-		return text.replace( /[&<>"']/g, function ( m ) {
-			return map[ m ];
-		} );
-	}
-
-	$( init );
+	if ( document.getElementById( 'shipbg-wizard' ) ) { init(); }
+	else { $( init ); }
 } )( jQuery );

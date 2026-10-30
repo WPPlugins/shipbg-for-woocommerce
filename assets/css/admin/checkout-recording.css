@@ -1,0 +1,18 @@
+.shipbg-recording { position: relative; width: 100%; max-width: 340px; margin: 0 auto; }
+.shipbg-recording [hidden] { display: none !important; }
+.shipbg-recording-frame { position: relative; }
+.shipbg-recording video { display: block; box-sizing: border-box; width: 100%; height: auto; aspect-ratio: 17 / 20; background: #fff; border: 1px solid #c3c4c7; border-radius: 3px; }
+.shipbg-recording:not(.is-started) video { pointer-events: none; }
+.shipbg-recording-play { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 88px; min-height: 44px; padding: 10px 16px; border: 1px solid #135e96; border-radius: 3px; background: #2271b1; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.shipbg-recording-play:hover { background: #135e96; }
+.shipbg-recording-play:disabled { cursor: progress; }
+.shipbg-recording-switch { position: absolute; z-index: 1; top: -52px; right: 0; display: flex; width: 144px; gap: 0; }
+.shipbg-recording-switch button { flex: 1; min-height: 44px; padding: 6px 12px; border: 1px solid #8c8f94; background: #fff; color: #1d2327; font: inherit; cursor: pointer; }
+.shipbg-recording-switch button:first-child { border-radius: 3px 0 0 3px; }
+.shipbg-recording-switch button:last-child { border-left: 0; border-radius: 0 3px 3px 0; }
+.shipbg-recording-switch button[aria-pressed="true"] { background: #f0f6fc; color: #135e96; box-shadow: inset 0 -3px #2271b1; font-weight: 600; }
+.shipbg-recording button:focus-visible, .shipbg-recording video:focus-visible { outline: 2px solid #2271b1; outline-offset: 3px; }
+.shipbg-recording-status { margin: 8px 0 0; font-size: 13px; }
+@media (max-width: 600px) {
+	.shipbg-recording-switch { top: 8px; right: 8px; }
+}

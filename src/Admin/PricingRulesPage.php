@@ -15,10 +15,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 defined( 'ABSPATH' ) || exit;
 
+use ShipBG\WooCommerce\Core\Capabilities;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\Exceptions\ValidationException;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
+use ShipBG\WooCommerce\Shipping\ServiceSelectionContract;
 
 /**
  * Pricing Rules Page class.
@@ -80,7 +83,7 @@ class PricingRulesPage {
 	 * @return void
 	 */
 	public function render_page(): void {
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! Capabilities::current_user_can( 'manage_settings' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'shipbg-for-woocommerce' ) );
 		}
 
@@ -127,19 +130,29 @@ class PricingRulesPage {
 			true
 		);
 
-		wp_localize_script(
-			'shipbg-pricing-rules',
-			'ShipBGPricingRules',
-			array(
-				'restUrl'         => esc_url_raw( rest_url( 'shipbg/v1/pricing-rules' ) ),
-				'nonce'           => wp_create_nonce( 'wp_rest' ),
-				'i18n'            => $this->get_i18n_strings(),
-				'carriers'        => $this->get_carriers_for_js(),
-				'shippingClasses' => $this->get_shipping_classes_for_js(),
-				'currency'        => get_woocommerce_currency(),
-				'currencySymbol'  => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES, 'UTF-8' ),
-			)
+		$accounts = $this->get_carrier_accounts();
+		$carriers = $this->get_carriers_for_js( $accounts );
+
+		$config = array(
+			'restUrl'          => esc_url_raw( rest_url( 'shipbg/v1/pricing-rules' ) ),
+			'nonce'            => wp_create_nonce( 'wp_rest' ),
+			'i18n'             => $this->get_i18n_strings(),
+			'carriers'         => $carriers,
+			'shippingClasses'  => $this->get_shipping_classes_for_js(),
+			'currency'         => get_woocommerce_currency(),
+			'currencySymbol'   => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES, 'UTF-8' ),
+			'decimalSeparator' => wc_get_price_decimal_separator(),
 		);
+
+		// The Service condition and the start/end dates exist from contract
+		// 2026-10-28 on: the contract that served the carrier accounts decides
+		// whether the editor offers them.
+		if ( $this->client instanceof Client && strcmp( $this->client->last_api_version(), ServiceSelectionContract::SINCE ) >= 0 ) {
+			$config['services']   = $this->get_services_for_js( $accounts, $carriers );
+			$config['datedRules'] = true;
+		}
+
+		wp_localize_script( 'shipbg-pricing-rules', 'ShipBGPricingRules', $config );
 	}
 
 	/**
@@ -235,7 +248,7 @@ class PricingRulesPage {
 	 * @return bool|\WP_Error True if permitted, WP_Error otherwise.
 	 */
 	public function check_permission() {
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! Capabilities::current_user_can( 'manage_settings' ) ) {
 			return new \WP_Error(
 				'shipbg_rest_forbidden',
 				__( 'You do not have permission to access this resource.', 'shipbg-for-woocommerce' ),
@@ -341,7 +354,7 @@ class PricingRulesPage {
 		}
 
 		try {
-			$response = $this->client->post( '/pricing-rules', $body );
+			$response = $this->client->post( '/pricing-rules', $this->with_store_timezone( $body ) );
 			$data     = isset( $response['data'] ) ? $response['data'] : $response;
 
 			return new \WP_REST_Response(
@@ -378,7 +391,7 @@ class PricingRulesPage {
 		}
 
 		try {
-			$response = $this->client->put( '/pricing-rules/' . $id, $body );
+			$response = $this->client->put( '/pricing-rules/' . $id, $this->with_store_timezone( $body ) );
 			$data     = isset( $response['data'] ) ? $response['data'] : $response;
 
 			return new \WP_REST_Response(
@@ -461,6 +474,26 @@ class PricingRulesPage {
 	}
 
 	/**
+	 * Attach the store timezone to a rule that carries start/end dates.
+	 *
+	 * The dates are calendar days in the store's own timezone, which only
+	 * WordPress knows, so ShipBG receives it with every dated save.
+	 *
+	 * @since 1.9.3
+	 *
+	 * @param array<string, mixed> $body Rule payload from the editor.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function with_store_timezone( array $body ): array {
+		if ( array_key_exists( 'starts_on', $body ) || array_key_exists( 'ends_on', $body ) ) {
+			$body['timezone'] = TrackingDateFormatter::site_timezone_string();
+		}
+
+		return $body;
+	}
+
+	/**
 	 * Check if the API client is configured.
 	 *
 	 * @since 1.0.0
@@ -482,28 +515,38 @@ class PricingRulesPage {
 	}
 
 	/**
-	 * Get the list of configured carriers for the JS condition builder.
+	 * Fetch the merchant's carrier accounts from the ShipBG API.
 	 *
-	 * Fetches carrier accounts from the ShipBG API and returns an array of
-	 * slug/name pairs. Falls back to an empty array if the client is not
-	 * connected or the request fails.
+	 * Returns an empty array if the client is not connected or the request fails.
 	 *
-	 * @since 1.0.0
-	 *
-	 * @return array<int, array{slug: string, name: string}>
+	 * @return array<int|string, mixed>
 	 */
-	private function get_carriers_for_js(): array {
+	private function get_carrier_accounts(): array {
 		if ( ! $this->client instanceof Client ) {
 			return array();
 		}
 
 		try {
 			$response = $this->client->get( '/carrier-accounts' );
-			$accounts = is_array( $response ) ? $response : array();
 		} catch ( \Exception $e ) {
 			return array();
 		}
 
+		return is_array( $response ) ? $response : array();
+	}
+
+	/**
+	 * Get the list of configured carriers for the JS condition builder.
+	 *
+	 * Returns one slug/name pair per carrier of the merchant's accounts.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param array<int|string, mixed> $accounts Carrier accounts from the ShipBG API.
+	 *
+	 * @return array<int, array{slug: string, name: string}>
+	 */
+	private function get_carriers_for_js( array $accounts ): array {
 		$carriers = array();
 		$seen     = array();
 
@@ -524,6 +567,68 @@ class PricingRulesPage {
 		}
 
 		return $carriers;
+	}
+
+	/**
+	 * Get the carrier services the Service condition can name.
+	 *
+	 * Reads each account's capabilities `service_selection` and keeps the
+	 * services the merchant offers (`enabled`) and the carrier allows
+	 * (`availability` = `allowed`). An account whose capabilities cannot be
+	 * read contributes no services.
+	 *
+	 * @param array<int|string, mixed>                      $accounts Carrier accounts from the ShipBG API.
+	 * @param array<int, array{slug: string, name: string}> $carriers Carriers of those accounts.
+	 *
+	 * @return array<int, array{value: string, label: string}> `<carrier>:<key>` values labelled "<Carrier> · <checkout name>".
+	 */
+	private function get_services_for_js( array $accounts, array $carriers ): array {
+		if ( ! $this->client instanceof Client ) {
+			return array();
+		}
+
+		$carrier_names = array_column( $carriers, 'name', 'slug' );
+		$carrier_api   = new CarrierService( $this->client );
+		$services      = array();
+
+		foreach ( $accounts as $account ) {
+			$slug = is_array( $account ) && isset( $account['carrier'] ) ? (string) $account['carrier'] : '';
+			$id   = is_array( $account ) && isset( $account['id'] ) ? (string) $account['id'] : '';
+			if ( '' === $slug || '' === $id || ! isset( $carrier_names[ $slug ] ) ) {
+				continue;
+			}
+
+			try {
+				$capabilities = $carrier_api->get_capabilities( $id );
+			} catch ( ApiException $e ) {
+				continue;
+			}
+
+			$selection = $capabilities['service_selection'] ?? array();
+			if ( ! is_array( $selection ) ) {
+				continue;
+			}
+
+			foreach ( $selection as $service ) {
+				if ( ! is_array( $service ) || true !== ( $service['enabled'] ?? null ) || 'allowed' !== ( $service['availability'] ?? null ) ) {
+					continue;
+				}
+
+				$key           = isset( $service['key'] ) ? (string) $service['key'] : '';
+				$checkout_name = isset( $service['checkout_name'] ) ? (string) $service['checkout_name'] : '';
+				$value         = $slug . ':' . $key;
+				if ( '' === $key || '' === $checkout_name || isset( $services[ $value ] ) ) {
+					continue;
+				}
+
+				$services[ $value ] = array(
+					'value' => $value,
+					'label' => $carrier_names[ $slug ] . ' · ' . $checkout_name,
+				);
+			}
+		}
+
+		return array_values( $services );
 	}
 
 	/**
@@ -603,7 +708,8 @@ class PricingRulesPage {
 			'saved'                 => __( 'Saved', 'shipbg-for-woocommerce' ),
 			'errorSaving'           => __( 'Error saving rule.', 'shipbg-for-woocommerce' ),
 			'nameRequired'          => __( 'Enter a rule name.', 'shipbg-for-woocommerce' ),
-			'invalidAmount'         => __( 'Enter amounts as a non-negative number with a dot and at most two decimals (e.g. 4.50).', 'shipbg-for-woocommerce' ),
+			'invalidAmount'         => __( 'Enter amounts as a non-negative number with one "." or "," and at most two decimals (e.g. 4.50 or 4,50).', 'shipbg-for-woocommerce' ),
+			'invalidNumber'         => __( 'Enter a non-negative number with one "." or "," and at most six decimals (e.g. 1.5 or 1,5).', 'shipbg-for-woocommerce' ),
 			'errorLoading'          => __( 'Error loading rules.', 'shipbg-for-woocommerce' ),
 			'errorDeleting'         => __( 'Error deleting rule.', 'shipbg-for-woocommerce' ),
 			'errorReordering'       => __( 'Error saving new order.', 'shipbg-for-woocommerce' ),
@@ -613,6 +719,10 @@ class PricingRulesPage {
 			'fromTemplate'          => __( 'From template', 'shipbg-for-woocommerce' ),
 			'errorLoadingTemplates' => __( 'Error loading templates.', 'shipbg-for-woocommerce' ),
 			'noTemplatesAvailable'  => __( 'No templates available for your configured carriers.', 'shipbg-for-woocommerce' ),
+			'scheduleActive'        => __( 'Active', 'shipbg-for-woocommerce' ),
+			'scheduleScheduled'     => __( 'Upcoming', 'shipbg-for-woocommerce' ),
+			'scheduleExpired'       => __( 'Expired', 'shipbg-for-woocommerce' ),
+			'endBeforeStart'        => __( 'The end date cannot be before the start date.', 'shipbg-for-woocommerce' ),
 		);
 	}
 }

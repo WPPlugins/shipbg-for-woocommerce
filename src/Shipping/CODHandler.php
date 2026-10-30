@@ -24,7 +24,8 @@ defined( 'ABSPATH' ) || exit;
  * WooCommerce totals required by the ShipBG API to calculate the final COD.
  *
  * Hooks:
- * - Filter `shipbg_is_cod_order`: Override COD detection logic.
+ * - Filter `shipbg_is_cod_gateway`: Whether a payment gateway is cash on delivery.
+ * - Filter `shipbg_is_cod_order`: Order-level override of the COD detection.
  *
  * @since 1.0.0
  */
@@ -57,11 +58,7 @@ class CODHandler {
 	 * @return array<string, mixed> Modified shipment data with COD order facts.
 	 */
 	public function add_cod_to_shipment( $shipment_data, $order ) {
-		$is_cod = apply_filters(
-			'shipbg_is_cod_order',
-			$order->get_payment_method() === 'cod',
-			$order
-		);
+		$is_cod = self::is_cod_order( $order );
 
 		$manual_cod_amount = $shipment_data['options']['cod_amount'] ?? null;
 		$has_manual_amount = is_numeric( $manual_cod_amount ) && (int) $manual_cod_amount > 0;
@@ -97,6 +94,67 @@ class CODHandler {
 	}
 
 	/**
+	 * Whether a payment gateway is cash on delivery.
+	 *
+	 * The single source of truth for checkout pricing and for the shipment's
+	 * COD, so a custom COD gateway is registered once.
+	 *
+	 * @since 1.10.0
+	 *
+	 * @param string $gateway_id Payment gateway id (for example `cod`).
+	 * @return bool
+	 */
+	public static function is_cod_gateway( string $gateway_id ): bool {
+		/**
+		 * Filters whether a payment gateway is cash on delivery.
+		 *
+		 * Hook this once for a custom COD gateway; it drives the checkout
+		 * quote (the COD amount sent with the rate request) and the shipment's
+		 * COD (the default for `shipbg_is_cod_order`). Default is the core
+		 * `cod` gateway only.
+		 *
+		 * Fires at checkout (chosen payment method, before an order exists)
+		 * and for saved orders (the order's payment method).
+		 *
+		 * Invariants: the result is cast to bool.
+		 *
+		 * @since 1.10.0
+		 *
+		 * @param bool   $is_cod     Whether the gateway is cash on delivery.
+		 * @param string $gateway_id Payment gateway id.
+		 */
+		return (bool) apply_filters( 'shipbg_is_cod_gateway', 'cod' === $gateway_id, $gateway_id );
+	}
+
+	/**
+	 * Whether a saved order is cash on delivery.
+	 *
+	 * Starts from {@see self::is_cod_gateway()} on the order's payment method,
+	 * then applies the `shipbg_is_cod_order` override.
+	 *
+	 * @since 1.10.0
+	 *
+	 * @param \WC_Order $order The WooCommerce order instance.
+	 * @return bool
+	 */
+	public static function is_cod_order( \WC_Order $order ): bool {
+		/**
+		 * Filters whether a saved order is cash on delivery.
+		 *
+		 * Order-level override. The value passed in is already derived from
+		 * the order's payment method through `shipbg_is_cod_gateway`, so a COD
+		 * gateway does not need to be handled here; use this only for
+		 * per-order exceptions.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param bool      $is_cod Whether the order is cash on delivery.
+		 * @param \WC_Order $order  The WooCommerce order instance.
+		 */
+		return (bool) apply_filters( 'shipbg_is_cod_order', self::is_cod_gateway( (string) $order->get_payment_method() ), $order );
+	}
+
+	/**
 	 * Whether the order still has an amount to collect on delivery.
 	 *
 	 * Mirrors the facts sent in `cod` (same `shipbg_is_cod_order` filter, same
@@ -110,8 +168,7 @@ class CODHandler {
 	 * @return bool
 	 */
 	public static function has_amount_to_collect( \WC_Order $order ): bool {
-		$is_cod = apply_filters( 'shipbg_is_cod_order', $order->get_payment_method() === 'cod', $order );
-		if ( ! $is_cod ) {
+		if ( ! self::is_cod_order( $order ) ) {
 			return false;
 		}
 

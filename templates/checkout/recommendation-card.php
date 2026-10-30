@@ -25,23 +25,17 @@ $shipbg_option_id = isset( $option['id'] ) ? (string) $option['id'] : '';
 $shipbg_carrier   = isset( $option['carrier'] ) ? (string) $option['carrier'] : '';
 $shipbg_icon_src  = isset( $carrier_icons[ $shipbg_carrier ] ) ? $carrier_icons[ $shipbg_carrier ] : '';
 
-$shipbg_carrier_labels = array(
-	'speedy'  => 'Speedy',
-	'econt'   => 'Econt',
-	'sameday' => 'Sameday',
-	'boxnow'  => 'BoxNow',
-	'postone' => 'PostOne',
-	'bgpost'  => 'BG Post',
-	'a1post'  => 'A1 Post',
-);
+$shipbg_carrier_label = \ShipBG\WooCommerce\Services\CarrierService::display_name( $shipbg_carrier );
 
-$shipbg_carrier_label = isset( $shipbg_carrier_labels[ $shipbg_carrier ] )
-	? $shipbg_carrier_labels[ $shipbg_carrier ]
-	: ucfirst( $shipbg_carrier );
-
-$shipbg_location_name = ! empty( $option['location_name'] )
-	? (string) $option['location_name']
-	: $shipbg_carrier_label;
+// `_shipbg_name` is the backend's checkout name of a carrier service (set by
+// ClassicCheckoutHandler::build_recommendations from contract 2026-10-28 on).
+if ( ! empty( $option['_shipbg_name'] ) ) {
+	$shipbg_location_name = (string) $option['_shipbg_name'];
+} elseif ( ! empty( $option['location_name'] ) ) {
+	$shipbg_location_name = (string) $option['location_name'];
+} else {
+	$shipbg_location_name = $shipbg_carrier_label;
+}
 
 $shipbg_price       = isset( $option['price'] ) && is_array( $option['price'] ) ? $option['price'] : array();
 $shipbg_price_cents = isset( $shipbg_price['amount'] ) ? (int) $shipbg_price['amount'] : 0;
@@ -107,7 +101,7 @@ $shipbg_distance = isset( $option['distance_formatted'] ) ? (string) $option['di
 			<?php if ( '' !== $shipbg_icon_src ) : ?>
 				<img src="<?php echo esc_url( $shipbg_icon_src ); ?>" alt="" width="16" height="16" class="shipbg-recommendation__carrier-icon" />
 			<?php endif; ?>
-			<?php echo esc_html( $shipbg_carrier ); ?>
+			<?php echo esc_html( $shipbg_carrier_label ); ?>
 		</span>
 		<?php if ( '' !== $shipbg_tag_label ) : ?>
 			<span class="shipbg-recommendation__tag <?php echo esc_attr( $shipbg_tag_class ); ?>"><?php echo esc_html( $shipbg_tag_label ); ?></span>

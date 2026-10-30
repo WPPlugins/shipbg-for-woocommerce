@@ -19,6 +19,7 @@ use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\OrderShipmentHooks;
 use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\ShipmentService;
 
@@ -56,7 +57,7 @@ class ShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'create_item' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => $this->get_endpoint_args(),
 				),
 			)
@@ -324,7 +325,7 @@ class ShipmentsEndpoint extends RestController {
 		}
 
 		if ( null !== $cod_amount_cents ) {
-			$is_cod_order = apply_filters( 'shipbg_is_cod_order', 'cod' === $order->get_payment_method(), $order );
+			$is_cod_order = \ShipBG\WooCommerce\Shipping\CODHandler::is_cod_order( $order );
 			if ( ! $is_cod_order ) {
 				return $this->error_response(
 					'shipbg_cod_amount_requires_cod_order',
@@ -473,6 +474,11 @@ class ShipmentsEndpoint extends RestController {
 		if ( null !== $request->get_param( 'econt_sms_notification' ) ) {
 			$params['econt_sms_notification'] = (bool) $request->get_param( 'econt_sms_notification' );
 		}
+		$veto = OrderShipmentHooks::preflight( $order, array( 'source' => 'legacy_rest' ) );
+		if ( null !== $veto ) {
+			return $this->error_response( 'shipbg_shipment_vetoed', $veto->get_error_message(), 422 );
+		}
+
 		try {
 			/**
 			 * Filters shipment parameters before API call.
@@ -501,20 +507,22 @@ class ShipmentsEndpoint extends RestController {
 			$shipment_svc    = new ShipmentService( $client, $sender_settings );
 			$shipment        = $shipment_svc->create_from_order( $order, $params, array( 'creation_source' => 'legacy_rest' ) );
 
-			// Note: shipbg_shipment_created action is already fired inside
-			// ShipmentService::create() with ($shipment, $data). Do NOT fire
-			// it again here — OrderIntegration expects $data to be an array.
+			// shipbg_shipment_created ($shipment, $data, $order) is fired inside
+			// ShipmentService::create_from_order(). Do not fire it again here.
 
 			return $this->success_response( $shipment, 201 );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			OrderShipmentHooks::announce_failed( $order->get_id(), $e, array( 'source' => 'legacy_rest' ) );
+			return $this->problem_response( $e );
 		} catch ( \InvalidArgumentException $e ) {
+			OrderShipmentHooks::announce_failed( $order->get_id(), $e, array( 'source' => 'legacy_rest' ) );
 			return $this->error_response(
 				'shipbg_invalid_shipment_data',
 				$e->getMessage(),
 				400
 			);
 		} catch ( \Throwable $e ) {
+			OrderShipmentHooks::announce_failed( $order->get_id(), $e, array( 'source' => 'legacy_rest' ) );
 			return $this->error_response(
 				'shipbg_shipment_creation_failed',
 				__( 'Shipment creation failed due to an unexpected error.', 'shipbg-for-woocommerce' ),

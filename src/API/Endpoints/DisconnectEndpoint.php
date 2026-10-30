@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\IntegrationFeatures;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -80,6 +81,7 @@ class DisconnectEndpoint extends RestController {
 		delete_option( 'shipbg_api_key' );
 		delete_option( 'shipbg_webhook_secret' );
 		delete_transient( 'shipbg_api_health' );
+		delete_transient( 'shipbg_feature_' . IntegrationFeatures::ORDER_BATCHES );
 
 		/**
 		 * Fires after ShipBG API disconnection.

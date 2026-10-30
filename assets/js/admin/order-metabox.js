@@ -705,6 +705,15 @@
 				}
 			);
 
+			// Service select (contract 2026-10-28): it renders with the
+			// customer's service only; the first focus lists the others.
+			$( document ).on( 'focus', '#shipbg-service', function () {
+				self.loadServiceOptions( this );
+			} );
+			$( document ).on( 'change', '#shipbg-service', function () {
+				$( '#shipbg-service-code' ).val( this.value );
+			} );
+
 			// When any form field changes, disable Create Shipment until recalculation.
 			// Deferred: Select2 init fires 'change' events during page load.
 			// Skip fields tagged [data-shipbg-no-recalc] — pure wire-body shapers that don't affect rate.
@@ -870,13 +879,13 @@
 			const idx = $list.children( '.shipbg-speedy-parcel-row' ).length;
 			const row =
 				'<div class="shipbg-speedy-parcel-row" data-parcel-index="' + idx + '">' +
-				'<input type="number" step="0.01" placeholder="kg" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="kg" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:speedy" data-shipbg-key="parcels.' + idx + '.weight"> ' +
-				'<input type="number" step="0.1" placeholder="W cm" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="W cm" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:speedy" data-shipbg-key="parcels.' + idx + '.width"> ' +
-				'<input type="number" step="0.1" placeholder="D cm" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="D cm" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:speedy" data-shipbg-key="parcels.' + idx + '.depth"> ' +
-				'<input type="number" step="0.1" placeholder="H cm" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="H cm" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:speedy" data-shipbg-key="parcels.' + idx + '.height"> ' +
 				'<button type="button" class="button-link-delete shipbg-speedy-parcel-remove">&times;</button>' +
 				'</div>';
@@ -899,13 +908,13 @@
 			const idx = $list.children( '.shipbg-econt-parcel-row' ).length;
 			const row =
 				'<div class="shipbg-econt-parcel-row" data-parcel-index="' + idx + '">' +
-				'<input type="number" min="0.01" step="0.01" placeholder="kg" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="kg" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.weight"> ' +
-				'<input type="number" min="0.1" step="0.1" placeholder="W cm" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="W cm" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.width"> ' +
-				'<input type="number" min="0.1" step="0.1" placeholder="L cm" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="L cm" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.length"> ' +
-				'<input type="number" min="0.1" step="0.1" placeholder="H cm" class="short shipbg-parcel-field" ' +
+				'<input type="text" inputmode="decimal" autocomplete="off" placeholder="H cm" class="short shipbg-parcel-field" ' +
 				'data-shipbg-scope="carrier:econt" data-shipbg-key="parcels.' + idx + '.height"> ' +
 				'<button type="button" class="button-link-delete shipbg-econt-parcel-remove">&times;</button>' +
 				'</div>';
@@ -1174,7 +1183,6 @@
 			const url = shipbgMetabox.restUrl + 'pickup-points'
 				+ '?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce )
 				+ '&carrier=' + encodeURIComponent( carrier )
-				+ '&type=office'
 				+ '&account_id=' + encodeURIComponent( accountId )
 				+ '&carrier_point_id=' + encodeURIComponent( code );
 			return fetch( url )
@@ -2095,6 +2103,7 @@
 			this.clearNotices();
 
 			const formData = this.collectFormData();
+			this._serviceOptionsParcel = null;
 
 			ShipBGRestClient.post(
 				'orders/' + this.orderId + '/shipments/recalculate',
@@ -2137,7 +2146,7 @@
 			const deltaAbs = window.ShipBGMoney.format( Math.abs( data.delta ) );
 			const deltaSign = data.delta > 0 ? '+' : '-';
 			const isPaid = ! [ 'pending', 'on-hold', 'checkout-draft' ].includes( data.order_status ) &&
-				data.payment_method !== 'cod' &&
+				! data.is_cod &&
 				data.payment_method !== '';
 
 			const templateData = {
@@ -2146,7 +2155,7 @@
 				delta_display: deltaSign + currencySymbol + deltaAbs,
 				delta: data.delta,
 				show_actions: isPaid,
-				simple_message: data.payment_method === 'cod'
+				simple_message: data.is_cod
 					? shipbgMetabox.i18n.codPriceChange || 'COD order — the courier will collect the updated amount.'
 					: shipbgMetabox.i18n.unpaidPriceChange || 'The order total will be updated.',
 				refund_label: ( shipbgMetabox.i18n.refundTo || 'Refund %s to customer' ).replace( '%s', currencySymbol + deltaAbs ),
@@ -2390,6 +2399,64 @@
 				}
 				self.showNotice( 'error', baseMsg.replace( '%d', remaining ) );
 			}, 1000 );
+		},
+
+		/**
+		 * Fill the Service select with every service of the order's carrier:
+		 * one admin-ajax quote of the order's parcel. The selected service
+		 * stays; services the carrier refused are disabled with its reason. A
+		 * failed lookup leaves the select as it was, shows the error and is
+		 * tried again on the next focus.
+		 *
+		 * @param {HTMLSelectElement} select The Service select.
+		 * @return {void}
+		 */
+		loadServiceOptions( select ) {
+			// The list is quoted for the parcel the metabox would ship (the
+			// form data Recalculate posts); it is fetched again only when that
+			// parcel changed since the last fetch, or after a Recalculate.
+			const formData = this.collectFormData();
+			const parcelKey = JSON.stringify( formData.parcel || {} );
+			if ( this._serviceOptionsParcel === parcelKey ) {
+				return;
+			}
+			this._serviceOptionsParcel = parcelKey;
+
+			const notifyFailure = ( data ) => {
+				this._serviceOptionsParcel = null;
+				this.showNotice(
+					'error',
+					( data && data.message ) || shipbgMetabox.i18n.error
+				);
+			};
+			$.post( shipbgMetabox.ajaxUrl, {
+				action: 'shipbg_order_service_options',
+				_wpnonce: shipbgMetabox.serviceOptionsNonce,
+				order_id: String( this.orderId ),
+				form_data: formData,
+			} )
+				.done( function ( response ) {
+					if ( ! response || ! response.success ) {
+						notifyFailure( response && response.data );
+						return;
+					}
+					const selected = select.value;
+					const $select = $( select ).empty();
+					response.data.options.forEach( function ( option ) {
+						const $option = $( '<option>', {
+							value: option.value,
+							text: option.label,
+						} ).prop( 'disabled', option.disabled );
+						if ( option.reason ) {
+							$option.attr( 'title', option.reason );
+						}
+						$select.append( $option );
+					} );
+					$select.val( selected );
+				} )
+				.fail( function ( xhr ) {
+					notifyFailure( xhr.responseJSON && xhr.responseJSON.data );
+				} );
 		},
 
 		/**
@@ -2746,7 +2813,7 @@
 					// state[k] is always a string DOM value; v comes from JSON.parse
 					// so it may be a number/boolean. Coerce BOTH sides to String so
 					// a schema condition value of 1/true matches the "1"/"true" DOM
-					// value (mirrors carrier-settings.js initAppliesWhen).
+					// value.
 					const sv = String( state[ k ] == null ? '' : state[ k ] );
 					return Array.isArray( v )
 						? v.map( String ).indexOf( sv ) > -1

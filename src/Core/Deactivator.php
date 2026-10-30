@@ -8,6 +8,10 @@
 
 namespace ShipBG\WooCommerce\Core;
 
+use ShipBG\WooCommerce\API\Client;
+use ShipBG\WooCommerce\Services\AuthService;
+use ShipBG\WooCommerce\Services\WebhookService;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -42,52 +46,39 @@ class Deactivator {
 	 * @return void
 	 */
 	public static function deactivate() {
-		if ( self::$delete_data ) {
-			PluginDataCleaner::delete_all();
-		}
-
-		// Clear scheduled cron events.
-		wp_clear_scheduled_hook( 'shipbg_hourly_health_check' );
-
-		// Optionally deregister webhooks from ShipBG API
+		// Deregister before data cleanup: the DELETE needs the stored token and webhook id.
 		// Use filter to allow extensions to control this behavior.
 		$deregister_webhooks = apply_filters( 'shipbg_deregister_webhooks_on_deactivate', false );
 
 		if ( $deregister_webhooks ) {
 			self::deregister_webhooks();
 		}
+
+		if ( self::$delete_data ) {
+			PluginDataCleaner::delete_all();
+		}
+
+		// Clear scheduled cron events.
+		wp_clear_scheduled_hook( 'shipbg_hourly_health_check' );
+		wp_clear_scheduled_hook( 'shipbg_health_retry' );
 	}
 
 	/**
-	 * Deregister webhooks from ShipBG API
+	 * Deregister the webhook subscription from the ShipBG API.
 	 *
-	 * Best-effort operation - doesn't fail if API is unreachable.
+	 * Best-effort: WebhookService::unregister() tolerates an unreachable API.
+	 * Connection settings and tokens are left untouched.
 	 *
 	 * @return void
 	 */
 	private static function deregister_webhooks() {
-		// This is a placeholder for webhook deregistration logic
-		// Actual implementation will depend on the API client
-		// and webhook management system (Task 9).
+		$token   = ( new AuthService() )->get_token();
+		$api_url = Plugin::get_api_url();
 
-		/**
-		 * Example implementation (when API client is available):
-		 *
-		 * $api_token = get_option('shipbg_api_token');
-		 * if (empty($api_token)) {
-		 *     return;
-		 * }
-		 *
-		 * try {
-		 *     $api_client = new API\Client($api_token);
-		 *     $webhooks = $api_client->get_webhooks();
-		 *     foreach ($webhooks as $webhook) {
-		 *         $api_client->delete_webhook($webhook['id']);
-		 *     }
-		 * } catch (\Exception $e) {
-		 *     // Log error but don't fail
-		 *     error_log('ShipBG webhook deregistration failed: ' . $e->getMessage());
-		 * }
-		 */
+		if ( empty( $token ) || '' === $api_url ) {
+			return;
+		}
+
+		( new WebhookService( new Client( $api_url, $token ) ) )->unregister();
 	}
 }

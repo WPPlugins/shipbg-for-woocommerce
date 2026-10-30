@@ -74,7 +74,7 @@ final class OrderAddressEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'validate_address' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => array(
 						'order_id'  => array(
 							'required'          => true,
@@ -123,7 +123,7 @@ final class OrderAddressEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::EDITABLE,
 					'callback'            => array( $this, 'update_address' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => array(
 						'order_id'  => array(
 							'required'          => true,
@@ -166,7 +166,7 @@ final class OrderAddressEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'list_econt_nomenclature' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 				),
 			)
 		);
@@ -219,7 +219,7 @@ final class OrderAddressEndpoint extends RestController {
 
 			return new \WP_REST_Response( $preview, 200 );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		}
 	}
 
@@ -285,7 +285,7 @@ final class OrderAddressEndpoint extends RestController {
 		try {
 			$result = $client->get( 'carriers/econt/nomenclature', $params );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		}
 
 		$items = ( is_array( $result ) && isset( $result['items'] ) && is_array( $result['items'] ) ) ? $result['items'] : array();

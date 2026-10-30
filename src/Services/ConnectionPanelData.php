@@ -85,7 +85,9 @@ class ConnectionPanelData {
 			$account_email      = isset( $user_block['email'] ) ? (string) $user_block['email'] : $account_email;
 			$domain_value       = isset( $domain_block['name'] ) ? (string) $domain_block['name'] : $domain_value;
 			$plan_slug          = isset( $domain_block['tier'] ) ? strtolower( (string) $domain_block['tier'] ) : '';
-			$monthly_shipments  = isset( $usage_block['monthly_shipments'] ) ? (int) $usage_block['monthly_shipments'] : 0;
+			$monthly_shipments  = isset( $usage_block['monthly_shipments'] ) && is_numeric( $usage_block['monthly_shipments'] )
+				? (int) $usage_block['monthly_shipments']
+				: null;
 			$shipment_limit_raw = isset( $usage_block['shipment_limit'] ) ? (int) $usage_block['shipment_limit'] : 0;
 			$manage_url         = isset( $subscription_block['manage_url'] ) ? (string) $subscription_block['manage_url'] : '';
 
@@ -102,7 +104,7 @@ class ConnectionPanelData {
 				$plan_label = ucfirst( $plan_slug );
 			}
 
-			if ( 'free' === $plan_slug && $shipment_limit_raw > 0 ) {
+			if ( 'free' === $plan_slug && $shipment_limit_raw > 0 && null !== $monthly_shipments ) {
 				$show_usage    = true;
 				$ratio         = ( $monthly_shipments / $shipment_limit_raw ) * 100;
 				$usage_percent = (int) min( 100, max( 0, round( $ratio ) ) );
@@ -123,7 +125,7 @@ class ConnectionPanelData {
 					$show_upgrade_notice = true;
 					$upgrade_notice_text = sprintf(
 						/* translators: %d: monthly shipment limit number */
-						__( "You\u{2019}ve used all %d shipments included in your plan this month. Consider upgrading for unlimited shipments and all carriers.", 'shipbg-for-woocommerce' ),
+						__( "You\u{2019}ve used all %d shipments included in your plan this month. Upgrade to the Growth plan for unlimited shipments.", 'shipbg-for-woocommerce' ),
 						$shipment_limit_raw
 					);
 				} elseif ( $monthly_shipments >= ( $shipment_limit_raw * 0.8 ) ) {
@@ -138,7 +140,7 @@ class ConnectionPanelData {
 				}
 			}
 
-			if ( 'pro' === $plan_slug ) {
+			if ( 'pro' === $plan_slug && null !== $monthly_shipments ) {
 				$usage_text = sprintf(
 					/* translators: %1$d: shipment count, %2$s: 'this month' label, %3$s: plan name */
 					__( '%1$d %2$s (%3$s)', 'shipbg-for-woocommerce' ),
@@ -151,11 +153,11 @@ class ConnectionPanelData {
 
 		// A panel reading "Connected" while ShipBG cannot call the store back is
 		// misleading — tracking and status updates silently never arrive (#213).
-		$webhook_failure      = WebhookService::describe_registration_failure();
-		$show_webhook_warning = null !== $webhook_failure;
-		$webhook_warning_text = $show_webhook_warning
-			? $webhook_failure['title'] . ' ' . $webhook_failure['impact']
-			: '';
+		$webhook_warning      = WebhookService::describe_registration_failure();
+		$show_webhook_warning = null !== $webhook_warning;
+
+		// The account card names the store, not the URL it is served from.
+		$domain_value = self::host_only( $domain_value );
 
 		return compact(
 			'is_connected',
@@ -174,7 +176,22 @@ class ConnectionPanelData {
 			'upgrade_notice_text',
 			'integration_pilot_badge',
 			'show_webhook_warning',
-			'webhook_warning_text'
+			'webhook_warning'
 		);
+	}
+
+	/**
+	 * Strip the scheme, port and path from a stored domain value.
+	 *
+	 * The account domain is recorded from the site URL, so it can carry
+	 * "https://" or a path; a bare host is returned unchanged.
+	 *
+	 * @param string $domain Domain or URL as stored for the account.
+	 * @return string
+	 */
+	private static function host_only( string $domain ): string {
+		$host = wp_parse_url( false === strpos( $domain, '://' ) ? '//' . $domain : $domain, PHP_URL_HOST );
+
+		return is_string( $host ) && '' !== $host ? $host : $domain;
 	}
 }

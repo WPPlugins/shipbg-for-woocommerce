@@ -1,0 +1,42 @@
+.shipbg-checkout-experience { max-width: 880px; }
+.shipbg-checkout-experience [hidden] { display: none !important; }
+.shipbg-checkout-choices { min-width: 0; margin: 0; padding: 0; border: 0; }
+.shipbg-checkout-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+/* Title, state line and video rows are shared per grid row, so cards stay equal and videos line up. */
+.shipbg-checkout-grid > .shipbg-checkout-card { display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 0; margin: 0; min-width: 0; max-width: none; }
+.shipbg-checkout-card-label { display: block; position: relative; margin: 0; }
+.shipbg-checkout-card-heading { display: flex; align-items: center; min-height: 44px; }
+.shipbg-checkout-card-heading > input { margin: 0 .25rem 0 0; }
+.shipbg-checkout-card-label .description { display: block; }
+.shipbg-checkout-card-label .spinner { position: absolute; left: 0; top: 12px; margin: 0; }
+.shipbg-checkout-card > .shipbg-recording { position: static; margin-top: 8px; }
+/* The Office/Address switch sits in the title row, at the video's right edge, above the description. */
+.shipbg-checkout-card .shipbg-recording-switch { top: .7em; right: calc(2em + max(0px, (100% - 4em - 340px) / 2)); }
+
+.shipbg-checkout-state { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #50575e; }
+.shipbg-checkout-state a { margin-left: 4px; }
+.shipbg-checkout-badge { display: inline-block; margin-right: 4px; padding: 0 8px; border-radius: 2px; background: #f0f0f1; color: #50575e; font-size: 12px; font-weight: 600; line-height: 20px; }
+.shipbg-checkout-badge.is-active { background: #f0f6fc; color: #135e96; }
+.shipbg-checkout-experience:not(.is-classic-store) [data-store="classic"],
+.shipbg-checkout-experience:not(.is-blocks-store) [data-store="blocks"] { display: none; }
+
+.is-classic-store .shipbg-checkout-card:has(.shipbg-checkout-choice) { cursor: pointer; }
+.shipbg-checkout-card:has(.shipbg-checkout-choice:checked),
+.is-blocks-store .shipbg-checkout-card[data-mode="blocks"] { border-color: #2271b1; box-shadow: 0 0 0 1px #2271b1; }
+.is-blocks-store .shipbg-checkout-card:has(.shipbg-checkout-choice),
+.is-classic-store .shipbg-checkout-card[data-mode="blocks"] { border-color: #dcdcde; box-shadow: none; }
+.is-blocks-store .shipbg-checkout-card:has(.shipbg-checkout-choice) .shipbg-checkout-card-label,
+.is-classic-store .shipbg-checkout-card[data-mode="blocks"] .shipbg-checkout-card-label { color: #646970; cursor: default; }
+.is-blocks-store .shipbg-checkout-card:has(.shipbg-checkout-choice) .shipbg-checkout-card-label .description,
+.is-classic-store .shipbg-checkout-card[data-mode="blocks"] .shipbg-checkout-card-label .description { color: #787c82; }
+
+.shipbg-checkout-experience .shipbg-checkout-note { margin-top: 16px; }
+.shipbg-checkout-experience #shipbg-checkout-status:empty { display: none; }
+#shipbg-checkout-status { margin: 8px 0; }
+.shipbg-checkout-error { padding: 12px; border: 1px solid #d63638; background: #fcf0f1; }
+.shipbg-checkout-error p { margin: 0 0 12px; }
+
+@media (max-width: 782px) {
+	.shipbg-checkout-grid { grid-template-columns: minmax(0, 1fr); }
+}

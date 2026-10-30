@@ -213,37 +213,7 @@
 	color: #1d2327;
 }
 
-/* ==========================================================================
-   Status Badges
-   ========================================================================== */
-
-#shipbg-shipping .shipbg-status {
-	display: inline-block;
-	padding: 2px 8px;
-	border-radius: 3px;
-	font-size: 11px;
-	font-weight: 600;
-}
-
-#shipbg-shipping .shipbg-status--yellow {
-	background: #fef3cd;
-	color: #856404;
-}
-
-#shipbg-shipping .shipbg-status--green {
-	background: #d1e7dd;
-	color: #0f5132;
-}
-
-#shipbg-shipping .shipbg-status--blue {
-	background: #cfe2ff;
-	color: #084298;
-}
-
-#shipbg-shipping .shipbg-status--red {
-	background: #f8d7da;
-	color: #842029;
-}
+/* Status badges live in status.css, shared with the batch screen. */
 
 /* ==========================================================================
    Footer Bar — action buttons at the bottom
@@ -583,7 +553,11 @@
 .shipbg-addr-container {
 	position: relative;
 	max-width: 520px;
-	margin: 6vh auto;
+	margin: 4vh auto;
+	max-height: 92vh;
+	max-height: 92dvh;
+	overflow-y: auto;
+	box-sizing: border-box;
 	background: #fff;
 	border-radius: 6px;
 	padding: 20px;
@@ -662,6 +636,10 @@
 	justify-content: flex-end;
 	gap: 8px;
 	margin-top: 8px;
+	position: sticky;
+	bottom: -20px;
+	padding: 10px 0 20px;
+	background: #fff;
 }
 
 /* Econt address-fix modal — Advanced mode */

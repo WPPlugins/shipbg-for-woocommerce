@@ -29,6 +29,7 @@ use ShipBG\WooCommerce\API\Exceptions\NotFoundException;
  * - Filter `shipbg_tracking_events`: Modify events before display.
  * - Filter `shipbg_tracking_status_label`: Customize status labels.
  * - Action `shipbg_tracking_status_changed`: Fires when tracking status changes.
+ * - Action `shipbg_tracking_refreshed`: Fires when saved tracking events changed.
  *
  * @since 1.0.0
  */
@@ -216,11 +217,13 @@ class TrackingService {
 	 * @param \WC_Order                        $order         WooCommerce order instance.
 	 * @param array<int, array<string, mixed>> $events        Tracking events from the API.
 	 * @param string                           $latest_status Authoritative status from the webhook event.
+	 * @param string                           $source        What produced the events: `refresh` or `webhook`.
 	 *
 	 * @return void
 	 */
-	public function update_order_from_tracking( \WC_Order $order, array $events, string $latest_status ): void {
+	public function update_order_from_tracking( \WC_Order $order, array $events, string $latest_status, string $source ): void {
 		$old_status = $order->get_meta( self::META_TRACKING_STATUS );
+		$old_events = $order->get_meta( self::META_TRACKING_EVENTS );
 
 		if ( ! is_string( $old_status ) ) {
 			$old_status = '';
@@ -229,6 +232,23 @@ class TrackingService {
 		$order->update_meta_data( self::META_TRACKING_EVENTS, $events );
 		$order->update_meta_data( self::META_TRACKING_STATUS, $latest_status );
 		$order->save();
+
+		if ( $old_events !== $events && ! ( array() === $events && ! $old_events ) ) {
+			/**
+			 * Fires after tracking events were fetched and saved on an order, and
+			 * only when the saved events differ from the ones stored before. The
+			 * events and the tracking status are already saved on the order.
+			 *
+			 * @since 1.10.0
+			 *
+			 * @param \WC_Order                        $order       The WooCommerce order.
+			 * @param string                           $shipment_id ShipBG shipment UUID of the order.
+			 * @param array<int, array<string, mixed>> $events      The saved tracking events, newest first.
+			 * @param string                           $source      `refresh` (admin/customer timeline refresh)
+			 *                                                      or `webhook` (tracking webhook).
+			 */
+			do_action( 'shipbg_tracking_refreshed', $order, (string) $order->get_meta( ShipmentService::META_SHIPMENT_ID ), $events, $source );
+		}
 
 		if ( '' !== $latest_status && $latest_status !== $old_status ) {
 			/**
@@ -260,10 +280,11 @@ class TrackingService {
 	 *
 	 * @param \WC_Order                        $order  WooCommerce order instance.
 	 * @param array<int, array<string, mixed>> $events Tracking events from the API, newest first.
+	 * @param string                           $source What produced the events: `refresh` or `webhook`.
 	 *
 	 * @return void
 	 */
-	public function project_latest_from_events( \WC_Order $order, array $events ): void {
+	public function project_latest_from_events( \WC_Order $order, array $events, string $source ): void {
 		if ( array() === $events ) {
 			return;
 		}
@@ -276,7 +297,7 @@ class TrackingService {
 			return;
 		}
 
-		$this->update_order_from_tracking( $order, $events, $latest_status );
+		$this->update_order_from_tracking( $order, $events, $latest_status, $source );
 	}
 
 	/**
@@ -294,6 +315,23 @@ class TrackingService {
 	 * @return string Human-readable status label.
 	 */
 	public function get_status_label( string $status, string $locale = 'en' ): string {
+		return self::status_label( $status, $locale );
+	}
+
+	/**
+	 * Get the filtered status label without a service instance.
+	 *
+	 * Shared by get_status_label() and callers that have no API client, such
+	 * as the order-note handler, so every surface applies the same filter.
+	 *
+	 * @since 1.10.0
+	 *
+	 * @param string $status Tracking status string from the API.
+	 * @param string $locale Locale code: 'en' or 'bg'.
+	 *
+	 * @return string Human-readable status label, or '' for an unverified status.
+	 */
+	public static function status_label( string $status, string $locale ): string {
 		$labels = 'bg' === $locale ? self::STATUS_LABELS_BG : self::STATUS_LABELS_EN;
 		$label  = $labels[ $status ] ?? '';
 

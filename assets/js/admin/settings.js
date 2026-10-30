@@ -21,13 +21,32 @@
 	 * @param {string} type    'success', 'error', or 'info'.
 	 */
 	function showNotice( message, type ) {
-		var el = document.getElementById( 'shipbg-connection-notice' );
+		var dialog = document.getElementById( 'shipbg-disconnect-dialog' );
+		var el = document.getElementById( dialog && dialog.open ? 'shipbg-disconnect-notice' : 'shipbg-connection-notice' );
 		if ( ! el ) {
 			return;
 		}
 
-		el.className = 'notice inline notice-' + type;
+		el.className = 'shipbg-connection-feedback shipbg-connection-feedback--' + type;
 		el.innerHTML = '<p>' + message + '</p>';
+		el.style.display = '';
+		el.hidden = false;
+	}
+
+	/**
+	 * Show a failed backend call inside the connection panel, exactly as the backend sent it.
+	 *
+	 * @param {Object} problem Normalized failure from ShipBGRestClient.
+	 */
+	function showProblem( problem ) {
+		var dialog = document.getElementById( 'shipbg-disconnect-dialog' );
+		var el = document.getElementById( dialog && dialog.open ? 'shipbg-disconnect-notice' : 'shipbg-connection-notice' );
+		if ( ! el ) {
+			return;
+		}
+
+		window.ShipBGProblem.render( el, problem );
+		el.className = 'shipbg-connection-feedback shipbg-connection-feedback--error';
 		el.style.display = '';
 	}
 
@@ -35,10 +54,10 @@
 	 * Hide the inline notice.
 	 */
 	function hideNotice() {
-		var el = document.getElementById( 'shipbg-connection-notice' );
-		if ( el ) {
+		document.querySelectorAll( '#shipbg-connection-notice, #shipbg-disconnect-notice' ).forEach( function ( el ) {
 			el.style.display = 'none';
-		}
+			el.hidden = true;
+		} );
 	}
 
 	/**
@@ -75,27 +94,9 @@
 		setLoading( button, true, config.i18n.connecting );
 		hideNotice();
 
-		fetch( config.connectStartUrl, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				'X-WP-Nonce': config.nonce,
-			},
-			credentials: 'same-origin',
-		} )
-			.then( function ( r ) {
-				return r.json().then( function ( d ) {
-					return { ok: r.ok, data: d };
-				} );
-			} )
+		window.ShipBGRestClient.post( 'connect/start' )
 			.then( function ( result ) {
-				if ( ! result.ok || ! result.data.success ) {
-					setLoading( button, false );
-					showNotice( ( result.data && result.data.message ) || config.i18n.error, 'error' );
-					return;
-				}
-
-				var authorizeUrl = result.data.data.authorize_url;
+				var authorizeUrl = result.data.authorize_url;
 				var popup = window.open( authorizeUrl, 'shipbg_connect', 'width=520,height=620,scrollbars=yes' );
 
 				if ( ! popup || popup.closed ) {
@@ -135,10 +136,9 @@
 						}
 					}
 				}, 400 );
-			} )
-			.catch( function () {
+			}, function ( problem ) {
 				setLoading( button, false );
-				showNotice( config.i18n.error, 'error' );
+				showProblem( problem );
 			} );
 	}
 
@@ -146,7 +146,8 @@
 	 * Handle the Disconnect button click.
 	 */
 	function handleDisconnect() {
-		var button = document.getElementById( 'shipbg-disconnect' );
+		var button = document.getElementById( 'shipbg-confirm-disconnect' );
+		var cancel = document.getElementById( 'shipbg-cancel-disconnect' );
 
 		if ( ! button ) {
 			return;
@@ -154,6 +155,7 @@
 
 		hideNotice();
 		setLoading( button, true, config.i18n.disconnecting );
+		cancel.disabled = true;
 
 		fetch( config.restUrl + 'disconnect', {
 			method: 'POST',
@@ -170,6 +172,7 @@
 			} )
 			.then( function ( result ) {
 				setLoading( button, false );
+				cancel.disabled = false;
 
 				if ( result.ok && result.data.success ) {
 					showNotice( result.data.data.message || config.i18n.disconnected, 'success' );
@@ -183,6 +186,7 @@
 			} )
 			.catch( function () {
 				setLoading( button, false );
+				cancel.disabled = false;
 				showNotice( config.i18n.error, 'error' );
 			} );
 	}
@@ -264,7 +268,18 @@
 		}
 
 		if ( disconnectBtn ) {
-			disconnectBtn.addEventListener( 'click', handleDisconnect );
+			var dialog = document.getElementById( 'shipbg-disconnect-dialog' );
+			var cancel = document.getElementById( 'shipbg-cancel-disconnect' );
+			var confirm = document.getElementById( 'shipbg-confirm-disconnect' );
+			disconnectBtn.addEventListener( 'click', function () {
+				hideNotice();
+				dialog.showModal();
+				cancel.focus();
+			} );
+			cancel.addEventListener( 'click', function () { dialog.close(); } );
+			confirm.addEventListener( 'click', handleDisconnect );
+			dialog.addEventListener( 'cancel', function ( event ) { if ( confirm.disabled ) { event.preventDefault(); } } );
+			dialog.addEventListener( 'close', function () { disconnectBtn.focus(); } );
 		}
 
 		if ( testBtn ) {

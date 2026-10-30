@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  * The backend manifest is the single source of truth for carrier fields; the
  * hand-written per-carrier field lists that used to live here were deleted
  * once both the order metabox and the carrier settings page started rendering
- * straight from the manifest (CarrierFieldRenderer / CarrierSettings).
+ * straight from the manifest (CarrierFieldRenderer).
  */
 class CarrierFieldRegistry {
 

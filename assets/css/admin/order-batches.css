@@ -1,0 +1,6 @@
+.shipbg-order-batches { max-width: 1000px; }
+.shipbg-order-batches .shipbg-batch-table { margin-top: 24px; border: 1px solid #dce0e3; border-radius: 10px; overflow: hidden; box-shadow: none; }
+.shipbg-order-batches .shipbg-batch-table td,
+.shipbg-order-batches .shipbg-batch-table th { padding: 16px 20px; vertical-align: top; }
+.shipbg-order-batches .shipbg-batch-table td { border-top: 1px solid #eceef0; }
+.shipbg-order-batches .shipbg-batch { max-width: 560px; background: #fff; border: 1px solid #dce0e3; border-radius: 14px; padding: 24px; margin-top: 24px; }

@@ -20,6 +20,7 @@ use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Core\Plugin;
 use ShipBG\WooCommerce\Shipping\CODHandler;
+use ShipBG\WooCommerce\Shipping\ServiceSelectionContract;
 use ShipBG\WooCommerce\Shipping\ServiceType;
 
 /**
@@ -78,11 +79,40 @@ class OrderShipmentService {
 	 * @return array<string, mixed>
 	 */
 	public function recalculate_shipping( int $order_id, array $form_data ): array {
+		return $this->quote_order( $order_id, $form_data, false );
+	}
+
+	/**
+	 * Every service of the order's carrier for the metabox Service select (contract 2026-10-28).
+	 *
+	 * Quotes the parcel the metabox posts (`form_data`, parsed and validated
+	 * exactly as Recalculate does) once and writes nothing. Priced services come
+	 * first in quote order, then the services the carrier refused, disabled with
+	 * its reason.
+	 *
+	 * @param int   $order_id  Order ID.
+	 * @param array $form_data Metabox form data as posted for Recalculate.
+	 * @return array{success: bool, options?: array<int, array{value: string, label: string, disabled: bool, reason: string|null}>, error?: string}
+	 */
+	public function service_options( int $order_id, array $form_data ): array {
+		return $this->quote_order( $order_id, $form_data, true );
+	}
+
+	/**
+	 * Quote the order and either apply the matching rate (recalculation) or list the carrier's services.
+	 *
+	 * @param int   $order_id      Order ID.
+	 * @param array $form_data     Form data from the request.
+	 * @param bool  $list_services List the quoted services instead of applying a rate.
+	 * @return array<string, mixed>
+	 */
+	private function quote_order( int $order_id, array $form_data, bool $list_services ): array {
 		$order = wc_get_order( $order_id );
 		if ( ! $order ) {
 			return array(
 				'success' => false,
 				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_not_found',
 			);
 		}
 
@@ -90,10 +120,21 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Add products before recalculating shipping', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_has_no_items',
 			);
 		}
 
 		$form_data = CarrierOptionDefaults::restore_form_data( $order, $form_data );
+
+		$posted_numbers = PostedNumbers::normalize( $form_data );
+		if ( null !== $posted_numbers['error'] ) {
+			return array(
+				'success' => false,
+				'error'   => $posted_numbers['error'],
+				'type'    => 'shipbg_number_invalid',
+			);
+		}
+		$form_data = $posted_numbers['form_data'];
 
 		$parcel_error = self::validate_parcel_input( isset( $form_data['parcel'] ) && is_array( $form_data['parcel'] ) ? $form_data['parcel'] : array() );
 		if ( null !== $parcel_error ) {
@@ -107,6 +148,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Set a shipping address first', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_shipping_address_missing',
 			);
 		}
 
@@ -127,6 +169,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Carrier and service type are required', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_carrier_service_required',
 			);
 		}
 
@@ -139,6 +182,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Weight is required for recalculation', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_parcel_weight_required',
 			);
 		}
 
@@ -148,6 +192,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'ShipBG is not connected', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_not_connected',
 			);
 		}
 
@@ -191,6 +236,7 @@ class OrderShipmentService {
 					return array(
 						'success' => false,
 						'error'   => self::declared_value_error_message(),
+						'type'    => 'shipbg_declared_value_invalid',
 					);
 				}
 				if ( null !== $posted_declared_value ) {
@@ -203,6 +249,7 @@ class OrderShipmentService {
 					return array(
 						'success' => false,
 						'error'   => self::cod_amount_error_message(),
+						'type'    => 'shipbg_cod_amount_invalid',
 					);
 				}
 				if ( null !== $manual_cod_amount ) {
@@ -303,9 +350,27 @@ class OrderShipmentService {
 				return array(
 					'success' => false,
 					'error'   => ! empty( $error_messages )
-						? implode( ' ', $error_messages )
+						? implode( ' ', array_unique( $error_messages ) )
 						: __( 'No rates available for this destination. Check the shipping address and carrier settings.', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_no_rates',
 				);
+			}
+
+			if ( $list_services ) {
+				return array(
+					'success' => true,
+					'options' => self::service_options_from_quote( $rates, isset( $result['errors'] ) && is_array( $result['errors'] ) ? $result['errors'] : array(), $carrier_meta, $is_pickup_service ),
+				);
+			}
+
+			// From contract 2026-10-28 on the order has a carrier service: the
+			// rate must be that service's (the one picked in the metabox, else the
+			// one the customer paid for), never another one of the carrier.
+			$wanted_service = '';
+			if ( ServiceSelectionContract::lists_every_service( array( ServiceSelectionContract::VERSION_KEY => $client->last_api_version() ) ) ) {
+				$wanted_service = isset( $root['service_code'] ) && '' !== (string) $root['service_code']
+					? sanitize_text_field( (string) $root['service_code'] )
+					: sanitize_text_field( (string) $order->get_meta( '_shipbg_service_code' ) );
 			}
 
 			$matched_rate = null;
@@ -322,16 +387,25 @@ class OrderShipmentService {
 				// Match any of them so an office/locker order recalculates
 				// instead of failing with "no matching rate".
 				$candidate_is_pickup = in_array( $candidate_delivery, array( 'pickup_point', 'office', 'locker', 'postbox' ), true );
-				if ( $carrier_meta === $candidate_carrier && $is_pickup_service === $candidate_is_pickup ) {
+				$candidate_service   = isset( $candidate_rate['service_code'] ) ? (string) $candidate_rate['service_code'] : '';
+				if ( $carrier_meta === $candidate_carrier && $is_pickup_service === $candidate_is_pickup && ( '' === $wanted_service || $wanted_service === $candidate_service ) ) {
 					$matched_rate = $candidate_rate;
 					break;
 				}
+			}
+
+			if ( ! is_array( $matched_rate ) && '' !== $wanted_service ) {
+				return array(
+					'success' => false,
+					'error'   => self::service_error_message( isset( $result['errors'] ) && is_array( $result['errors'] ) ? $result['errors'] : array(), $wanted_service ),
+				);
 			}
 
 			if ( ! is_array( $matched_rate ) ) {
 				return array(
 					'success' => false,
 					'error'   => __( 'No matching rate found for the selected carrier and service type', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_rate_not_matched',
 				);
 			}
 
@@ -339,6 +413,7 @@ class OrderShipmentService {
 				return array(
 					'success' => false,
 					'error'   => __( 'Pickup point is required for this service type', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_pickup_point_required',
 				);
 			}
 
@@ -352,6 +427,7 @@ class OrderShipmentService {
 				return array(
 					'success' => false,
 					'error'   => __( 'Cannot recalculate to zero rate — no pricing rule applied. Check carrier account configuration.', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_rate_zero',
 				);
 			}
 
@@ -359,6 +435,7 @@ class OrderShipmentService {
 				return array(
 					'success' => false,
 					'error'   => __( 'The quote did not identify which carrier account priced it. Reconnect the carrier in ShipBG settings and recalculate.', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_rate_account_missing',
 				);
 			}
 
@@ -399,6 +476,7 @@ class OrderShipmentService {
 					'carrier'            => $selected_rate['carrier'],
 					'service_type'       => $service_type_meta,
 					'payment_method'     => $order->get_payment_method(),
+					'is_cod'             => CODHandler::is_cod_order( $order ),
 					'order_status'       => $order->get_status(),
 				);
 			}
@@ -423,34 +501,86 @@ class OrderShipmentService {
 			);
 		} catch ( RateLimitException $e ) {
 			Logger::error( 'recalculate_shipping rate limited: ' . $e->getMessage() );
-			return array(
-				'success'     => false,
-				'error'       => sprintf(
-					/* translators: %d: number of seconds to wait before retrying. */
-					__( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
-					$e->get_retry_after()
-				),
-				'retry_after' => $e->get_retry_after(),
-			);
+			return self::rate_limit_failure( $e );
 		} catch ( ConnectionException $e ) {
 			Logger::error( 'recalculate_shipping timeout: ' . $e->getMessage() );
 			return array(
 				'success' => false,
 				'error'   => __( 'Rate calculation timed out. The carrier API may be slow — try again.', 'shipbg-for-woocommerce' ),
+				'type'    => self::exception_type( $e, 'shipbg_unreachable' ),
 			);
 		} catch ( ApiException $e ) {
 			Logger::error( 'recalculate_shipping API error: ' . $e->getMessage() );
-			return array(
-				'success' => false,
-				'error'   => $e->getMessage(),
-			);
+			return self::failure_from_exception( $e, 'shipbg_rate_calculation_failed' );
 		} catch ( \Throwable $e ) {
 			Logger::error( 'recalculate_shipping error: ' . $e->getMessage() );
 			return array(
 				'success' => false,
 				'error'   => __( 'Unexpected error during rate calculation.', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_rate_calculation_failed',
 			);
 		}
+	}
+
+	/**
+	 * Service options of the order's carrier from one quote.
+	 *
+	 * @param array<int, mixed> $rates      Normalized quoted rates, in quote order.
+	 * @param array<int, mixed> $errors     Quote errors.
+	 * @param string            $carrier    Order carrier slug.
+	 * @param bool              $is_pickup  Whether the order ships to a pickup point.
+	 * @return array<int, array{value: string, label: string, disabled: bool, reason: string|null}>
+	 */
+	private static function service_options_from_quote( array $rates, array $errors, string $carrier, bool $is_pickup ): array {
+		$options = array();
+		foreach ( $rates as $rate ) {
+			$code = is_array( $rate ) && isset( $rate['service_code'] ) ? (string) $rate['service_code'] : '';
+			if ( '' === $code || isset( $options[ $code ] ) || sanitize_title( (string) ( $rate['carrier'] ?? '' ) ) !== $carrier ) {
+				continue;
+			}
+			if ( ServiceType::is_pickup( (string) ( $rate['delivery_type'] ?? '' ) ) !== $is_pickup ) {
+				continue;
+			}
+			$options[ $code ] = array(
+				'value'    => $code,
+				// The service's checkout name; the backend's service_label can be generic ("Speedy service 302").
+				'label'    => isset( $rate['checkout_name'] ) && '' !== (string) $rate['checkout_name'] ? (string) $rate['checkout_name'] : (string) ( $rate['service_label'] ?? '' ),
+				'disabled' => false,
+				'reason'   => null,
+			);
+		}
+
+		foreach ( $errors as $error ) {
+			$code = is_array( $error ) && isset( $error['service_code'] ) ? (string) $error['service_code'] : '';
+			if ( '' === $code || isset( $options[ $code ] ) || sanitize_title( (string) ( $error['carrier'] ?? '' ) ) !== $carrier ) {
+				continue;
+			}
+			$options[ $code ] = array(
+				'value'    => $code,
+				'label'    => (string) ( $error['service_name'] ?? '' ),
+				'disabled' => true,
+				'reason'   => sanitize_text_field( (string) ( $error['message'] ?? '' ) ),
+			);
+		}
+
+		return array_values( $options );
+	}
+
+	/**
+	 * Why the order's service was not quoted: the carrier's own error for it, when it sent one.
+	 *
+	 * @param array<int, mixed> $errors       Quote errors.
+	 * @param string            $service_code Service the order needs.
+	 * @return string
+	 */
+	private static function service_error_message( array $errors, string $service_code ): string {
+		foreach ( $errors as $error ) {
+			if ( is_array( $error ) && (string) ( $error['service_code'] ?? '' ) === $service_code && ! empty( $error['message'] ) ) {
+				return sanitize_text_field( (string) $error['message'] );
+			}
+		}
+
+		return __( 'The carrier did not quote the service of this order. Choose another service and recalculate.', 'shipbg-for-woocommerce' );
 	}
 
 	/**
@@ -466,6 +596,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_not_found',
 			);
 		}
 
@@ -474,6 +605,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Invalid financial action', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_financial_action_invalid',
 			);
 		}
 
@@ -489,6 +621,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Rate expired, please recalculate again', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_rate_expired',
 			);
 		}
 
@@ -511,6 +644,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Stored rate data is invalid. Please recalculate again.', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_rate_invalid',
 			);
 		}
 
@@ -560,7 +694,7 @@ class OrderShipmentService {
 			return null;
 		}
 
-		return Money::parse_decimal( $raw );
+		return Money::parse_merchant_decimal( $raw );
 	}
 
 	/**
@@ -579,7 +713,7 @@ class OrderShipmentService {
 			return null;
 		}
 
-		$minor_units = Money::parse_decimal( $raw );
+		$minor_units = Money::parse_merchant_decimal( $raw );
 		if ( $minor_units <= 0 ) {
 			throw new InvalidMoneyException( 'Cash on delivery amount must be positive.' );
 		}
@@ -593,7 +727,7 @@ class OrderShipmentService {
 	 * @return string
 	 */
 	private static function cod_amount_error_message(): string {
-		return __( 'Cash on delivery amount must be a positive number with no more than two decimal places.', 'shipbg-for-woocommerce' );
+		return __( 'Cash on delivery amount must be a positive number with no more than two decimal places, for example 4.50 or 4,50.', 'shipbg-for-woocommerce' );
 	}
 
 	/**
@@ -602,7 +736,7 @@ class OrderShipmentService {
 	 * @return string
 	 */
 	private static function declared_value_error_message(): string {
-		return __( 'Declared value must be a non-negative number with no more than two decimal places.', 'shipbg-for-woocommerce' );
+		return __( 'Declared value must be a non-negative number with no more than two decimal places, for example 4.50 or 4,50.', 'shipbg-for-woocommerce' );
 	}
 
 	/**
@@ -636,6 +770,7 @@ class OrderShipmentService {
 			'rate_source'    => isset( $rate['rate_source'] ) && is_string( $rate['rate_source'] ) && '' !== $rate['rate_source']
 				? (string) $rate['rate_source']
 				: RateSnapshot::derive_rate_source( $applied_rules ),
+			'checkout_name'  => isset( $rate['checkout_name'] ) && is_string( $rate['checkout_name'] ) ? sanitize_text_field( $rate['checkout_name'] ) : '',
 		);
 	}
 
@@ -678,6 +813,97 @@ class OrderShipmentService {
 		return array(
 			'success' => false,
 			'error'   => __( 'This order already has a shipment. Cancel it first, then recalculate the shipping rate.', 'shipbg-for-woocommerce' ),
+			'type'    => 'shipbg_shipment_exists',
+		);
+	}
+
+	/**
+	 * Problem type of a failure caused by an exception.
+	 *
+	 * An answer from ShipBG keeps the type ShipBG gave it (for example `https://shipbg.com/errors/carrier_rejected`),
+	 * which the metabox matches on. An exception that has no ShipBG answer behind it is the named plugin failure of the operation.
+	 *
+	 * @param \Throwable $e           What went wrong.
+	 * @param string     $plugin_type Type of the operation's own failure.
+	 * @return string
+	 */
+	private static function exception_type( \Throwable $e, string $plugin_type ): string {
+		if ( $e instanceof ApiException ) {
+			$problem = $e->problem();
+			if ( isset( $problem['type'] ) && is_string( $problem['type'] ) && '' !== $problem['type'] ) {
+				return $problem['type'];
+			}
+			if ( null !== $e->get_type() ) {
+				return $e->get_type();
+			}
+		}
+
+		return $plugin_type;
+	}
+
+	/**
+	 * Failure result for an exception, carrying what ShipBG answered.
+	 *
+	 * For a ShipBG answer `error` is the problem title, `detail` its separate detail and every other member of
+	 * the problem (`errors`, `carrier_message`, `actions`, extensions) travels unchanged.
+	 *
+	 * @param \Throwable $e           What went wrong.
+	 * @param string     $plugin_type Type of the operation's own failure, for an exception with no ShipBG answer behind it.
+	 * @return array<string, mixed>
+	 */
+	private static function failure_from_exception( \Throwable $e, string $plugin_type ): array {
+		// A ShipBG answer is already a whole problem (Client::is_usable_problem guarantees its type and title):
+		// pass it on as it came, the endpoint answers it as the plugin's problem again.
+		$problem = $e instanceof ApiException ? $e->problem() : array();
+		if ( array() !== $problem ) {
+			return array_merge(
+				$problem,
+				array(
+					'success' => false,
+					'error'   => $problem['title'],
+				)
+			);
+		}
+
+		return array(
+			'success' => false,
+			'error'   => self::exception_message( $e ),
+			'type'    => self::exception_type( $e, $plugin_type ),
+		);
+	}
+
+	/**
+	 * What the merchant reads for an exception with no ShipBG answer: its message, or, when it has none,
+	 * which kind of error it was (an empty title would read as "ShipBG did not respond").
+	 *
+	 * @param \Throwable $e What went wrong.
+	 * @return string
+	 */
+	private static function exception_message( \Throwable $e ): string {
+		if ( '' !== trim( $e->getMessage() ) ) {
+			return $e->getMessage();
+		}
+
+		/* translators: %s: PHP class of the error, e.g. TypeError. */
+		return sprintf( __( 'Unexpected error (%s).', 'shipbg-for-woocommerce' ), get_debug_type( $e ) );
+	}
+
+	/**
+	 * Failure result for ShipBG asking the merchant to slow down.
+	 *
+	 * @param RateLimitException $e The rate-limit answer.
+	 * @return array<string, mixed>
+	 */
+	private static function rate_limit_failure( RateLimitException $e ): array {
+		return array(
+			'success'     => false,
+			'error'       => sprintf(
+				/* translators: %d: number of seconds to wait before retrying. */
+				__( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
+				$e->get_retry_after()
+			),
+			'retry_after' => $e->get_retry_after(),
+			'type'        => self::exception_type( $e, 'shipbg_rate_limited' ),
 		);
 	}
 
@@ -739,11 +965,18 @@ class OrderShipmentService {
 
 		// Read before the line and the order's choice are replaced below.
 		$previous_title = '';
+		$previous_line  = null;
 		foreach ( $order->get_shipping_methods() as $item_id => $item ) {
 			$mid = (string) $item->get_method_id();
 			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
 				if ( '' === $previous_title ) {
 					$previous_title = (string) $item->get_method_title();
+				}
+				if ( null === $previous_line ) {
+					$previous_line = array(
+						'total' => Money::from_store_amount( $item->get_total() ),
+						'taxes' => $item->get_taxes(),
+					);
 				}
 				$order->remove_item( $item_id );
 			}
@@ -762,6 +995,12 @@ class OrderShipmentService {
 			$same_choice && '' !== $previous_title ? $previous_title : CarrierService::display_name( $selected_rate['carrier'] )
 		);
 		$shipping_item->set_total( Money::to_decimal( $selected_rate['price'] ) );
+		// The same price keeps the tax WooCommerce charged on it. The order's
+		// totals are not recalculated for an unchanged price, so a line without
+		// its tax would no longer add up to the order total.
+		if ( null !== $previous_line && $previous_line['total'] === $selected_rate['price'] && is_array( $previous_line['taxes'] ) ) {
+			$shipping_item->set_taxes( $previous_line['taxes'] );
+		}
 		$shipping_item->add_meta_data( 'carrier', $selected_rate['carrier'] );
 		$shipping_item->add_meta_data( 'carrier_account_id', $selected_rate['account_id'] );
 		$shipping_item->add_meta_data( 'service_type', $service_type );
@@ -792,6 +1031,20 @@ class OrderShipmentService {
 		$shipping_item->add_meta_data( '_shipbg_rate_amount', (string) $selected_rate['price'] );
 		$shipping_item->add_meta_data( '_shipbg_rate_currency', $selected_rate['currency'] );
 		$shipping_item->add_meta_data( '_shipbg_rate_snapshot', $snapshot );
+
+		// The service name the order screen shows follows the applied rate. A
+		// rate without a checkout name keeps the stored name only for the same
+		// service; another service's old name is removed, never left stale.
+		$service_name = (string) ( $selected_rate['checkout_name'] ?? '' );
+		if ( '' === $service_name && (string) $order->get_meta( '_shipbg_service_code' ) === $selected_rate['service_code'] ) {
+			$service_name = (string) $order->get_meta( '_shipbg_service_name' );
+		}
+		if ( '' !== $service_name ) {
+			$shipping_item->add_meta_data( '_shipbg_service_name', $service_name );
+			$order->update_meta_data( '_shipbg_service_name', $service_name );
+		} else {
+			$order->delete_meta_data( '_shipbg_service_name' );
+		}
 
 		$order->add_item( $shipping_item );
 
@@ -900,7 +1153,7 @@ class OrderShipmentService {
 				$coupon->set_amount( $delta_amount );
 				$coupon->set_usage_limit( 1 );
 				$coupon->set_email_restrictions( array( $order->get_billing_email() ) );
-				$coupon->set_description( sprintf( 'ShipBG shipping credit from order #%d', $order->get_id() ) );
+				$coupon->set_description( sprintf( 'ShipBG shipping credit from order #%s', $order->get_order_number() ) );
 				$coupon->save();
 
 				$order->update_meta_data( '_shipbg_credit_coupon', $coupon_code );
@@ -919,25 +1172,55 @@ class OrderShipmentService {
 	}
 
 	/**
-	 * Create a shipment for an order.
+	 * Everything a shipment request for this order carries, without sending it.
 	 *
-	 * @since 1.8.5 Accepts the calling surface so the recorded origin is true.
+	 * The one order → request mapping shared by every surface that creates a
+	 * shipment — the metabox, the orders-list row and order batches — so the
+	 * same order reaches the carrier the same way wherever the merchant acted.
+	 * A surface without a form passes an empty `$form_data`; the values the
+	 * metabox form would have held are filled in.
 	 *
-	 * @param int    $order_id        Order ID.
-	 * @param array  $form_data       Form data.
-	 * @param string $creation_source Surface the request came from.
-	 * @return array<string, mixed>
+	 * @since 1.9.0
+	 *
+	 * @param \WC_Order            $order     The order.
+	 * @param array<string, mixed> $form_data Posted metabox form, or empty for a formless surface.
+	 * @return array<string, mixed> `success` false with an `error`, or `success` true with `overrides`, `carrier` and `service_type`.
+	 * @throws ApiException When the carrier option defaults cannot be read from ShipBG.
 	 */
-	public function create_shipment( int $order_id, array $form_data, string $creation_source = 'metabox' ): array {
-		$order = wc_get_order( $order_id );
-		if ( ! $order ) {
-			return array(
-				'success' => false,
-				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
-			);
+	public function prepare_shipment( \WC_Order $order, array $form_data ): array {
+		$prepared = $this->prepare_overrides( $order, $form_data );
+		if ( ! $prepared['success'] ) {
+			return $prepared;
 		}
 
+		return array(
+			'success'      => true,
+			'overrides'    => $this->with_effective_carrier_options( $order, $prepared['overrides'], $prepared['carrier_options'], $prepared['carrier'] ),
+			'carrier'      => $prepared['carrier'],
+			'service_type' => $prepared['service_type'],
+		);
+	}
+
+	/**
+	 * Validate the form and turn it, with the order's saved choices, into
+	 * create overrides. Reads no API.
+	 *
+	 * @param \WC_Order            $order     The order.
+	 * @param array<string, mixed> $form_data Posted metabox form.
+	 * @return array<string, mixed>
+	 */
+	private function prepare_overrides( \WC_Order $order, array $form_data ): array {
 		$form_data = CarrierOptionDefaults::restore_form_data( $order, $form_data );
+
+		$posted_numbers = PostedNumbers::normalize( $form_data );
+		if ( null !== $posted_numbers['error'] ) {
+			return array(
+				'success' => false,
+				'error'   => $posted_numbers['error'],
+				'type'    => 'shipbg_number_invalid',
+			);
+		}
+		$form_data = $posted_numbers['form_data'];
 
 		$parcel_error = self::validate_parcel_input( isset( $form_data['parcel'] ) && is_array( $form_data['parcel'] ) ? $form_data['parcel'] : array() );
 		if ( null !== $parcel_error ) {
@@ -956,15 +1239,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Carrier and service type must be set before creating a shipment', 'shipbg-for-woocommerce' ),
-			);
-		}
-
-		$auth_service = new AuthService();
-		$token        = $auth_service->get_token();
-		if ( empty( $token ) ) {
-			return array(
-				'success' => false,
-				'error'   => __( 'ShipBG is not connected', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_carrier_service_required',
 			);
 		}
 
@@ -1005,6 +1280,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => self::declared_value_error_message(),
+				'type'    => 'shipbg_declared_value_invalid',
 			);
 		}
 		if ( null !== $posted_declared_value ) {
@@ -1016,6 +1292,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => self::cod_amount_error_message(),
+				'type'    => 'shipbg_cod_amount_invalid',
 			);
 		}
 		if ( null !== $manual_cod_amount ) {
@@ -1038,38 +1315,115 @@ class OrderShipmentService {
 			? $form_data['carrier_options']
 			: array();
 
+		return array(
+			'success'         => true,
+			'overrides'       => $overrides,
+			'carrier_options' => $carrier_options,
+			'carrier'         => $carrier_meta,
+			'service_type'    => $service_type_meta,
+		);
+	}
+
+	/**
+	 * Add the effective carrier options a formless surface must send.
+	 *
+	 * @param \WC_Order            $order           The order.
+	 * @param array<string, mixed> $overrides       Create overrides.
+	 * @param array<string, mixed> $carrier_options Carrier options posted by the form.
+	 * @param string               $carrier_meta    Carrier slug.
+	 * @return array<string, mixed>
+	 * @throws ApiException When the carrier option defaults cannot be read from ShipBG.
+	 */
+	private function with_effective_carrier_options( \WC_Order $order, array $overrides, array $carrier_options, string $carrier_meta ): array {
+		// A surface without a form posts nothing here. Send the effective
+		// values the metabox form would have held — schema default, then
+		// the merchant's account default, then whatever was saved against
+		// this order — so the same order produces the same carrier wire
+		// body wherever the merchant clicked.
+		//
+		// Resolving those values calls the API: callers run this inside their
+		// error handling, so a failure reaches the merchant as the reason
+		// rather than escaping as an unhandled error.
+		if ( empty( $carrier_options ) && $this->carrier_option_defaults instanceof CarrierOptionDefaults ) {
+			$effective = $this->carrier_option_defaults->for_order( $order, $carrier_meta );
+			if ( ! empty( $effective ) ) {
+				$carrier_options = array( $carrier_meta => $effective );
+			}
+		}
+
+		if ( ! empty( $carrier_options ) ) {
+			$overrides['carrier_options'] = $carrier_options;
+		}
+
+		return $overrides;
+	}
+
+	/**
+	 * Create a shipment for an order.
+	 *
+	 * @since 1.8.5 Accepts the calling surface so the recorded origin is true.
+	 *
+	 * @param int    $order_id        Order ID.
+	 * @param array  $form_data       Form data.
+	 * @param string $creation_source Surface the request came from.
+	 * @return array<string, mixed>
+	 */
+	public function create_shipment( int $order_id, array $form_data, string $creation_source = 'metabox' ): array {
+		$order = wc_get_order( $order_id );
+		if ( ! $order ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_not_found',
+			);
+		}
+
+		$auth_service = new AuthService();
+		$token        = $auth_service->get_token();
+		if ( empty( $token ) ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'ShipBG is not connected', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_not_connected',
+			);
+		}
+
+		$veto = OrderShipmentHooks::preflight( $order, array( 'source' => $creation_source ) );
+		if ( null !== $veto ) {
+			return array(
+				'success' => false,
+				'error'   => '' !== trim( $veto->get_error_message() )
+					? $veto->get_error_message()
+					/* translators: %s: error code the integration returned, e.g. blocked. */
+					: sprintf( __( 'Blocked by an integration (%s).', 'shipbg-for-woocommerce' ), (string) $veto->get_error_code() ),
+				'type'    => 'shipbg_shipment_vetoed',
+			);
+		}
+
+		$created = false;
+
 		try {
-			// A surface without a form posts nothing here. Send the effective
-			// values the metabox form would have held — schema default, then
-			// the merchant's account default, then whatever was saved against
-			// this order — so the same order produces the same carrier wire
-			// body wherever the merchant clicked.
-			//
-			// Inside the try on purpose: resolving those values calls the API,
-			// and when it fails this must reach the merchant as the modal's
-			// reason rather than escaping as an unhandled error.
-			if ( empty( $carrier_options ) && $this->carrier_option_defaults instanceof CarrierOptionDefaults ) {
-				$effective = $this->carrier_option_defaults->for_order( $order, $carrier_meta );
-				if ( ! empty( $effective ) ) {
-					$carrier_options = array( $carrier_meta => $effective );
-				}
+			// Inside the try: resolving the carrier option defaults calls the
+			// API, and a failure must reach the merchant as the reason.
+			$prepared = $this->prepare_shipment( $order, $form_data );
+			if ( ! $prepared['success'] ) {
+				return $prepared;
 			}
 
-			if ( ! empty( $carrier_options ) ) {
-				$overrides['carrier_options'] = $carrier_options;
-			}
+			$overrides    = $prepared['overrides'];
+			$carrier_meta = $prepared['carrier'];
 
 			$client       = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$shipment_svc = new ShipmentService( $client, $this->sender_settings );
 			$shipment     = $shipment_svc->create_from_order( $order, $overrides, array( 'creation_source' => $creation_source ) );
+			$created      = true;
 
 			$shipment_id = isset( $shipment['id'] ) ? (string) $shipment['id'] : '';
 			$note_parts  = array(
 				sprintf(
-					/* translators: 1: carrier name. 2: service type. */
-					__( 'ShipBG: Shipment created — %1$s %2$s.', 'shipbg-for-woocommerce' ),
-					CarrierService::display_name( $carrier_meta ),
-					str_replace( '_', ' ', $service_type_meta )
+					/* translators: %s: carrier name. */
+					__( 'ShipBG: Shipment created — %s.', 'shipbg-for-woocommerce' ),
+					CarrierService::display_name( $carrier_meta )
 				),
 			);
 
@@ -1096,7 +1450,7 @@ class OrderShipmentService {
 				} catch ( ApiException $e ) {
 					Logger::error( 'generate_label after create failed: ' . $e->getMessage() );
 					/* translators: %s: error message from the label generation. */
-					$note_parts[] = sprintf( __( 'Label generation failed: %s', 'shipbg-for-woocommerce' ), $e->getMessage() );
+					$note_parts[] = sprintf( __( 'Label generation failed: %s', 'shipbg-for-woocommerce' ), esc_html( $e->getMessage() ) );
 				}
 			}
 
@@ -1131,23 +1485,16 @@ class OrderShipmentService {
 			);
 		} catch ( RateLimitException $e ) {
 			Logger::error( 'create_shipment rate limited: ' . $e->getMessage() );
-			return array(
-				'success'     => false,
-				'error'       => sprintf(
-					/* translators: %d: number of seconds to wait before retrying. */
-					__( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
-					$e->get_retry_after()
-				),
-				'retry_after' => $e->get_retry_after(),
-				'type'        => $e->get_type(),
-			);
+			if ( ! $created ) {
+				OrderShipmentHooks::announce_failed( $order_id, $e, array( 'source' => $creation_source ) );
+			}
+			return self::rate_limit_failure( $e );
 		} catch ( \Throwable $e ) {
 			Logger::error( 'create_shipment error: ' . $e->getMessage() );
-			return array(
-				'success' => false,
-				'error'   => $e->getMessage(),
-				'type'    => method_exists( $e, 'get_type' ) ? $e->get_type() : null,
-			);
+			if ( ! $created ) {
+				OrderShipmentHooks::announce_failed( $order_id, $e, array( 'source' => $creation_source ) );
+			}
+			return self::failure_from_exception( $e, 'shipbg_shipment_create_failed' );
 		}
 	}
 
@@ -1230,6 +1577,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_not_found',
 			);
 		}
 
@@ -1238,6 +1586,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'No shipment to cancel', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_no_shipment_to_cancel',
 			);
 		}
 
@@ -1247,6 +1596,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'ShipBG is not connected', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_not_connected',
 			);
 		}
 
@@ -1270,24 +1620,12 @@ class OrderShipmentService {
 						__( 'ShipBG did not confirm the cancellation (shipment status: %s). The shipment is still active.', 'shipbg-for-woocommerce' ),
 						'' !== $status ? $status : __( 'unknown', 'shipbg-for-woocommerce' )
 					),
+					'type'    => 'shipbg_cancel_unconfirmed',
 				);
 			}
 
-			// Clear only what the cancelled shipment owned. Carrier choice,
-			// pickup selection, pricing snapshot and the merchant's metabox
-			// input survive so a replacement shipment can be created without
-			// re-entering anything.
-			$meta_keys = array(
-				'_shipbg_shipment_id',
-				'_shipbg_tracking_code',
-				'_shipbg_carrier_shipment_id',
-				'_shipbg_label_url',
-				'_shipbg_label_ready',
-				'_shipbg_status',
-				'_shipbg_tracking_events',
-				'_shipbg_tracking_status',
-			);
-			foreach ( $meta_keys as $key ) {
+			// Clear only what the cancelled shipment owned.
+			foreach ( ShipmentService::SHIPMENT_META_KEYS as $key ) {
 				$order->delete_meta_data( $key );
 			}
 			$order->add_order_note(
@@ -1299,24 +1637,15 @@ class OrderShipmentService {
 			);
 			$order->save();
 
+			OrderShipmentHooks::announce_cancelled( $order, $shipment_id, $shipment );
+
 			return array( 'success' => true );
 		} catch ( RateLimitException $e ) {
 			Logger::error( 'cancel_shipment rate limited: ' . $e->getMessage() );
-			return array(
-				'success'     => false,
-				'error'       => sprintf(
-					/* translators: %d: number of seconds to wait before retrying. */
-					__( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
-					$e->get_retry_after()
-				),
-				'retry_after' => $e->get_retry_after(),
-			);
+			return self::rate_limit_failure( $e );
 		} catch ( \Throwable $e ) {
 			Logger::error( 'cancel_shipment error: ' . $e->getMessage() );
-			return array(
-				'success' => false,
-				'error'   => $e->getMessage(),
-			);
+			return self::failure_from_exception( $e, 'shipbg_shipment_cancel_failed' );
 		}
 	}
 
@@ -1361,7 +1690,7 @@ class OrderShipmentService {
 	 * becoming an order-derived one.
 	 *
 	 * @param array<string, mixed> $parcel Posted or saved parcel fields.
-	 * @return array{success: false, error: string}|null Error result or null when valid.
+	 * @return array{success: false, error: string, type: string}|null Error result or null when valid.
 	 */
 	private static function validate_parcel_input( array $parcel ): ?array {
 		$present = static function ( string $key ) use ( $parcel ): bool {
@@ -1372,6 +1701,7 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Parcel weight must be a number greater than 0.', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_parcel_weight_invalid',
 			);
 		}
 
@@ -1379,19 +1709,30 @@ class OrderShipmentService {
 			return array(
 				'success' => false,
 				'error'   => __( 'Parcel count must be a whole number of at least 1.', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_parcel_count_invalid',
 			);
 		}
 
 		$dimension_errors = array(
-			'length' => __( 'Parcel length must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
-			'width'  => __( 'Parcel width must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
-			'height' => __( 'Parcel height must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
+			'length' => array(
+				'type'  => 'shipbg_parcel_length_invalid',
+				'error' => __( 'Parcel length must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
+			),
+			'width'  => array(
+				'type'  => 'shipbg_parcel_width_invalid',
+				'error' => __( 'Parcel width must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
+			),
+			'height' => array(
+				'type'  => 'shipbg_parcel_height_invalid',
+				'error' => __( 'Parcel height must be a number of 0 or more.', 'shipbg-for-woocommerce' ),
+			),
 		);
-		foreach ( $dimension_errors as $dim => $error ) {
+		foreach ( $dimension_errors as $dim => $failure ) {
 			if ( $present( $dim ) && ( ! is_numeric( $parcel[ $dim ] ) || (float) $parcel[ $dim ] < 0 ) ) {
 				return array(
 					'success' => false,
-					'error'   => $error,
+					'error'   => $failure['error'],
+					'type'    => $failure['type'],
 				);
 			}
 		}
@@ -1456,7 +1797,7 @@ class OrderShipmentService {
 		return array(
 			'weight'         => round( $total_weight, 2 ),
 			'shipping_total' => round( (float) $order->get_shipping_total(), 2 ),
-			'declared_value' => Money::to_decimal( Money::from_store_amount( $order->get_subtotal() ) ),
+			'declared_value' => Money::to_merchant_display( Money::to_decimal( Money::from_store_amount( $order->get_subtotal() ) ) ),
 		);
 	}
 }

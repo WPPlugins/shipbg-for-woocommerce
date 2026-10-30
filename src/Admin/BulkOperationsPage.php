@@ -15,9 +15,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 defined( 'ABSPATH' ) || exit;
 
+use ShipBG\WooCommerce\Core\Capabilities;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\OrderShipmentHooks;
 use ShipBG\WooCommerce\Services\ShipmentService;
 
 /**
@@ -25,7 +27,6 @@ use ShipBG\WooCommerce\Services\ShipmentService;
  *
  * Adds a submenu page under WooCommerce for batch shipment management.
  * Registers REST API endpoints for bulk operations:
- * - POST bulk/create-shipment — create a single shipment for an order.
  * - POST bulk/generate-labels — start batch label generation.
  * - GET  bulk/{id}/status — poll batch progress.
  * - GET  bulk/{id}/labels — download merged PDF.
@@ -121,7 +122,7 @@ class BulkOperationsPage {
 			'woocommerce',
 			__( 'ShipBG Bulk Operations', 'shipbg-for-woocommerce' ),
 			__( 'ShipBG Bulk', 'shipbg-for-woocommerce' ),
-			'manage_woocommerce',
+			Capabilities::for( 'create_shipment' ),
 			self::MENU_SLUG,
 			array( $this, 'render_page' )
 		);
@@ -138,7 +139,7 @@ class BulkOperationsPage {
 	 * @return void
 	 */
 	public function render_page(): void {
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! Capabilities::current_user_can( 'create_shipment' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'shipbg-for-woocommerce' ) );
 		}
 
@@ -284,26 +285,6 @@ class BulkOperationsPage {
 	 * @return void
 	 */
 	public function register_rest_routes(): void {
-		// POST bulk/create-shipment — create shipment for single order.
-		register_rest_route(
-			'shipbg/v1',
-			'/bulk/create-shipment',
-			array(
-				array(
-					'methods'             => \WP_REST_Server::CREATABLE,
-					'callback'            => array( $this, 'rest_create_shipment' ),
-					'permission_callback' => array( $this, 'check_permission' ),
-					'args'                => array(
-						'order_id' => array(
-							'required'          => true,
-							'type'              => 'integer',
-							'sanitize_callback' => 'absint',
-						),
-					),
-				),
-			)
-		);
-
 		// POST bulk/generate-labels — start batch label generation.
 		register_rest_route(
 			'shipbg/v1',
@@ -312,7 +293,7 @@ class BulkOperationsPage {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'rest_generate_labels' ),
-					'permission_callback' => array( $this, 'check_permission' ),
+					'permission_callback' => $this->operation_permission( 'print_label' ),
 					'args'                => array(
 						'shipment_ids' => array(
 							'required' => true,
@@ -331,7 +312,7 @@ class BulkOperationsPage {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'rest_batch_status' ),
-					'permission_callback' => array( $this, 'check_permission' ),
+					'permission_callback' => $this->operation_permission( 'print_label' ),
 					'args'                => array(
 						'batch_id' => array(
 							'required'          => true,
@@ -351,7 +332,7 @@ class BulkOperationsPage {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'rest_batch_labels' ),
-					'permission_callback' => array( $this, 'check_permission' ),
+					'permission_callback' => $this->operation_permission( 'print_label' ),
 					'args'                => array(
 						'batch_id' => array(
 							'required'          => true,
@@ -371,7 +352,7 @@ class BulkOperationsPage {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'rest_cancel_shipments' ),
-					'permission_callback' => array( $this, 'check_permission' ),
+					'permission_callback' => $this->operation_permission( 'cancel_shipment' ),
 					'args'                => array(
 						'shipment_ids' => array(
 							'required' => true,
@@ -384,22 +365,18 @@ class BulkOperationsPage {
 	}
 
 	/**
-	 * Permission callback for bulk REST endpoints.
+	 * Permission callback for a bulk REST route, guarded by the capability of its operation.
 	 *
-	 * @since 1.0.0
+	 * @since 1.10.0
 	 *
-	 * @return bool|\WP_Error True if permitted, WP_Error otherwise.
+	 * @param string $operation Operation key accepted by Capabilities::for().
+	 *
+	 * @return \Closure Callback returning true if permitted, WP_Error otherwise.
 	 */
-	public function check_permission() {
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			return new \WP_Error(
-				'shipbg_rest_forbidden',
-				__( 'You do not have permission to access this resource.', 'shipbg-for-woocommerce' ),
-				array( 'status' => 403 )
-			);
-		}
-
-		return true;
+	private function operation_permission( string $operation ): \Closure {
+		return static function () use ( $operation ) {
+			return Capabilities::rest_permission( $operation );
+		};
 	}
 
 	/**
@@ -419,82 +396,6 @@ class BulkOperationsPage {
 		}
 
 		return null;
-	}
-
-	/**
-	 * REST handler: create a shipment for a single order.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param \WP_REST_Request $request REST request.
-	 *
-	 * @return \WP_REST_Response|\WP_Error
-	 */
-	public function rest_create_shipment( \WP_REST_Request $request ) {
-		$error = $this->require_api_client();
-		if ( $error ) {
-			return $error;
-		}
-
-		$shipment_service = $this->shipment_service;
-		if ( ! $shipment_service instanceof ShipmentService ) {
-			return new \WP_Error(
-				'shipbg_not_connected',
-				__( 'ShipBG API is not connected. Please configure your API credentials.', 'shipbg-for-woocommerce' ),
-				array( 'status' => 503 )
-			);
-		}
-
-		$order_id = absint( $request->get_param( 'order_id' ) );
-		$order    = wc_get_order( $order_id );
-
-		if ( ! $order ) {
-			return new \WP_Error(
-				'shipbg_order_not_found',
-				/* translators: %d: WooCommerce order ID. */
-				sprintf( __( 'Order #%d not found.', 'shipbg-for-woocommerce' ), $order_id ),
-				array( 'status' => 404 )
-			);
-		}
-
-		// Skip if shipment already exists.
-		$existing = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
-		if ( ! empty( $existing ) ) {
-			return new \WP_REST_Response(
-				array(
-					'success' => true,
-					'data'    => array(
-						'shipment_id' => $existing,
-						'message'     => __( 'Shipment already exists.', 'shipbg-for-woocommerce' ),
-					),
-				),
-				200
-			);
-		}
-
-		try {
-			$shipment = $shipment_service->create_from_order( $order, array(), array( 'creation_source' => 'bulk' ) );
-
-			return new \WP_REST_Response(
-				array(
-					'success' => true,
-					'data'    => $shipment,
-				),
-				201
-			);
-		} catch ( ApiException $e ) {
-			return new \WP_Error(
-				'shipbg_api_error',
-				$e->getMessage(),
-				array( 'status' => $e->get_status_code() )
-			);
-		} catch ( \InvalidArgumentException $e ) {
-			return new \WP_Error(
-				'shipbg_invalid_order',
-				$e->getMessage(),
-				array( 'status' => 400 )
-			);
-		}
 	}
 
 	/**
@@ -734,20 +635,6 @@ class BulkOperationsPage {
 			);
 			$data     = isset( $response['data'] ) ? $response['data'] : $response;
 
-			$meta_keys = array(
-				ShipmentService::META_SHIPMENT_ID,
-				ShipmentService::META_CARRIER,
-				'_shipbg_tracking_code',
-				'_shipbg_label_url',
-				'_shipbg_label_ready',
-				'_shipbg_status',
-				'_shipbg_rate_amount',
-				'_shipbg_rate_currency',
-				'_shipbg_tracking_events',
-				'_shipbg_tracking_status',
-				'_shipbg_carrier_shipment_id',
-			);
-
 			foreach ( $shipment_ids as $sid ) {
 				$orders = wc_get_orders(
 					array(
@@ -759,10 +646,14 @@ class BulkOperationsPage {
 
 				if ( ! empty( $orders ) ) {
 					$order = $orders[0];
-					foreach ( $meta_keys as $key ) {
+					// The same as a metabox cancel: the carrier choice and the
+					// price stay, so the row can create a replacement shipment.
+					foreach ( ShipmentService::SHIPMENT_META_KEYS as $key ) {
 						$order->delete_meta_data( $key );
 					}
 					$order->save();
+
+					OrderShipmentHooks::announce_cancelled( $order, $sid, is_array( $data ) ? $data : array() );
 				}
 			}
 
@@ -793,15 +684,12 @@ class BulkOperationsPage {
 		return array(
 			/* translators: %d: Number of selected orders. */
 			'selected'            => __( '%d selected', 'shipbg-for-woocommerce' ),
-			'noOrdersSelected'    => __( 'No orders without shipments are selected.', 'shipbg-for-woocommerce' ),
 			'noShipmentsSelected' => __( 'No orders with shipments are selected.', 'shipbg-for-woocommerce' ),
 			'batchLimitExceeded'  => sprintf(
 				/* translators: %d: Maximum batch size. */
 				__( 'Cannot exceed %d shipments per batch.', 'shipbg-for-woocommerce' ),
 				self::BATCH_LIMIT
 			),
-			/* translators: 1: Number of succeeded shipments, 2: Number of failed shipments. */
-			'createComplete'      => __( 'Shipment creation complete: %1$d succeeded, %2$d failed.', 'shipbg-for-woocommerce' ),
 			'batchError'          => __( 'Failed to start batch label generation.', 'shipbg-for-woocommerce' ),
 			'batchComplete'       => __( 'Batch label generation completed successfully.', 'shipbg-for-woocommerce' ),
 			'batchPartialFailure' => __( 'Batch completed with some failures. Check results below.', 'shipbg-for-woocommerce' ),

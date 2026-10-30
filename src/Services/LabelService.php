@@ -237,7 +237,7 @@ class LabelService {
 			);
 		}
 
-		$this->send_label_headers( $shipment_id, $format, strlen( $body ), $inline );
+		self::send_label_headers( 'label-' . $shipment_id, $format, strlen( $body ), $inline );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $body is a binary label payload (PDF/ZPL/EPL); escaping would corrupt it.
 		exit( $body );
@@ -247,18 +247,19 @@ class LabelService {
 	 * Send HTTP headers for a label download response.
 	 *
 	 * @since 1.0.0
+	 * @since 1.9.0 Public and static, so every label download sends the same headers.
 	 *
-	 * @param string $shipment_id  ShipBG shipment UUID (used in filename).
-	 * @param string $format       Label format: 'pdf' or 'zpl'.
+	 * @param string $name           File name without its extension.
+	 * @param string $format         Label format: 'pdf' or 'zpl'.
 	 * @param int    $content_length Length of the content in bytes.
-	 * @param bool   $inline       Whether to render inline in the browser.
+	 * @param bool   $inline         Whether to render inline in the browser.
 	 *
 	 * @return void
 	 */
-	private function send_label_headers( string $shipment_id, string $format, int $content_length, bool $inline = false ): void {
+	public static function send_label_headers( string $name, string $format, int $content_length, bool $inline = false ): void {
 		$content_type = 'zpl' === $format ? 'application/octet-stream' : 'application/pdf';
 		$extension    = 'zpl' === $format ? 'zpl' : 'pdf';
-		$filename     = 'label-' . sanitize_file_name( $shipment_id ) . '.' . $extension;
+		$filename     = sanitize_file_name( $name ) . '.' . $extension;
 		$disposition  = $inline ? 'inline' : 'attachment';
 
 		nocache_headers();

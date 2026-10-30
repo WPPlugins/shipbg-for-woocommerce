@@ -54,7 +54,7 @@ class LabelEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'generate_label' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'print_label' ),
 					'args'                => array(
 						'id'           => array(
 							'required'          => true,
@@ -98,7 +98,7 @@ class LabelEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'get_label' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'print_label' ),
 					'args'                => array(
 						'id'       => array(
 							'required'          => true,
@@ -202,7 +202,7 @@ class LabelEndpoint extends RestController {
 
 			return $this->success_response( $label, 201 );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		}
 	}
 
@@ -243,7 +243,7 @@ class LabelEndpoint extends RestController {
 
 			return $this->success_response( $label );
 		} catch ( ApiException $e ) {
-			return $this->handle_api_exception( $e );
+			return $this->problem_response( $e );
 		}
 	}
 

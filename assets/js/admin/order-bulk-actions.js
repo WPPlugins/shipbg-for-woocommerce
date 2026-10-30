@@ -25,49 +25,6 @@
 		$( '#shipbg-bulk-progress' ).remove();
 	}
 
-	function bulkCreate( orderIds ) {
-		const ids = orderIds.split( ',' ).map( Number ).filter( Boolean );
-		if ( ! ids.length ) {
-			return;
-		}
-
-		let completed = 0;
-		const total = ids.length;
-		showProgress( shipbgBulkActions.i18n.creating );
-
-		function next( index ) {
-			if ( index >= ids.length ) {
-				$( '.shipbg-bulk-progress__text' ).text( shipbgBulkActions.i18n.createDone );
-				setTimeout( function () {
-					const url = new URL( window.location.href );
-					url.searchParams.delete( 'shipbg_bulk_create' );
-					window.location.href = url.toString();
-				}, 800 );
-				return;
-			}
-
-			$.ajax( {
-				url: shipbgBulkActions.restUrl + 'bulk/create-shipment',
-				method: 'POST',
-				beforeSend: function ( xhr ) {
-					xhr.setRequestHeader( 'X-WP-Nonce', shipbgBulkActions.nonce );
-				},
-				data: JSON.stringify( { order_id: ids[ index ] } ),
-				contentType: 'application/json',
-			} )
-				.always( function () {
-					completed++;
-					const msg = shipbgBulkActions.i18n.progress
-						.replace( '%1$d', completed )
-						.replace( '%2$d', total );
-					$( '.shipbg-bulk-progress__text' ).text( msg );
-					next( index + 1 );
-				} );
-		}
-
-		next( 0 );
-	}
-
 	function bulkCancel( shipmentIds ) {
 		const ids = shipmentIds.split( ',' ).filter( Boolean );
 		if ( ! ids.length ) {
@@ -124,11 +81,6 @@
 	}
 
 	$( function () {
-		const createIds = getUrlParam( 'shipbg_bulk_create' );
-		if ( createIds ) {
-			bulkCreate( createIds );
-		}
-
 		const cancelIds = getUrlParam( 'shipbg_bulk_cancel' );
 		if ( cancelIds ) {
 			bulkCancel( cancelIds );
@@ -169,33 +121,15 @@
 		} );
 	} );
 
-	// API\Client escapes a message when it builds the exception, so a reason
-	// can arrive already HTML-encoded while a WP_Error one arrives raw. The
-	// modal template escapes on output, so an encoded reason would be escaped
-	// twice and the merchant would read `&quot;econt&quot;`. Decoding through a
-	// detached textarea normalises both shapes to plain text; it parses
-	// character data only, so nothing in the string can execute.
-	function decodeEntities( text ) {
-		const holder = document.createElement( 'textarea' );
-		holder.innerHTML = text;
-
-		return holder.value;
-	}
-
-	// The endpoint answers in two shapes: the service result
-	// ({ success: false, error }) and WP_Error ({ code, message }). Both are
-	// this plugin's own, so both are read directly. A response with neither
-	// still surfaces its HTTP status rather than an invented explanation.
+	// The endpoint answers in two shapes: the plugin's problem ({ type, title,
+	// message, ... }) and WP_Error ({ code, message }). Both carry the reason in
+	// `message`. A response with neither still surfaces its HTTP status rather
+	// than an invented explanation.
 	function rowFailureReason( xhr ) {
 		const body = xhr && xhr.responseJSON ? xhr.responseJSON : null;
 
-		if ( body ) {
-			if ( typeof body.error === 'string' && body.error ) {
-				return decodeEntities( body.error );
-			}
-			if ( typeof body.message === 'string' && body.message ) {
-				return decodeEntities( body.message );
-			}
+		if ( body && typeof body.message === 'string' && body.message ) {
+			return body.message;
 		}
 
 		return shipbgBulkActions.i18n.error + ' (HTTP ' + ( xhr ? xhr.status : 0 ) + ')';
@@ -204,7 +138,7 @@
 	// The same modal reports a refused create and a refused cancel. Saying
 	// "was not created" after a failed cancel would be false — the shipment is
 	// still there — so the title and hint follow the action.
-	function showRowFailure( action, orderId, orderUrl, reason ) {
+	function showRowFailure( action, orderNumber, orderUrl, reason ) {
 		if ( ! $( document.body ).WCBackboneModal ) {
 			window.alert( reason );
 			return;
@@ -218,13 +152,13 @@
 				title: cancelling
 					? shipbgBulkActions.i18n.rowCancelFailedTitle
 					: shipbgBulkActions.i18n.rowFailedTitle,
-				order_label: shipbgBulkActions.i18n.rowFailedOrder.replace( '%d', orderId ),
+				order_label: shipbgBulkActions.i18n.rowFailedOrder.replace( '%s', orderNumber ),
 				reason: reason,
 				hint: cancelling
 					? shipbgBulkActions.i18n.rowCancelFailedHint
 					: shipbgBulkActions.i18n.rowFailedHint,
 				order_url: orderUrl,
-				open_label: shipbgBulkActions.i18n.rowFailedOpen.replace( '%d', orderId ),
+				open_label: shipbgBulkActions.i18n.rowFailedOpen.replace( '%s', orderNumber ),
 			},
 		} );
 	}
@@ -260,6 +194,9 @@
 			const action   = $btn.data( 'shipbg-action' );
 			const orderId  = parseInt( $btn.data( 'order-id' ), 10 );
 			const orderUrl = $btn.data( 'order-url' ) || '';
+			// attr(), not data(): WooCommerce order numbers are strings and
+			// data() would coerce a numeric one ("007" -> 7).
+			const orderNumber = $btn.attr( 'data-order-number' );
 
 			if ( ! orderId ) {
 				return;
@@ -283,7 +220,7 @@
 				} )
 				.fail( function ( xhr ) {
 					$btn.prop( 'disabled', false );
-					showRowFailure( action, orderId, orderUrl, rowFailureReason( xhr ) );
+					showRowFailure( action, orderNumber, orderUrl, rowFailureReason( xhr ) );
 				} );
 		} );
 	} );

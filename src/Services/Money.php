@@ -62,6 +62,140 @@ final class Money {
 	}
 
 	/**
+	 * Parse an amount a merchant typed into a field (metabox, pricing rule,
+	 * fallback price) into integer minor units.
+	 *
+	 * Exactly one decimal mark, "." or ",", followed by one or two digits; digits
+	 * only otherwise. "4,50" and "4.50" are both 450. Anything ambiguous or
+	 * malformed ("1,234", "1.234,50", "1 234", "4,5,0", ",5", "5,", "abc") throws:
+	 * no thousands separators, no stripping, no guessing. The public REST
+	 * endpoint keeps the dot-only parse_decimal().
+	 *
+	 * @param mixed $value Raw typed amount.
+	 * @throws InvalidMoneyException When the value is not a valid amount.
+	 * @return int Minor units.
+	 */
+	public static function parse_merchant_decimal( $value ): int {
+		if ( ! is_string( $value ) ) {
+			return self::parse_decimal( $value );
+		}
+
+		return self::parse_decimal( self::parse_merchant_number( $value, 2 ) );
+	}
+
+	/**
+	 * Parse a non-negative decimal number a merchant typed (an amount, a weight,
+	 * a dimension) into a canonical dot-decimal string.
+	 *
+	 * The one rule behind every merchant-typed decimal field: digits only, at
+	 * most one decimal mark, "." or ",", followed by 1 to `$decimals` digits.
+	 * The digits are kept exactly as typed; only the mark is normalised.
+	 * Anything else ("1,234" for 2 decimals, "1.234,5", "1 234", "4,5,0", ",5",
+	 * "5,", "-1", "1e3", "abc") throws: no thousands separators, no stripping,
+	 * no guessing. Browsers silently turn "1,5" into 15 in a type="number"
+	 * input, so these fields are plain text inputs and this is their only parser.
+	 *
+	 * @param mixed $value    Raw typed number.
+	 * @param int   $decimals Maximum number of fraction digits, at least 1.
+	 * @throws InvalidMoneyException When the value is not a valid number.
+	 * @return string Canonical dot-decimal string, for example "1.5".
+	 */
+	public static function parse_merchant_number( $value, int $decimals ): string {
+		if ( is_int( $value ) || ( is_float( $value ) && is_finite( $value ) ) ) {
+			$value = (string) $value;
+		}
+		if ( ! is_string( $value ) ) {
+			throw new InvalidMoneyException( 'Number must be text or a number.' );
+		}
+
+		$number = trim( $value );
+		if ( $decimals < 1 || 1 !== preg_match( '/^[0-9]+(?:[.,][0-9]{1,' . $decimals . '})?$/D', $number ) ) {
+			throw new InvalidMoneyException( 'Number must be non-negative with at most one decimal mark (. or ,) and a limited number of decimal places.' );
+		}
+
+		return str_replace( ',', '.', $number );
+	}
+
+	/**
+	 * Like parse_merchant_number() but returns null for invalid input.
+	 *
+	 * @param mixed $value    Raw typed number.
+	 * @param int   $decimals Maximum number of fraction digits.
+	 * @return string|null Canonical dot-decimal string, or null when invalid.
+	 */
+	public static function try_parse_merchant_number( $value, int $decimals ): ?string {
+		try {
+			return self::parse_merchant_number( $value, $decimals );
+		} catch ( InvalidMoneyException $e ) {
+			return null;
+		}
+	}
+
+	/**
+	 * Write a stored number (float, int or numeric string) as a plain
+	 * dot-decimal string for a form field, without exponent notation or
+	 * float-sum noise. A non-numeric string is returned unchanged.
+	 *
+	 * @param mixed $value     Stored number.
+	 * @param int   $precision Fraction digits kept before trailing zeros are trimmed.
+	 * @return string Plain decimal such as "1.35"; '' for null or ''.
+	 */
+	public static function number_to_string( $value, int $precision = 6 ): string {
+		if ( null === $value || '' === $value ) {
+			return '';
+		}
+		if ( ! is_numeric( $value ) ) {
+			return is_scalar( $value ) ? (string) $value : '';
+		}
+
+		$text = number_format( (float) $value, $precision, '.', '' );
+
+		return false === strpos( $text, '.' ) ? $text : rtrim( rtrim( $text, '0' ), '.' );
+	}
+
+	/**
+	 * Like parse_merchant_decimal() but returns null for invalid input.
+	 *
+	 * @param mixed $value Raw typed amount.
+	 * @return int|null Minor units, or null when invalid.
+	 */
+	public static function try_parse_merchant_decimal( $value ): ?int {
+		try {
+			return self::parse_merchant_decimal( $value );
+		} catch ( InvalidMoneyException $e ) {
+			return null;
+		}
+	}
+
+	/**
+	 * Like try_parse_merchant_decimal() but also rejects zero.
+	 *
+	 * @param mixed $value Raw typed amount.
+	 * @return int|null Positive minor units, or null when invalid or zero.
+	 */
+	public static function try_parse_positive_merchant_decimal( $value ): ?int {
+		$minor_units = self::try_parse_merchant_decimal( $value );
+
+		return null !== $minor_units && $minor_units > 0 ? $minor_units : null;
+	}
+
+	/**
+	 * Show a dot decimal the way the store writes amounts, so a re-save of the
+	 * shown value round-trips through parse_merchant_decimal().
+	 *
+	 * Only a "," store separator is applied; any other separator is not an
+	 * accepted decimal mark and the dot is kept.
+	 *
+	 * @param string $dot_decimal Decimal string such as "4.50".
+	 * @return string Same amount with the store's decimal mark.
+	 */
+	public static function to_merchant_display( string $dot_decimal ): string {
+		$separator = function_exists( 'wc_get_price_decimal_separator' ) ? wc_get_price_decimal_separator() : '.';
+
+		return ',' === $separator ? str_replace( '.', ',', $dot_decimal ) : $dot_decimal;
+	}
+
+	/**
 	 * Like parse_decimal() but returns null for invalid input.
 	 *
 	 * @param mixed $value Raw decimal amount.

@@ -31,6 +31,12 @@ class ProductCustomsFields {
 	/** Order-item unit weight snapshot, normalized to kilograms. */
 	public const META_UNIT_WEIGHT_KG = '_shipbg_unit_weight_kg';
 
+	/** Variation HS code form field; distinct from the parent's so PHP does not merge them. */
+	private const VARIATION_FIELD_HS_CODE = '_shipbg_variation_hs_code';
+
+	/** Variation country of origin form field; distinct from the parent's. */
+	private const VARIATION_FIELD_ORIGIN_COUNTRY = '_shipbg_variation_origin_country';
+
 	/**
 	 * Register WooCommerce hooks.
 	 *
@@ -128,7 +134,7 @@ class ProductCustomsFields {
 			return;
 		}
 
-		$this->save_posted_values( $product );
+		$this->save_posted_values( $product, self::META_HS_CODE, self::META_ORIGIN_COUNTRY );
 	}
 
 	/**
@@ -146,8 +152,8 @@ class ProductCustomsFields {
 		$hs_code = (string) get_post_meta( $variation->ID, self::META_HS_CODE, true );
 		woocommerce_wp_select(
 			array(
-				'id'            => self::META_HS_CODE . '_' . $loop,
-				'name'          => self::META_HS_CODE . '[' . $loop . ']',
+				'id'            => self::VARIATION_FIELD_HS_CODE . '_' . $loop,
+				'name'          => self::VARIATION_FIELD_HS_CODE . '[' . $loop . ']',
 				'label'         => esc_html__( 'HS tariff code', 'shipbg-for-woocommerce' ),
 				'value'         => $hs_code,
 				'options'       => self::selected_hs_code_options( $hs_code ),
@@ -158,7 +164,8 @@ class ProductCustomsFields {
 
 		woocommerce_wp_text_input(
 			array(
-				'id'                => self::META_ORIGIN_COUNTRY . '[' . $loop . ']',
+				'id'                => self::VARIATION_FIELD_ORIGIN_COUNTRY . '_' . $loop,
+				'name'              => self::VARIATION_FIELD_ORIGIN_COUNTRY . '[' . $loop . ']',
 				'label'             => esc_html__( 'Country of origin', 'shipbg-for-woocommerce' ),
 				'value'             => (string) get_post_meta( $variation->ID, self::META_ORIGIN_COUNTRY, true ),
 				'wrapper_class'     => 'form-row form-row-last',
@@ -185,7 +192,7 @@ class ProductCustomsFields {
 			return;
 		}
 
-		$this->save_posted_values( $product, $loop );
+		$this->save_posted_values( $product, self::VARIATION_FIELD_HS_CODE, self::VARIATION_FIELD_ORIGIN_COUNTRY, $loop );
 	}
 
 	/**
@@ -227,23 +234,52 @@ class ProductCustomsFields {
 	/**
 	 * Save posted customs values on a product or variation.
 	 *
-	 * @param \WC_Product $product Product instance.
-	 * @param int|null    $loop    Variation loop index, or null for a product.
+	 * Only a string posted for this product's own field is written; a missing or
+	 * non-string value belongs to no field of this product and leaves its meta as is.
+	 *
+	 * @param \WC_Product $product        Product instance.
+	 * @param string      $hs_code_field  Posted HS code field name.
+	 * @param string      $origin_field   Posted country of origin field name.
+	 * @param int|null    $loop           Variation loop index, or null for a product.
 	 *
 	 * @return void
 	 */
-	private function save_posted_values( $product, ?int $loop = null ): void {
+	private function save_posted_values( $product, string $hs_code_field, string $origin_field, ?int $loop = null ): void {
+		$hs_code = self::posted_string( $hs_code_field, $loop );
+		if ( null !== $hs_code ) {
+			$product->update_meta_data( self::META_HS_CODE, sanitize_text_field( $hs_code ) );
+		}
+
+		$origin = self::posted_string( $origin_field, $loop );
+		if ( null !== $origin ) {
+			$product->update_meta_data( self::META_ORIGIN_COUNTRY, self::normalize_country_code( $origin ) );
+		}
+
+		$product->save_meta_data();
+	}
+
+	/**
+	 * Read one posted string field, indexed by the variation loop when given.
+	 *
+	 * @param string   $field Posted field name.
+	 * @param int|null $loop  Variation loop index, or null for a product field.
+	 *
+	 * @return string|null Null when the field was not posted as a string.
+	 */
+	private static function posted_string( string $field, ?int $loop ): ?string {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce verifies the product edit nonce before firing these hooks.
-		$hs_codes = isset( $_POST[ self::META_HS_CODE ] ) ? wp_unslash( $_POST[ self::META_HS_CODE ] ) : '';
-		$origins  = isset( $_POST[ self::META_ORIGIN_COUNTRY ] ) ? wp_unslash( $_POST[ self::META_ORIGIN_COUNTRY ] ) : '';
+		if ( ! isset( $_POST[ $field ] ) ) {
+			return null;
+		}
+
+		$value = wp_unslash( $_POST[ $field ] );
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
-		$hs_code = is_array( $hs_codes ) && null !== $loop ? ( $hs_codes[ $loop ] ?? '' ) : $hs_codes;
-		$origin  = is_array( $origins ) && null !== $loop ? ( $origins[ $loop ] ?? '' ) : $origins;
+		if ( null !== $loop ) {
+			$value = is_array( $value ) && isset( $value[ $loop ] ) ? $value[ $loop ] : null;
+		}
 
-		$product->update_meta_data( self::META_HS_CODE, sanitize_text_field( (string) $hs_code ) );
-		$product->update_meta_data( self::META_ORIGIN_COUNTRY, self::normalize_country_code( (string) $origin ) );
-		$product->save_meta_data();
+		return is_string( $value ) ? $value : null;
 	}
 
 	/**

@@ -26,6 +26,7 @@ use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\Money;
 use ShipBG\WooCommerce\Services\RateSnapshot;
 use ShipBG\WooCommerce\Shipping\CODHandler;
+use ShipBG\WooCommerce\Shipping\ServiceSelectionContract;
 use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
 use ShipBG\WooCommerce\Services\RateService;
 use ShipBG\WooCommerce\Services\ShipmentService;
@@ -79,6 +80,13 @@ class OrderMetaBox {
 	 * @var CarrierOptionDefaults|null
 	 */
 	private ?CarrierOptionDefaults $carrier_option_defaults = null;
+
+	/**
+	 * Backend answer for the editable COD amount feature, resolved once per request.
+	 *
+	 * @var bool|\WP_Error|null
+	 */
+	private $editable_cod_feature = null;
 
 	/**
 	 * Constructor.
@@ -144,6 +152,7 @@ class OrderMetaBox {
 						'_shipbg_metabox_settings',
 						'_shipbg_mode',
 						'_shipbg_option_id',
+						'_shipbg_own_label',
 						'_shipbg_pickup_fallback',
 						'_shipbg_pickup_point_id',
 						'_shipbg_pickup_point_name',
@@ -335,6 +344,11 @@ class OrderMetaBox {
 			$this->render_row_action_cancel( $order );
 		}
 
+		$tracking_code = (string) $order->get_meta( '_shipbg_tracking_code' );
+		if ( '' !== $tracking_code ) {
+			echo '<span class="shipbg-shipment-tracking">' . esc_html( $tracking_code ) . '</span>';
+		}
+
 		echo '</div>';
 	}
 
@@ -389,7 +403,8 @@ class OrderMetaBox {
 	/**
 	 * Output the Create Shipment control for one orders-list row.
 	 *
-	 * The row carries the order id only; the click handler posts to the same
+	 * The row carries the order id for the request and the order number for
+	 * the failure dialog; the click handler posts to the same
 	 * `orders/{id}/shipments` endpoint the metabox uses, so no shipment logic
 	 * is duplicated here.
 	 *
@@ -399,10 +414,11 @@ class OrderMetaBox {
 	 */
 	private function render_row_action_create( \WC_Order $order ): void {
 		printf(
-			'<button type="button" class="button button-small shipbg-row-action" data-shipbg-action="create" data-order-id="%1$d" data-order-url="%2$s">%3$s</button>',
+			'<button type="button" class="button button-small shipbg-row-action" data-shipbg-action="create" data-order-id="%1$d" data-order-number="%4$s" data-order-url="%2$s">%3$s</button>',
 			(int) $order->get_id(),
 			esc_url( $order->get_edit_order_url() ),
-			esc_html__( 'Create Shipment', 'shipbg-for-woocommerce' )
+			esc_html__( 'Create Shipment', 'shipbg-for-woocommerce' ),
+			esc_attr( (string) $order->get_order_number() )
 		);
 	}
 
@@ -415,10 +431,11 @@ class OrderMetaBox {
 	 */
 	private function render_row_action_cancel( \WC_Order $order ): void {
 		printf(
-			'<button type="button" class="shipbg-row-action shipbg-row-action--icon" data-shipbg-action="cancel" data-order-id="%1$d" data-order-url="%2$s" title="%3$s" aria-label="%3$s"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></button>',
+			'<button type="button" class="shipbg-row-action shipbg-row-action--icon" data-shipbg-action="cancel" data-order-id="%1$d" data-order-number="%4$s" data-order-url="%2$s" title="%3$s" aria-label="%3$s"><span class="dashicons dashicons-dismiss" aria-hidden="true"></span></button>',
 			(int) $order->get_id(),
 			esc_url( $order->get_edit_order_url() ),
-			esc_attr__( 'Cancel Shipment', 'shipbg-for-woocommerce' )
+			esc_attr__( 'Cancel Shipment', 'shipbg-for-woocommerce' ),
+			esc_attr( (string) $order->get_order_number() )
 		);
 	}
 
@@ -430,39 +447,30 @@ class OrderMetaBox {
 	private function render_carrier_logo( string $carrier ): void {
 		$carrier_logos = array(
 			'a1post'  => array(
-				'name' => 'A1Post',
 				'size' => 48,
 			),
 			'bgpost'  => array(
-				'name' => 'BgPost',
 				'size' => 20,
 			),
 			'boxnow'  => array(
-				'name' => 'BoxNow',
 				'size' => 20,
 			),
 			'direx'   => array(
-				'name' => 'Direx',
 				'size' => 56,
 			),
 			'econt'   => array(
-				'name' => 'Econt',
 				'size' => 20,
 			),
 			'pigeon'  => array(
-				'name' => 'Pigeon',
 				'size' => 20,
 			),
 			'postone' => array(
-				'name' => 'PostOne',
 				'size' => 56,
 			),
 			'sameday' => array(
-				'name' => 'Sameday',
 				'size' => 48,
 			),
 			'speedy'  => array(
-				'name' => 'Speedy',
 				'size' => 20,
 			),
 		);
@@ -479,7 +487,7 @@ class OrderMetaBox {
 		printf(
 			'<img src="%1$s" alt="%2$s" title="%2$s" width="%3$s" height="%3$s" style="display:block;width:%3$spx;height:%3$spx;max-width:none;object-fit:contain;" />',
 			esc_url( SHIPBG_PLUGIN_URL . 'assets/images/carriers/' . $carrier . '.png' ),
-			esc_attr( $logo['name'] ),
+			esc_attr( CarrierService::display_name( $carrier ) ),
 			esc_attr( (string) $logo_size )
 		);
 		echo '</span>';
@@ -501,16 +509,10 @@ class OrderMetaBox {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$current_status = isset( $_GET['shipbg_status'] ) ? sanitize_text_field( wp_unslash( $_GET['shipbg_status'] ) ) : '';
 
-		$carriers = array(
-			'speedy'  => __( 'Speedy', 'shipbg-for-woocommerce' ),
-			'econt'   => __( 'Econt', 'shipbg-for-woocommerce' ),
-			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
-			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
-			'bgpost'  => __( 'BG Post', 'shipbg-for-woocommerce' ),
-			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
-			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
-			'a1post'  => __( 'A1 Post', 'shipbg-for-woocommerce' ),
-		);
+		$carriers = array();
+		foreach ( array( 'speedy', 'econt', 'postone', 'direx', 'bgpost', 'sameday', 'boxnow', 'a1post' ) as $carrier_slug ) {
+			$carriers[ $carrier_slug ] = CarrierService::display_name( $carrier_slug );
+		}
 
 		$statuses = array_merge(
 			array( 'unknown' => __( 'Unknown', 'shipbg-for-woocommerce' ) ),
@@ -643,15 +645,7 @@ class OrderMetaBox {
 			return;
 		}
 
-		$has_shipbg_method = false;
-		foreach ( $order->get_shipping_methods() as $shipping_item ) {
-			if ( 0 === strpos( (string) $shipping_item->get_method_id(), 'shipbg' ) ) {
-				$has_shipbg_method = true;
-				break;
-			}
-		}
-
-		if ( ! $has_shipbg_method ) {
+		if ( ! $this->has_shipbg_shipping_method( $order ) ) {
 			echo '<p style="padding:10px 12px;color:#646970;font-size:12px;">' .
 				esc_html__( 'Add a ShipBG shipping method to this order to manage shipments.', 'shipbg-for-woocommerce' ) .
 				'</p>';
@@ -695,9 +689,11 @@ class OrderMetaBox {
 
 		$service_type = $order->get_meta( '_shipbg_service_type' );
 
-		$manifest        = $this->carrier_service->get_carrier_manifest();
-		$carrier_entries = array();
-		foreach ( array( 'speedy', 'econt', 'pigeon', 'postone', 'direx' ) as $manifest_slug ) {
+		$editable_cod_feature   = $this->editable_cod_feature();
+		$fiscal_receipt_feature = IntegrationFeatures::status_cached( IntegrationFeatures::SPEEDY_FISCAL_RECEIPT );
+		$manifest               = $this->carrier_service->get_carrier_manifest();
+		$carrier_entries        = array();
+		foreach ( array( 'speedy', 'econt', 'pigeon', 'postone', 'sameday', 'direx' ) as $manifest_slug ) {
 			$carrier_entries[ $manifest_slug ] = isset( $manifest[ $manifest_slug ] ) && is_array( $manifest[ $manifest_slug ] )
 				? $manifest[ $manifest_slug ]
 				: array();
@@ -705,26 +701,31 @@ class OrderMetaBox {
 
 		$defaults = $this->get_shipment_defaults( $order );
 		$this->register_custom_field_partials( $defaults );
-		$editable_cod_feature = IntegrationFeatures::resolve( IntegrationFeatures::EDITABLE_COD_AMOUNT );
 
 		$template_args = array(
-			'order'                => $order,
-			'state'                => $state,
-			'defaults'             => $defaults,
-			'carrier_entries'      => $carrier_entries,
-			'carriers'             => $this->get_carriers(),
-			'carrier_account_info' => $this->get_carrier_account_info(),
-			'editable_cod_enabled' => true === $editable_cod_feature,
+			'order'                         => $order,
+			'state'                         => $state,
+			'defaults'                      => $defaults,
+			// Contract 2026-10-28: the Service select starts with the
+			// customer's service only (no quote on render); see OrderServiceOptions.
+			'service_select'                => $this->lists_every_service(),
+			'service_options'               => $this->lists_every_service() ? $this->chosen_service_option( $order, (string) $defaults['service_code'] ) : array(),
+			'carrier_entries'               => $carrier_entries,
+			'carriers'                      => $this->get_carriers(),
+			'carrier_account_info'          => $this->get_carrier_account_info(),
+			'editable_cod_enabled'          => true === $editable_cod_feature,
 			// Nothing to collect on delivery: the backend bills the sender, so the
 			// transport payer is locked once, server-side. A fully-paid COD order
 			// whose merchant types a manual COD amount keeps the sender as well.
-			'payer_locked'         => ! CODHandler::has_amount_to_collect( $order ),
+			'payer_locked'                  => ! CODHandler::has_amount_to_collect( $order ),
 			// The backend creates a pricing-rule quote with the sender as transport
 			// payer; the template locks only fields flagged `transport_payer`.
-			'pricing_rule_rate'    => RateSnapshot::is_pricing_rule_rate( $order ),
-			'editable_cod_error'   => is_wp_error( $editable_cod_feature ) ? $editable_cod_feature->get_error_message() : '',
-			'upgrade_notice'       => $this->get_upgrade_notice(),
-			'shipment'             => array(
+			'pricing_rule_rate'             => RateSnapshot::is_pricing_rule_rate( $order ),
+			'editable_cod_error'            => is_wp_error( $editable_cod_feature ) ? $editable_cod_feature->get_error_message() : '',
+			'speedy_fiscal_receipt_enabled' => true === $fiscal_receipt_feature,
+			'speedy_fiscal_receipt_error'   => is_wp_error( $fiscal_receipt_feature ) ? $fiscal_receipt_feature->get_error_message() : '',
+			'upgrade_notice'                => $this->get_upgrade_notice(),
+			'shipment'                      => array(
 				'id'            => $shipment_id,
 				'tracking_code' => $tracking_code,
 				'label_url'     => $label_url,
@@ -734,17 +735,17 @@ class OrderMetaBox {
 				'rate_amount'   => $order->get_meta( '_shipbg_rate_amount' ),
 				'rate_currency' => $order->get_meta( '_shipbg_rate_currency' ),
 			),
-			'tracking'             => array(
+			'tracking'                      => array(
 				'events' => $this->get_tracking_events( $order ),
 				'status' => $order->get_meta( TrackingService::META_TRACKING_STATUS ),
 				'labels' => $this->get_tracking_status_labels(),
 			),
-			'return'               => array(
+			'return'                        => array(
 				'id'            => (string) $order->get_meta( ReturnService::META_RETURN_ID ),
 				'tracking_code' => (string) $order->get_meta( ReturnService::META_RETURN_TRACKING_CODE ),
 				'label_url'     => (string) $order->get_meta( ReturnService::META_RETURN_LABEL_URL ),
 			),
-			'carrier_admin_url'    => $this->get_carrier_admin_url(
+			'carrier_admin_url'             => $this->get_carrier_admin_url(
 				$order->get_meta( ShipmentService::META_CARRIER ),
 				(string) $order->get_meta( '_shipbg_carrier_shipment_id' )
 			),
@@ -765,6 +766,79 @@ class OrderMetaBox {
 		 * @param string    $state Current shipment state (create, draft, label_generated, cancelled).
 		 */
 		do_action( 'shipbg_after_metabox_render', $order, $state );
+	}
+
+	/**
+	 * Whether the backend last served a contract whose orders choose a carrier service.
+	 *
+	 * @return bool
+	 */
+	private function lists_every_service(): bool {
+		return ServiceSelectionContract::lists_every_service(
+			array( ServiceSelectionContract::VERSION_KEY => (string) get_option( 'shipbg_api_version', '' ) )
+		);
+	}
+
+	/**
+	 * The customer's chosen service as the only Service option.
+	 *
+	 * Labelled with the checkout name stored at checkout (`_shipbg_service_name`),
+	 * else with the bare service code: the shipping line's title names the
+	 * delivery type, not the service.
+	 *
+	 * @param \WC_Order $order        Order.
+	 * @param string    $service_code Stored service code.
+	 * @return array<int, array{value: string, label: string, disabled: bool, reason: null}>
+	 */
+	private function chosen_service_option( \WC_Order $order, string $service_code ): array {
+		if ( '' === $service_code ) {
+			return array();
+		}
+
+		$service_name = trim( (string) $order->get_meta( '_shipbg_service_name' ) );
+
+		return array(
+			array(
+				'value'    => $service_code,
+				'label'    => '' !== $service_name ? $service_name : $service_code,
+				'disabled' => false,
+				'reason'   => null,
+			),
+		);
+	}
+
+	/**
+	 * Whether the order ships with a ShipBG shipping method.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return bool
+	 */
+	private function has_shipbg_shipping_method( \WC_Order $order ): bool {
+		foreach ( $order->get_shipping_methods() as $shipping_item ) {
+			if ( 0 === strpos( (string) $shipping_item->get_method_id(), 'shipbg' ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether ShipBG enabled the editable COD amount for this shop.
+	 *
+	 * Resolved before the order screen reads any cached carrier reference data
+	 * (manifest, defaults, accounts): this /account response carries
+	 * `ShipBG-API-Version`, so after a contract change API\Client clears those
+	 * caches before the screen renders them (#557).
+	 *
+	 * @return bool|\WP_Error
+	 */
+	private function editable_cod_feature() {
+		if ( null === $this->editable_cod_feature ) {
+			$this->editable_cod_feature = IntegrationFeatures::resolve( IntegrationFeatures::EDITABLE_COD_AMOUNT );
+		}
+
+		return $this->editable_cod_feature;
 	}
 
 	/**
@@ -903,9 +977,17 @@ class OrderMetaBox {
 
 		\call_user_func(
 			'wp_enqueue_style',
+			'shipbg-status',
+			SHIPBG_PLUGIN_URL . 'assets/css/admin/status.css',
+			array(),
+			$this->asset_version( 'assets/css/admin/status.css' )
+		);
+
+		\call_user_func(
+			'wp_enqueue_style',
 			'shipbg-order-metabox',
 			SHIPBG_PLUGIN_URL . 'assets/css/admin/order-metabox.css',
-			array(),
+			array( 'shipbg-status' ),
 			$this->asset_version( 'assets/css/admin/order-metabox.css' )
 		);
 
@@ -921,10 +1003,7 @@ class OrderMetaBox {
 			'wp_localize_script',
 			'shipbg-rest-client',
 			'shipbg_rest',
-			array(
-				'base_url'   => \call_user_func( 'esc_url_raw', \call_user_func( 'rest_url', 'shipbg/v1/' ) ),
-				'rest_nonce' => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
-			)
+			\ShipBG\WooCommerce\API\Client::rest_script_data()
 		);
 
 		\call_user_func(
@@ -945,16 +1024,20 @@ class OrderMetaBox {
 			true
 		);
 
-		$account_ids        = $this->get_carrier_account_info()['account_ids'] ?? array();
-		$econt_account_id   = $account_ids['econt'] ?? '';
-		$speedy_account_id  = $account_ids['speedy'] ?? '';
-		$postone_account_id = $account_ids['postone'] ?? '';
-		$direx_account_id   = $account_ids['direx'] ?? '';
 		// Derive the WC_Order for the current edit screen (HPOS or legacy CPT).
 		$order_id = 'woocommerce_page_wc-orders' === $screen->id
 			? absint( $_GET['id'] ?? 0 ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			: ( isset( $GLOBALS['post']->ID ) ? absint( $GLOBALS['post']->ID ) : 0 );
 		$order    = $order_id ? wc_get_order( $order_id ) : null;
+		if ( $order instanceof \WC_Order && $this->has_shipbg_shipping_method( $order ) ) {
+			$this->editable_cod_feature();
+		}
+
+		$account_ids        = $this->get_carrier_account_info()['account_ids'] ?? array();
+		$econt_account_id   = $account_ids['econt'] ?? '';
+		$speedy_account_id  = $account_ids['speedy'] ?? '';
+		$postone_account_id = $account_ids['postone'] ?? '';
+		$direx_account_id   = $account_ids['direx'] ?? '';
 
 		// After the order, because the defaults are resolved against the
 		// account it names.
@@ -981,6 +1064,8 @@ class OrderMetaBox {
 				'nonce'                => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
 				'carrierNonce'         => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
 				'hsCodeNonce'          => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+				'ajaxUrl'              => \call_user_func( 'admin_url', 'admin-ajax.php' ),
+				'serviceOptionsNonce'  => \call_user_func( 'wp_create_nonce', OrderServiceOptions::AJAX_ACTION ),
 				'i18n'                 => $this->get_i18n_strings(),
 				'trackingStatusLabels' => $this->get_tracking_status_labels(),
 				'timeZone'             => TrackingDateFormatter::site_timezone_string(),
@@ -1791,7 +1876,7 @@ class OrderMetaBox {
 				'level'      => 'info',
 				'text'       => sprintf(
 					/* translators: %d: monthly shipment limit number */
-					__( "You\u{2019}ve used all %d shipments included in your plan this month. Consider upgrading for unlimited shipments and all carriers.", 'shipbg-for-woocommerce' ),
+					__( "You\u{2019}ve used all %d shipments included in your plan this month. Upgrade to the Growth plan for unlimited shipments.", 'shipbg-for-woocommerce' ),
 					$shipment_limit
 				),
 				'manage_url' => $cached['manage_url'] ?? '',

@@ -35,6 +35,22 @@ final class ServiceType {
 	private const PICKUP_DELIVERY_TYPES = array( 'office', 'locker', 'postbox', 'pickup', 'pickup_point' );
 
 	/**
+	 * Merchant-facing names of the ShipBG service types.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @return array<string, string> Service type => translated name.
+	 */
+	public static function labels(): array {
+		return array(
+			'door_to_door'     => __( 'Door to Door', 'shipbg-for-woocommerce' ),
+			'door_to_office'   => __( 'Door to Office', 'shipbg-for-woocommerce' ),
+			'office_to_door'   => __( 'Office to Door', 'shipbg-for-woocommerce' ),
+			'office_to_office' => __( 'Office to Office', 'shipbg-for-woocommerce' ),
+		);
+	}
+
+	/**
 	 * Whether a backend recipient delivery_type is pickup-style (office/locker).
 	 *
 	 * @param  string $delivery_type Backend recipient delivery_type.

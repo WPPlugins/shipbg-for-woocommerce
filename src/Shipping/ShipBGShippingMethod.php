@@ -220,7 +220,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function fetch_live_delivery_options( array $sender, array $recipient, array $parcel, array $carriers, array $package ): ?array {
 		try {
-			$options = $this->build_rate_options();
+			$options = $this->build_rate_options( $package );
 			$context = $this->build_order_context( $package );
 
 			return $this->rate_service->get_delivery_options( $sender, $recipient, $parcel, $options, $carriers, $context );
@@ -321,28 +321,26 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * Only runs when the live rate-calc failed. Returns null if no
 	 * fallback is enabled for any carrier — in that case the checkout
 	 * will still see "no rates available" and WC's default flat_rate
-	 * method (if any) takes over. Fallback options are always home
-	 * delivery: pickup offices without geocoded coordinates are
-	 * meaningless to the customer at checkout time.
+	 * method (if any) takes over. Only the delivery types each carrier
+	 * offers are read (FallbackRateCarriers), so a saved price for an
+	 * unsupported type never reaches the customer.
 	 *
 	 * @param  array<string, mixed>|null $existing  Backend response (may be partial/empty/null).
 	 * @return array<string, mixed>|null
 	 */
 	private function build_fallback_delivery_options( $existing ): ?array {
-		$carriers = CarrierService::filter_available_carriers( array( 'speedy', 'econt', 'sameday', 'boxnow', 'bgpost', 'a1post', 'postone', 'direx' ) );
-
 		// Fallback prices are always in the store currency; WooCommerce treats
 		// the rate cost as store currency, so never relabel a foreign currency.
 		$shop_currency = self::wp_get_woocommerce_currency();
 
 		$home_options = array();
-		foreach ( $carriers as $slug ) {
-			$enabled = 'yes' === \get_option( 'shipbg_fallback_' . $slug . '_enabled', 'no' );
+		foreach ( FallbackRateCarriers::carriers_for( FallbackRateCarriers::HOME ) as $slug ) {
+			$enabled = 'yes' === \get_option( FallbackRateCarriers::enabled_option( $slug, FallbackRateCarriers::HOME ), 'no' );
 			if ( ! $enabled ) {
 				continue;
 			}
 
-			$cents = $this->read_fallback_cents( 'shipbg_fallback_' . $slug . '_amount' );
+			$cents = $this->read_fallback_cents( FallbackRateCarriers::amount_option( $slug, FallbackRateCarriers::HOME ) );
 			if ( null === $cents ) {
 				continue;
 			}
@@ -367,13 +365,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		$pickup_options = array();
-		foreach ( $carriers as $slug ) {
-			$enabled = 'yes' === \get_option( 'shipbg_fallback_' . $slug . '_pickup_enabled', 'no' );
+		foreach ( FallbackRateCarriers::carriers_for( FallbackRateCarriers::PICKUP ) as $slug ) {
+			$enabled = 'yes' === \get_option( FallbackRateCarriers::enabled_option( $slug, FallbackRateCarriers::PICKUP ), 'no' );
 			if ( ! $enabled ) {
 				continue;
 			}
 
-			$cents = $this->read_fallback_cents( 'shipbg_fallback_' . $slug . '_pickup_amount' );
+			$cents = $this->read_fallback_cents( FallbackRateCarriers::amount_option( $slug, FallbackRateCarriers::PICKUP ) );
 			if ( null === $cents ) {
 				continue;
 			}
@@ -506,15 +504,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$selected_carrier_prefix = self::carrier_slug_from_option_id( $selected_id );
 		}
 
+		// From contract 2026-10-28 on the card names a carrier service; the
+		// composite rate follows that service, not the carrier's first option.
+		$selected_service_code = ServiceSelectionContract::lists_every_service( $delivery_options )
+			? ServiceSelectionContract::service_code_from_option_id( $selected_id )
+			: null;
+
 		if ( null !== $home_min_amount ) {
 			$home_pick = null;
 			if ( '' !== $selected_carrier_prefix ) {
-				foreach ( $home_options as $opt ) {
-					if ( is_array( $opt ) && isset( $opt['carrier'] ) && (string) $opt['carrier'] === $selected_carrier_prefix ) {
-						$home_pick = $opt;
-						break;
-					}
-				}
+				$home_pick = self::first_option_of( $home_options, $selected_carrier_prefix, $selected_service_code );
 			}
 			if ( null === $home_pick ) {
 				$home_pick = $this->find_cheapest_option( $home_options );
@@ -529,7 +528,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				is_array( $home_pick ) && isset( $home_pick['service_type'] ) ? (string) $home_pick['service_type'] : '',
 				false
 			);
+			$home_base_label         = self::classic_option_label( 'shipbg_address_delivery_label', 'To address', __( 'To address', 'shipbg-for-woocommerce' ) );
+			$home_label              = self::filter_rate_label( $home_base_label, is_array( $home_pick ) ? $home_pick : array(), 'home', $package );
 			$home_meta               = array(
+				'_shipbg_own_label'          => $home_label === $home_base_label ? $home_base_label : '',
 				'carrier'                    => $home_carrier,
 				'service_type'               => $home_service_type,
 				'service_code'               => $home_service_code,
@@ -548,7 +550,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 			$rate = array(
 				'id'        => 'shipbg_to_address',
-				'label'     => self::classic_option_label( 'shipbg_address_delivery_label', 'To address', __( 'To address', 'shipbg-for-woocommerce' ) ),
+				'label'     => $home_label,
 				'cost'      => Money::to_decimal( (int) $home_min_amount ),
 				'package'   => $package,
 				'meta_data' => $home_meta,
@@ -558,17 +560,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$meta_map[ $rate['id'] ] = $home_meta;
 		}
 
-		$destination_country = isset( $destination['country'] ) ? \strtoupper( (string) $destination['country'] ) : '';
-
-		if ( null !== $pickup_min_amount && $this->is_pickup_point_allowed_for_country( $destination_country ) ) {
+		if ( null !== $pickup_min_amount ) {
 			$pickup_template = null;
 			if ( '' !== $selected_carrier_prefix ) {
-				foreach ( $pickup_options as $opt ) {
-					if ( is_array( $opt ) && isset( $opt['carrier'] ) && (string) $opt['carrier'] === $selected_carrier_prefix ) {
-						$pickup_template = $opt;
-						break;
-					}
-				}
+				$pickup_template = self::first_option_of( $pickup_options, $selected_carrier_prefix, $selected_service_code );
 			}
 			if ( null === $pickup_template ) {
 				$pickup_template = $this->find_cheapest_option( $pickup_options );
@@ -583,7 +578,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				is_array( $pickup_template ) && isset( $pickup_template['service_type'] ) ? (string) $pickup_template['service_type'] : '',
 				true
 			);
+			$pickup_base_label      = self::classic_option_label( 'shipbg_pickup_point_label', 'To pickup point', __( 'To pickup point', 'shipbg-for-woocommerce' ) );
+			$pickup_label           = self::filter_rate_label( $pickup_base_label, is_array( $pickup_template ) ? $pickup_template : array(), 'pickup', $package );
 			$pickup_meta            = array(
+				'_shipbg_own_label'          => $pickup_label === $pickup_base_label ? $pickup_base_label : '',
 				'carrier'                    => $tpl_carrier,
 				'service_type'               => $pickup_service_type,
 				'service_code'               => $tpl_service_code,
@@ -602,7 +600,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 			$rate = array(
 				'id'        => 'shipbg_pickup_point',
-				'label'     => self::classic_option_label( 'shipbg_pickup_point_label', 'To pickup point', __( 'To pickup point', 'shipbg-for-woocommerce' ) ),
+				'label'     => $pickup_label,
 				'cost'      => Money::to_decimal( (int) $pickup_min_amount ),
 				'package'   => $package,
 				'meta_data' => $pickup_meta,
@@ -777,53 +775,54 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function emit_granular_rates( array $delivery_options, array $package, array $destination ): void {
 
-		$currency            = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
-		$home_options        = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
-		$pickup_options      = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
-		$destination_country = isset( $destination['country'] ) ? \strtoupper( (string) $destination['country'] ) : '';
-		$meta_map            = array();
+		$currency       = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
+		$home_options   = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
+		$pickup_options = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
+		$meta_map       = array();
+		$per_service    = ServiceSelectionContract::lists_every_service( $delivery_options );
 
 		foreach ( $home_options as $option ) {
 			if ( ! is_array( $option ) ) {
 				continue;
 			}
-			$rate = $this->build_granular_rate( $option, $currency, $package );
+			$rate = $this->build_granular_rate( $option, $currency, $package, 'optimized', $per_service );
 			if ( null !== $rate ) {
 				$this->add_rate( $rate );
 				$meta_map[ $rate['id'] ] = $rate['meta_data'];
 			}
 		}
 
-		if ( $this->is_pickup_point_allowed_for_country( $destination_country ) ) {
-			$picked_carrier = $this->resolve_selected_carrier();
-			$picked_point   = $this->resolve_carrier_point_id();
-			$by_kind        = array();
-			foreach ( $pickup_options as $option ) {
-				if ( ! is_array( $option ) ) {
-					continue;
-				}
-				$carrier       = (string) ( $option['carrier'] ?? '' );
-				$delivery_type = (string) ( $option['delivery_type'] ?? '' );
-				if ( '' === $carrier || '' === $delivery_type ) {
-					continue;
-				}
-				$kind            = $carrier . ':' . $delivery_type;
-				$is_picked_point = (
-					$carrier === $picked_carrier
-					&& '' !== $picked_point
-					&& (string) ( $option['pickup_point_id'] ?? '' ) === $picked_point
-				);
-				if ( $is_picked_point || ! isset( $by_kind[ $kind ] ) ) {
-					$by_kind[ $kind ] = $option;
-				}
+		$picked_carrier = $this->resolve_selected_carrier();
+		$picked_point   = $this->resolve_carrier_point_id();
+		$by_kind        = array();
+		foreach ( $pickup_options as $option ) {
+			if ( ! is_array( $option ) ) {
+				continue;
 			}
+			$carrier       = (string) ( $option['carrier'] ?? '' );
+			$delivery_type = (string) ( $option['delivery_type'] ?? '' );
+			if ( '' === $carrier || '' === $delivery_type ) {
+				continue;
+			}
+			$kind            = $per_service
+				? $carrier . ':' . $delivery_type . ':' . (string) ( $option['service_code'] ?? '' )
+				: $carrier . ':' . $delivery_type;
+			$is_picked_point = (
+				$carrier === $picked_carrier
+				&& '' !== $picked_point
+				&& (string) ( $option['pickup_point_id'] ?? '' ) === $picked_point
+			);
+			if ( $is_picked_point || ! isset( $by_kind[ $kind ] ) ) {
+				$by_kind[ $kind ] = $option;
+			}
+		}
 
-			foreach ( $by_kind as $option ) {
-				$rate = $this->build_granular_rate( $option, $currency, $package );
-				if ( null !== $rate ) {
-					$this->add_rate( $rate );
-					$meta_map[ $rate['id'] ] = $rate['meta_data'];
-				}
+		foreach ( $by_kind as $option ) {
+			$service_label = $per_service ? ServiceSelectionContract::pickup_service_label( $option, $pickup_options ) : '';
+			$rate          = $this->build_granular_rate( $option, $currency, $package, 'optimized', $per_service, $service_label );
+			if ( null !== $rate ) {
+				$this->add_rate( $rate );
+				$meta_map[ $rate['id'] ] = $rate['meta_data'];
 			}
 		}
 
@@ -874,7 +873,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * carrier / service_code / service_type / account so `store_rate_meta_on_order`
 	 * can copy them onto the order.
 	 *
-	 * Rate ids follow the granular convention `shipbg_<carrier>_<delivery_type>`.
+	 * Rate ids follow the granular convention `shipbg_<carrier>_<delivery_type>`;
+	 * from contract 2026-10-28 on every carrier service is its own rate with a
+	 * per-service token appended (see build_granular_rate_id()).
 	 *
 	 * @param  array<string, mixed> $delivery_options  Delivery options API response.
 	 * @param  array<string, mixed> $package           Shipping package.
@@ -883,11 +884,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function emit_block_rates( array $delivery_options, array $package, array $destination ): void {
 
-		$currency            = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
-		$home_options        = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
-		$pickup_options      = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
-		$destination_country = isset( $destination['country'] ) ? \strtoupper( (string) $destination['country'] ) : '';
-		$meta_map            = array();
+		$currency       = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
+		$home_options   = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
+		$pickup_options = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
+			$meta_map   = array();
 
 		$delivery_type = 'address';
 		$wc            = self::wc();
@@ -896,12 +896,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$delivery_type = \in_array( $stored, array( 'address', 'pickup_point' ), true ) ? $stored : 'address';
 		}
 
-		if ( 'pickup_point' === $delivery_type && $this->is_pickup_point_allowed_for_country( $destination_country ) ) {
-			// One pickup rate per carrier. The backend pre-sorts pickup options by
-			// distance, so the first option per carrier is the nearest. When the
-			// customer has explicitly picked an office (via the finder / map), that
-			// office wins its carrier's slot so the label (office name) and the
-			// priced rate are the SAME office — mirrors classic build_recommendations.
+		// From contract 2026-10-28 on every carrier service is its own rate.
+		$per_service = ServiceSelectionContract::lists_every_service( $delivery_options );
+
+		if ( 'pickup_point' === $delivery_type ) {
+			// One pickup rate per carrier (per carrier service from 2026-10-28).
+			// The backend pre-sorts pickup options by distance, so the first
+			// option per slot is the nearest. When the customer has explicitly
+			// picked an office (via the finder / map), that office wins its slot
+			// so the label (office name) and the priced rate are the SAME office
+			// — mirrors classic build_recommendations.
 			$picked_carrier = '';
 			$picked_point   = $this->resolve_carrier_point_id();
 			$selected       = ( null !== $wc && isset( $wc->session ) )
@@ -920,39 +924,41 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				if ( '' === $carrier ) {
 					continue;
 				}
+				$slot             = $per_service ? $carrier . ':' . (string) ( $option['service_code'] ?? '' ) : $carrier;
 				$is_picked_office = (
 					$carrier === $picked_carrier
 					&& '' !== $picked_point
 					&& (string) ( $option['pickup_point_id'] ?? '' ) === $picked_point
 				);
 				if ( $is_picked_office ) {
-					$by_carrier[ $carrier ] = $option; // Picked office overrides closest.
-				} elseif ( ! isset( $by_carrier[ $carrier ] ) ) {
-					$by_carrier[ $carrier ] = $option; // Else first seen = nearest.
+					$by_carrier[ $slot ] = $option; // Picked office overrides closest.
+				} elseif ( ! isset( $by_carrier[ $slot ] ) ) {
+					$by_carrier[ $slot ] = $option; // Else first seen = nearest.
 				}
 			}
 
 			foreach ( $by_carrier as $option ) {
-				$rate = $this->build_granular_rate( $option, $currency, $package, 'block' );
+				$service_label = $per_service ? ServiceSelectionContract::pickup_service_label( $option, $pickup_options ) : '';
+				$rate          = $this->build_granular_rate( $option, $currency, $package, 'block', $per_service, $service_label );
 				if ( null !== $rate ) {
 					$this->add_rate( $rate );
 					$meta_map[ $rate['id'] ] = $rate['meta_data'];
 				}
 			}
 		} else {
-			// Address delivery: one home rate per carrier.
+			// Address delivery: one home rate per carrier (per carrier service from 2026-10-28).
 			$seen_carriers = array();
 			foreach ( $home_options as $option ) {
 				if ( ! is_array( $option ) ) {
 					continue;
 				}
 				$carrier = (string) ( $option['carrier'] ?? '' );
-				if ( '' === $carrier || isset( $seen_carriers[ $carrier ] ) ) {
+				if ( '' === $carrier || ( ! $per_service && isset( $seen_carriers[ $carrier ] ) ) ) {
 					continue;
 				}
 				$seen_carriers[ $carrier ] = true;
 
-				$rate = $this->build_granular_rate( $option, $currency, $package, 'block' );
+				$rate = $this->build_granular_rate( $option, $currency, $package, 'block', $per_service );
 				if ( null !== $rate ) {
 					$this->add_rate( $rate );
 					$meta_map[ $rate['id'] ] = $rate['meta_data'];
@@ -980,9 +986,11 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @param  string               $currency      Currency code.
 	 * @param  array<string, mixed> $package       Shipping package.
 	 * @param  string               $mode          Emission mode tag stored on the rate (`optimized` | `block`).
+	 * @param  bool                 $per_service   Whether each carrier service is its own rate (contract 2026-10-28 on).
+	 * @param  string               $service_label Office and service name of a pickup rate, or empty.
 	 * @return array<string, mixed>|null
 	 */
-	private function build_granular_rate( array $option, string $currency, array $package, string $mode = 'optimized' ): ?array {
+	private function build_granular_rate( array $option, string $currency, array $package, string $mode = 'optimized', bool $per_service = false, string $service_label = '' ): ?array {
 
 		$carrier       = isset( $option['carrier'] ) ? self::wp_sanitize_title( (string) $option['carrier'] ) : '';
 		$delivery_type = isset( $option['delivery_type'] ) ? self::wp_sanitize_title( (string) $option['delivery_type'] ) : '';
@@ -1012,9 +1020,17 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		// only when the backend returns no office name (a real absence), never a
 		// fabricated office. Address rates and the classic/optimized modes keep the
 		// carrier — type label.
-		if ( '' !== $checkout_label ) {
+		//
+		// From contract 2026-10-28 on a pickup rate names its service only where
+		// the carrier offers several at that office ($service_label, see
+		// ServiceSelectionContract::pickup_service_label()); otherwise it keeps
+		// the usual pickup label, never the service's checkout_label.
+		$is_pickup = ServiceType::is_pickup( $delivery_type );
+		if ( '' !== $service_label ) {
+			$label = $service_label;
+		} elseif ( '' !== $checkout_label && ! ( $per_service && $is_pickup ) ) {
 			$label = $checkout_label;
-		} elseif ( 'block' === $mode && ServiceType::is_pickup( $delivery_type ) && '' !== $location_name ) {
+		} elseif ( 'block' === $mode && $is_pickup && '' !== $location_name ) {
 			$label = $location_name;
 		} else {
 			$label = DeliveryLabel::for_delivery_type( $carrier, $delivery_type );
@@ -1041,6 +1057,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			'_shipbg_mode'               => $mode,
 		);
 
+		// From contract 2026-10-28 on the order keeps the name of the service the
+		// customer chose for the order screen, as the backend sent it.
+		$service_name = $per_service ? ServiceSelectionContract::order_service_name( $option ) : '';
+		if ( '' !== $service_name ) {
+			$meta['_shipbg_service_name'] = $service_name;
+		}
+
 		// Merchant flat-rate outage option: flag it on the rate so the order is
 		// marked for manual handling whichever checkout mode saves it.
 		if ( true === ( $option['metadata']['fallback'] ?? false ) ) {
@@ -1054,8 +1077,14 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$meta[ UnavailableRate::META_KEY ] = $unavailable_reason;
 		}
 
+		// The merchant's outage fallback wording stays fixed so it cannot pass
+		// as a carrier quote.
+		if ( ! isset( $meta[ self::FALLBACK_RATE_META_KEY ] ) ) {
+			$label = self::filter_rate_label( $label, $option, 'option', $package );
+		}
+
 		return array(
-			'id'        => $this->build_granular_rate_id( $option, $carrier, $delivery_type, $mode ),
+			'id'        => $this->build_granular_rate_id( $option, $carrier, $delivery_type, $mode, $per_service ),
 			'label'     => $label,
 			'cost'      => $cost,
 			'package'   => $package,
@@ -1072,16 +1101,28 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * options for the same carrier/type become distinct native WC choices. Pickup
 	 * remains grouped until the pickup-point sub-form is refactored separately.
 	 *
+	 * From contract 2026-10-28 on ($per_service) every mode appends the token,
+	 * so each carrier service is a distinct choice. A pickup token names the
+	 * carrier service, not the office, so picking another office keeps the
+	 * customer's chosen rate.
+	 *
 	 * @param  array<string, mixed> $option         Backend option.
 	 * @param  string               $carrier        Carrier slug.
 	 * @param  string               $delivery_type  Delivery type slug.
 	 * @param  string               $mode           Emission mode (`optimized` | `block`).
+	 * @param  bool                 $per_service    Whether each carrier service is its own rate.
 	 * @return string
 	 */
-	private function build_granular_rate_id( array $option, string $carrier, string $delivery_type, string $mode ): string {
+	private function build_granular_rate_id( array $option, string $carrier, string $delivery_type, string $mode, bool $per_service = false ): string {
 		$base = 'shipbg_' . $carrier . '_' . $delivery_type;
 
-		if ( 'optimized' !== $mode || ServiceType::is_pickup( $delivery_type ) ) {
+		if ( $per_service && ServiceType::is_pickup( $delivery_type ) ) {
+			$service_code = isset( $option['service_code'] ) ? (string) $option['service_code'] : '';
+
+			return $base . '_' . substr( hash( 'sha256', $carrier . ':' . $service_code . ':' . $delivery_type ), 0, 12 );
+		}
+
+		if ( ! $per_service && ( 'optimized' !== $mode || ServiceType::is_pickup( $delivery_type ) ) ) {
 			return $base;
 		}
 
@@ -1337,22 +1378,107 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			);
 		}
 
-		return $dimensions;
+		/**
+		 * Filters the computed package dimensions before the rate request is built.
+		 *
+		 * Runs before the parcel payload (and therefore the quote request and its
+		 * cache key) is built, so the quote reflects the filtered value. Values are
+		 * in the store's dimension unit, like the computed ones.
+		 *
+		 * Affects the checkout quote only. Shipment creation builds its parcel in
+		 * `ShipmentService::build_parcel`, which this filter does not reach, so
+		 * the dimensions sent to the carrier at shipment time are not changed.
+		 *
+		 * Invariants: the result must be an array with exactly the numeric keys
+		 * `length`, `width` and `height`, each greater than zero. An invalid
+		 * result is logged and the computed dimensions are kept.
+		 *
+		 * @since 1.10.0
+		 *
+		 * @param array{length: float, width: float, height: float} $dimensions Computed dimensions.
+		 * @param array<string, mixed>                              $package     WooCommerce shipping package.
+		 * @param string                                            $strategy    Strategy that produced them (`largest` or `sum`).
+		 */
+		$filtered = self::wp_apply_filters( 'shipbg_package_dimensions', $dimensions, $package, $strategy );
+
+		$valid = is_array( $filtered ) && 3 === count( $filtered );
+		if ( $valid ) {
+			foreach ( array( 'length', 'width', 'height' ) as $key ) {
+				if ( ! isset( $filtered[ $key ] ) || ! is_numeric( $filtered[ $key ] ) || (float) $filtered[ $key ] <= 0 ) {
+					$valid = false;
+					break;
+				}
+			}
+		}
+
+		if ( ! $valid ) {
+			Logger::error( 'shipbg_package_dimensions returned invalid dimensions; keeping the computed ones.' );
+			return $dimensions;
+		}
+
+		return array(
+			'length' => (float) $filtered['length'],
+			'width'  => (float) $filtered['width'],
+			'height' => (float) $filtered['height'],
+		);
+	}
+
+	/**
+	 * Apply the `shipbg_checkout_rate_label` filter to a rate label.
+	 *
+	 * @param  string               $label    Computed label.
+	 * @param  array<string, mixed> $option   Backend option the rate was built from (empty when none).
+	 * @param  string               $context  `home`, `pickup` or `option`.
+	 * @param  array<string, mixed> $package  Shipping package.
+	 * @return string
+	 */
+	private static function filter_rate_label( string $label, array $option, string $context, array $package ): string {
+		/**
+		 * Filters the label of a ShipBG shipping rate.
+		 *
+		 * Changes the label only; rate id, cost, meta and the rate snapshot are
+		 * untouched. Applied to every rate this shipping method adds, in classic
+		 * and Blocks checkout alike. Context: `home` and `pickup` are the classic
+		 * binary rows, `option` a per-option row (optimized classic and Blocks).
+		 * The merchant's flat-rate outage (`fallback_*`) rows are never passed
+		 * through it, so their wording cannot pass as a carrier quote.
+		 *
+		 * Runs when the rate is built. In optimized checkout,
+		 * `shipbg_enhanced_checkout_rate_label` is applied afterwards to the
+		 * rendered label, so it wins when both change the same rate.
+		 *
+		 * Invariants: must return a non-empty string; anything else is ignored and
+		 * the original label kept.
+		 *
+		 * @since 1.10.0
+		 *
+		 * @param string               $label    Rate label.
+		 * @param array<string, mixed> $option   Backend option behind the rate (empty array for a binary row with no option).
+		 * @param string               $context  One of `home`, `pickup` or `option`.
+		 * @param array<string, mixed> $package  WooCommerce shipping package.
+		 */
+		$filtered = self::wp_apply_filters( 'shipbg_checkout_rate_label', $label, $option, $context, $package );
+
+		return is_string( $filtered ) && '' !== trim( $filtered ) ? $filtered : $label;
 	}
 
 	/**
 	 * Build options payload.
 	 *
+	 * @param  array<string, mixed> $package  Shipping package being rated.
 	 * @return array<string, mixed>
 	 */
-	private function build_rate_options(): array {
+	private function build_rate_options( array $package = array() ): array {
 		$options = array();
 		$wc      = self::wc();
 
 		if ( null !== $wc && isset( $wc->session ) ) {
 			$payment_method = (string) $wc->session->get( 'chosen_payment_method', '' );
 
-			if ( 'cod' === $payment_method && isset( $wc->cart ) ) {
+			// One filter (`shipbg_is_cod_gateway`) decides COD for the quote and the shipment.
+			$is_cod = CODHandler::is_cod_gateway( $payment_method );
+
+			if ( $is_cod && isset( $wc->cart ) ) {
 				// Shipping has not been determined yet, so derive the payable
 				// non-shipping amount from WooCommerce's calculated totals.
 				$cod_cents = Money::from_store_sum(
@@ -1379,30 +1505,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		return $options;
-	}
-
-	/**
-	 * Check whether pickup-point delivery is allowed for the given country.
-	 *
-	 * Reads the `shipbg_pickup_point_countries` option (set on the General
-	 * settings page). When the option is empty or not set, pickup-point
-	 * delivery is allowed for all countries.
-	 *
-	 * @param  string $country_code  ISO 3166-1 alpha-2 country code.
-	 * @return bool
-	 */
-	private function is_pickup_point_allowed_for_country( string $country_code ): bool {
-		// ShipBG pickup-point service is only available in BG, GR, and RO —
-		// these are the default countries; admins can override via the
-		// `shipbg_pickup_point_countries` option on the settings page.
-		$allowed = self::wp_get_option( 'shipbg_pickup_point_countries', array( 'BG', 'GR', 'RO' ) );
-		$allowed = is_array( $allowed ) ? $allowed : array();
-
-		if ( empty( $allowed ) ) {
-			return true;
-		}
-
-		return \in_array( \strtoupper( $country_code ), $allowed, true );
 	}
 
 	/**
@@ -1615,7 +1717,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 		$chosen = $wc->session->get( 'chosen_shipping_methods', array() );
 		$chosen = is_array( $chosen ) && isset( $chosen[0] ) ? (string) $chosen[0] : '';
-		$meta   = $this->session_rate_meta_for_rate_id( $chosen );
+		$meta   = self::session_rate_meta_for_rate_id( $chosen );
 		if ( ServiceType::is_pickup( isset( $meta['_shipbg_delivery_type'] ) ? (string) $meta['_shipbg_delivery_type'] : '' ) ) {
 			$carrier = isset( $meta['_shipbg_carrier'] ) ? (string) $meta['_shipbg_carrier'] : (string) ( $meta['carrier'] ?? '' );
 			if ( '' !== $carrier ) {
@@ -1623,7 +1725,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			}
 		}
 
-		if ( self::is_pickup_rate_id( $chosen ) ) {
+		if ( self::is_pickup_rate( $chosen ) ) {
 			return self::carrier_slug_from_option_id( $chosen );
 		}
 
@@ -1636,7 +1738,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 * @param  string $rate_id Woo shipping rate id.
 	 * @return array<string, mixed>
 	 */
-	private function session_rate_meta_for_rate_id( string $rate_id ): array {
+	private static function session_rate_meta_for_rate_id( string $rate_id ): array {
 		if ( '' === $rate_id ) {
 			return array();
 		}
@@ -1718,22 +1820,52 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	}
 
 	/**
-	 * Determine whether a ShipBG native rate id represents pickup delivery.
+	 * First option of a carrier, of one carrier service when a code is given.
 	 *
-	 * @param  string $rate_id  Woo shipping rate id.
-	 * @return bool
+	 * @param  array<int, mixed> $options       Backend options in backend order.
+	 * @param  string            $carrier       Carrier slug.
+	 * @param  string|null       $service_code  Carrier service code; null or empty matches any service.
+	 * @return array<string, mixed>|null
 	 */
-	private static function is_pickup_rate_id( string $rate_id ): bool {
-		if ( '' === $rate_id ) {
-			return false;
+	private static function first_option_of( array $options, string $carrier, ?string $service_code ): ?array {
+		foreach ( $options as $option ) {
+			if ( ! is_array( $option ) || ! isset( $option['carrier'] ) || (string) $option['carrier'] !== $carrier ) {
+				continue;
+			}
+			if ( null !== $service_code && '' !== $service_code && (string) ( $option['service_code'] ?? '' ) !== $service_code ) {
+				continue;
+			}
+
+			return $option;
 		}
 
+		return null;
+	}
+
+	/**
+	 * Whether a ShipBG native rate is a pickup rate.
+	 *
+	 * The delivery type comes from the rate's own `_shipbg_delivery_type` meta
+	 * (stored in session when the rate was emitted). When the session holds no
+	 * meta for the id, it is read from the id as build_granular_rate_id() wrote
+	 * it: `shipbg_<carrier>_<delivery_type>`, from contract 2026-10-28 on
+	 * followed by `_<12 hex>` service token.
+	 *
+	 * @param  string $rate_id  Woo shipping rate id, with or without the `:N` instance suffix.
+	 * @return bool
+	 */
+	public static function is_pickup_rate( string $rate_id ): bool {
 		$head = (string) strtok( $rate_id, ':' );
 		if ( 0 !== strpos( $head, 'shipbg_' ) ) {
 			return false;
 		}
 
-		$parts         = explode( '_', $head );
+		$meta = self::session_rate_meta_for_rate_id( $rate_id );
+		if ( isset( $meta['_shipbg_delivery_type'] ) && '' !== (string) $meta['_shipbg_delivery_type'] ) {
+			return ServiceType::is_pickup( (string) $meta['_shipbg_delivery_type'] );
+		}
+
+		$parts         = explode( '_', (string) preg_replace( '/_[0-9a-f]{12}$/', '', $head ) );
 		$delivery_type = (string) end( $parts );
 
 		return ServiceType::is_pickup( $delivery_type );

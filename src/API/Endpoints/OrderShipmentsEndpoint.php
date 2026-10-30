@@ -16,6 +16,7 @@ use ShipBG\WooCommerce\API\RestController;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\Money;
 use ShipBG\WooCommerce\Services\IntegrationFeatures;
+use ShipBG\WooCommerce\Services\OrderBatchService;
 use ShipBG\WooCommerce\Services\OrderShipmentService;
 use ShipBG\WooCommerce\Services\PickupPointService;
 use ShipBG\WooCommerce\API\Client;
@@ -44,12 +45,22 @@ class OrderShipmentsEndpoint extends RestController {
 	private $order_shipment_service;
 
 	/**
+	 * Order batches, to keep the metabox from creating a second shipment for
+	 * an order a batch owns. Null when the plugin is not connected.
+	 *
+	 * @var OrderBatchService|null
+	 */
+	private $order_batches;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param OrderShipmentService $order_shipment_service Order shipment service instance.
+	 * @param OrderShipmentService   $order_shipment_service Order shipment service instance.
+	 * @param OrderBatchService|null $order_batches          Order batch service.
 	 */
-	public function __construct( OrderShipmentService $order_shipment_service ) {
+	public function __construct( OrderShipmentService $order_shipment_service, ?OrderBatchService $order_batches = null ) {
 		$this->order_shipment_service = $order_shipment_service;
+		$this->order_batches          = $order_batches;
 	}
 
 	/**
@@ -65,7 +76,7 @@ class OrderShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'get_shipment_context' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => array(
 						'order_id' => array(
 							'required'          => true,
@@ -84,7 +95,7 @@ class OrderShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::READABLE,
 					'callback'            => array( $this, 'get_carrier_adjustment' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => array(
 						'order_id' => array(
 							'required'          => true,
@@ -103,7 +114,7 @@ class OrderShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'recalculate_shipping' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => array(
 						'order_id'  => array(
 							'required'          => true,
@@ -127,7 +138,7 @@ class OrderShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'apply_recalculated_rate' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => array(
 						'order_id'         => array(
 							'required'          => true,
@@ -152,7 +163,7 @@ class OrderShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'create_shipment' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
 					'args'                => array(
 						'order_id'  => array(
 							'required'          => true,
@@ -179,7 +190,7 @@ class OrderShipmentsEndpoint extends RestController {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'cancel_shipment' ),
-					'permission_callback' => array( $this, 'check_admin_permission' ),
+					'permission_callback' => $this->operation_permission( 'cancel_shipment' ),
 					'args'                => array(
 						'order_id' => array(
 							'required'          => true,
@@ -246,7 +257,7 @@ class OrderShipmentsEndpoint extends RestController {
 
 		$result = $this->order_shipment_service->recalculate_shipping( $order_id, $form_data );
 
-		return new \WP_REST_Response( $result, $result['success'] ? 200 : 400 );
+		return $this->result_response( $result );
 	}
 
 	/**
@@ -261,7 +272,7 @@ class OrderShipmentsEndpoint extends RestController {
 
 		$result = $this->order_shipment_service->apply_recalculated_rate( $order_id, $financial_action );
 
-		return new \WP_REST_Response( $result, $result['success'] ? 200 : 400 );
+		return $this->result_response( $result );
 	}
 
 	/**
@@ -275,6 +286,12 @@ class OrderShipmentsEndpoint extends RestController {
 		$form_data = $request->get_param( 'form_data' ) ? $request->get_param( 'form_data' ) : array();
 
 		$order = wc_get_order( $order_id );
+		if ( $order && null !== $this->order_batches ) {
+			$blocked = $this->order_batches->create_blocker( $order );
+			if ( null !== $blocked ) {
+				return $this->error_response( 'shipbg_order_in_batch', $blocked, 409 );
+			}
+		}
 		if ( $order ) {
 			$form_data = \ShipBG\WooCommerce\Services\CarrierOptionDefaults::restore_form_data( $order, $form_data );
 		}
@@ -313,7 +330,41 @@ class OrderShipmentsEndpoint extends RestController {
 
 		$result = $this->order_shipment_service->create_shipment( $order_id, $form_data, $source );
 
-		return new \WP_REST_Response( $result, $result['success'] ? 200 : 400 );
+		return $this->result_response( $result );
+	}
+
+	/**
+	 * Answer with a service result: a success as it is, a failure as the plugin's one problem shape.
+	 *
+	 * A failed result names its own `type` (the service sets it where the failure arises) and words the failure
+	 * in `error`, which becomes the problem `title`. Every other member (`detail`, `errors`, `carrier_message`,
+	 * `actions`, `retry_after`) travels as the problem's member of the same name.
+	 *
+	 * @param array<string, mixed> $result Service result with at least `success`.
+	 * @return \WP_REST_Response
+	 */
+	private function result_response( array $result ) {
+		if ( $result['success'] ) {
+			return new \WP_REST_Response( $result, 200 );
+		}
+
+		$members = array_diff_key( $result, array_flip( array( 'success', 'error', 'type' ) ) );
+
+		return $this->plugin_problem_response(
+			array_merge(
+				array(
+					'errors'  => array(),
+					'actions' => array(),
+				),
+				$members,
+				array(
+					'type'   => $result['type'],
+					'status' => 400,
+					'title'  => $result['error'],
+				)
+			),
+			400
+		);
 	}
 
 	/**
@@ -334,15 +385,15 @@ class OrderShipmentsEndpoint extends RestController {
 			return null;
 		}
 
-		if ( null === Money::try_parse_positive_decimal( $cod_amount ) ) {
+		if ( null === Money::try_parse_positive_merchant_decimal( $cod_amount ) ) {
 			return $this->error_response(
 				'shipbg_invalid_cod_amount',
-				__( 'Cash on delivery amount must be a positive number with no more than two decimal places.', 'shipbg-for-woocommerce' ),
+				__( 'Cash on delivery amount must be a positive number with no more than two decimal places, for example 4.50 or 4,50.', 'shipbg-for-woocommerce' ),
 				422
 			);
 		}
 
-		if ( ! $order || ! apply_filters( 'shipbg_is_cod_order', 'cod' === $order->get_payment_method(), $order ) ) {
+		if ( ! $order || ! \ShipBG\WooCommerce\Shipping\CODHandler::is_cod_order( $order ) ) {
 			return $this->error_response(
 				'shipbg_cod_amount_requires_cod_order',
 				__( 'A manual cash on delivery amount can only be used for a cash on delivery order.', 'shipbg-for-woocommerce' ),
@@ -373,6 +424,6 @@ class OrderShipmentsEndpoint extends RestController {
 
 		$result = $this->order_shipment_service->cancel_shipment( $order_id );
 
-		return new \WP_REST_Response( $result, $result['success'] ? 200 : 400 );
+		return $this->result_response( $result );
 	}
 }

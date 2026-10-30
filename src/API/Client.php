@@ -20,6 +20,7 @@ use ShipBG\WooCommerce\API\Exceptions\ConnectionException;
 use ShipBG\WooCommerce\API\Exceptions\NotFoundException;
 use ShipBG\WooCommerce\API\Exceptions\RateLimitException;
 use ShipBG\WooCommerce\API\Exceptions\ValidationException;
+use ShipBG\WooCommerce\Services\CarrierService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -36,12 +37,17 @@ class Client {
 	/**
 	 * API contracts this plugin can consume.
 	 */
-	private const SUPPORTED_CONTRACTS = '2026-07,2026-08-06,2026-08-25';
+	private const SUPPORTED_CONTRACTS = '2026-07,2026-08-06,2026-08-25,2026-10-28';
 
 	/**
 	 * Backend-controlled features this plugin can render.
 	 */
-	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review,checkout_address_rejection';
+	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review,order_batches,checkout_address_rejection,speedy_fiscal_receipt';
+
+	/**
+	 * Option holding the `ShipBG-API-Version` of the last backend response.
+	 */
+	private const API_VERSION_OPTION = 'shipbg_api_version';
 
 	/**
 	 * Base API URL.
@@ -70,6 +76,14 @@ class Client {
 	private $last_request_id = '';
 
 	/**
+	 * `ShipBG-API-Version` of the most recent backend response: the contract
+	 * the backend served it under.
+	 *
+	 * @var string
+	 */
+	private $last_api_version = '';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param string $api_url Base API URL.
@@ -78,6 +92,87 @@ class Client {
 	public function __construct( $api_url, $token ) {
 		$this->api_url = rtrim( (string) $api_url, '/' );
 		$this->token   = (string) $token;
+	}
+
+	/**
+	 * Language the backend should answer in: the current user's, Bulgarian or English.
+	 *
+	 * @return string
+	 */
+	public static function accept_language(): string {
+		return 0 === strpos( get_user_locale(), 'bg' ) ? 'bg' : 'en';
+	}
+
+	/**
+	 * The one failure the plugin words itself: ShipBG gave no usable answer.
+	 *
+	 * Every other problem is the backend's own body, passed through unchanged. This shape matches it
+	 * (`type`, `status`, `title`, `errors`, `actions`) so the JS renders both the same way.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function transport_problem(): array {
+		return array(
+			'type'    => 'shipbg_unreachable',
+			'status'  => 503,
+			'title'   => __( 'ShipBG did not respond. Please try again in a moment.', 'shipbg-for-woocommerce' ),
+			'errors'  => array(),
+			'actions' => array(),
+		);
+	}
+
+	/**
+	 * The one failure of the Connect callback page: whatever went wrong, the merchant starts again.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function connect_failed_problem(): array {
+		return array(
+			'type'    => 'shipbg_connect_failed',
+			'status'  => 400,
+			'title'   => __( 'We could not complete the connection. Start again.', 'shipbg-for-woocommerce' ),
+			'errors'  => array(),
+			'actions' => array(),
+		);
+	}
+
+	/**
+	 * Scripts that load rest-client.js: its URL, nonce and the one transport sentence.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function rest_script_data(): array {
+		return array(
+			'base_url'   => esc_url_raw( rest_url( 'shipbg/v1/' ) ),
+			'rest_nonce' => wp_create_nonce( 'wp_rest' ),
+			'i18n'       => array(
+				'transport' => self::transport_problem()['title'],
+				'retry'     => __( 'Try again', 'shipbg-for-woocommerce' ),
+			),
+		);
+	}
+
+	/**
+	 * Fail with the transport problem.
+	 *
+	 * @throws ConnectionException Always.
+	 *
+	 * @return never
+	 */
+	private static function fail_transport(): never {
+		throw self::transport_exception();
+	}
+
+	/**
+	 * Build the exception for a failure with no usable backend answer.
+	 *
+	 * @param \Throwable|null $cause Raw cause, kept for logs only.
+	 * @return ConnectionException
+	 */
+	private static function transport_exception( ?\Throwable $cause = null ): ConnectionException {
+		$problem = self::transport_problem();
+
+		return ( new ConnectionException( $problem['title'], 503, 0, $cause, $problem['type'] ) )->with_problem( $problem );
 	}
 
 	/**
@@ -113,13 +208,19 @@ class Client {
 	 * @return array<string, mixed>|\WP_Error Raw WP HTTP response.
 	 */
 	public function raw_get( string $url, int $timeout = 30 ) {
-		return wp_remote_get(
+		$response = wp_remote_get(
 			$url,
 			array(
 				'timeout' => max( 1, $timeout ),
 				'headers' => $this->build_client_headers( 'application/pdf' ),
 			)
 		);
+
+		if ( ! is_wp_error( $response ) ) {
+			$this->observe_api_version( (string) wp_remote_retrieve_header( $response, 'ShipBG-API-Version' ) );
+		}
+
+		return $response;
 	}
 
 	/**
@@ -145,6 +246,35 @@ class Client {
 	 */
 	public function last_request_id(): string {
 		return $this->last_request_id;
+	}
+
+	/**
+	 * `ShipBG-API-Version` of the most recent backend response, or an empty
+	 * string when no request has been made or the header was absent.
+	 *
+	 * @return string
+	 */
+	public function last_api_version(): string {
+		return $this->last_api_version;
+	}
+
+	/**
+	 * Clear the carrier caches once the backend answers under another contract.
+	 *
+	 * The cached manifest, defaults and accounts describe the contract they were
+	 * fetched under. The plugin only compares the header value; which fields a
+	 * contract carries stays the backend's decision. A response without the
+	 * header says nothing about the contract and changes nothing.
+	 *
+	 * @param string $api_version `ShipBG-API-Version` of the response.
+	 */
+	private function observe_api_version( string $api_version ): void {
+		if ( '' === $api_version || $api_version === $this->call_wp_function( 'get_option', array( self::API_VERSION_OPTION ) ) ) {
+			return;
+		}
+
+		CarrierService::flush_reference_caches();
+		$this->call_wp_function( 'update_option', array( self::API_VERSION_OPTION, $api_version ) );
 	}
 
 	/**
@@ -318,18 +448,21 @@ class Client {
 			$response = $this->dispatch_request( $method, $url, $request_args );
 
 			if ( ( is_object( $response ) && 'WP_Error' === get_class( $response ) ) || (bool) $this->call_wp_function( 'is_wp_error', array( $response ) ) ) {
-				$error_message = 'ShipBG API connection failed.';
+				$cause = is_object( $response ) && method_exists( $response, 'get_error_message' )
+					? new \RuntimeException( (string) $response->get_error_message() )
+					: null;
 
-				if ( is_object( $response ) && method_exists( $response, 'get_error_message' ) ) {
-					$error_message = (string) $response->get_error_message();
-				}
-
-				throw new ConnectionException( $error_message, 0 );
+				throw self::transport_exception( $cause );
 			}
 
-			$status_code           = (int) $this->call_wp_function( 'wp_remote_retrieve_response_code', array( $response ) );
-			$body_data             = $this->decode_response_body( (string) $this->call_wp_function( 'wp_remote_retrieve_body', array( $response ) ) );
-			$this->last_request_id = (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'X-Request-ID' ) );
+			$status_code = (int) $this->call_wp_function( 'wp_remote_retrieve_response_code', array( $response ) );
+			$body_data   = $this->decode_response_body( (string) $this->call_wp_function( 'wp_remote_retrieve_body', array( $response ) ) );
+			if ( null === $body_data ) {
+				self::fail_transport();
+			}
+			$this->last_request_id  = (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'X-Request-ID' ) );
+			$this->last_api_version = (string) $this->call_wp_function( 'wp_remote_retrieve_header', array( $response, 'ShipBG-API-Version' ) );
+			$this->observe_api_version( $this->last_api_version );
 
 			if ( 429 === $status_code && ! $has_retried ) {
 				$retry_after = $this->get_retry_after_seconds( $response );
@@ -359,7 +492,7 @@ class Client {
 			}
 
 			if ( $status_code < 200 || $status_code > 299 ) {
-				$this->throw_for_http_status( $status_code, $body_data, $response );
+				$this->throw_for_http_status( $status_code, $body_data, $response, (string) $endpoint );
 			}
 
 			$parsed_response = $this->parse_success_response( $body_data, $include_meta );
@@ -440,7 +573,7 @@ class Client {
 	 * Decode JSON response body.
 	 *
 	 * @param string $body Raw body.
-	 * @return array<string, mixed>
+	 * @return array<string, mixed>|null Null when the body is not readable JSON.
 	 */
 	private function decode_response_body( $body ) {
 		if ( '' === trim( $body ) ) {
@@ -449,7 +582,7 @@ class Client {
 
 		$decoded = json_decode( $body, true );
 
-		return is_array( $decoded ) ? $decoded : array();
+		return is_array( $decoded ) ? $decoded : null;
 	}
 
 	/**
@@ -507,7 +640,9 @@ class Client {
 	 * @param int                  $status_code HTTP status code.
 	 * @param array<string, mixed> $body_data Decoded response body.
 	 * @param mixed                $response Raw response.
+	 * @param string               $endpoint Relative endpoint.
 	 *
+	 * @throws ConnectionException When the body is not a usable problem.
 	 * @throws AuthenticationException On 401 responses.
 	 * @throws AuthorizationException On 403 responses.
 	 * @throws NotFoundException On 404 responses.
@@ -517,51 +652,75 @@ class Client {
 	 *
 	 * @return void
 	 */
-	private function throw_for_http_status( $status_code, array $body_data, $response ) {
-		$message      = $this->resolve_error_message( $status_code, $body_data );
-		$problem_type = isset( $body_data['type'] ) && is_string( $body_data['type'] ) ? $body_data['type'] : null;
+	private function throw_for_http_status( $status_code, array $body_data, $response, $endpoint ) {
+		if ( ! self::is_usable_problem( $body_data ) || ( $status_code >= 500 && self::is_unhandled_error( $body_data, $endpoint ) ) ) {
+			self::fail_transport();
+		}
 
+		$has_detail   = isset( $body_data['detail'] ) && is_string( $body_data['detail'] ) && '' !== trim( $body_data['detail'] );
+		$message      = $has_detail ? $body_data['detail'] : $body_data['title'];
+		$extensions   = array_diff_key( $body_data, array_flip( array( 'type', 'title', 'status', 'detail', 'message', 'errors', 'instance' ) ) );
+		$problem_type = $body_data['type'];
+
+		// The message stays the backend's raw text (quotes, ampersands) so the
+		// merchant reads it as sent; each display site escapes it (#562).
 		if ( 401 === $status_code ) {
-			throw new AuthenticationException( esc_html( $message ), 401 );
+			$exception = new AuthenticationException( $message, 401 );
+			$exception->with_extensions( $extensions )->with_problem( $body_data );
+			throw $exception;
 		}
 
 		if ( 403 === $status_code ) {
-			throw new AuthorizationException( esc_html( $message ), 403 );
+			$exception = new AuthorizationException( $message, 403 );
+			$exception->with_extensions( $extensions )->with_problem( $body_data );
+			throw $exception;
 		}
 
 		if ( 404 === $status_code ) {
-			throw new NotFoundException( esc_html( $message ), 404 );
+			$exception = new NotFoundException( $message, 404 );
+			$exception->with_extensions( $extensions )->with_problem( $body_data );
+			throw $exception;
 		}
 
 		if ( 422 === $status_code ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- normalize_validation_errors returns array, not output.
-			throw new ValidationException( esc_html( $message ), $this->normalize_validation_errors( $body_data ), 422, 0, null, $problem_type );
+			$exception = new ValidationException( $message, $this->normalize_validation_errors( $body_data ), 422, 0, null, $problem_type );
+			$exception->with_extensions( $extensions )->with_problem( $body_data );
+			throw $exception;
 		}
 
 		if ( 429 === $status_code ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- get_retry_after_seconds returns int, not output.
-			throw new RateLimitException( esc_html( $message ), 429, $this->get_retry_after_seconds( $response ) );
+			$exception = new RateLimitException( $message, 429, $this->get_retry_after_seconds( $response ) );
+			$exception->with_extensions( $extensions )->with_problem( $body_data );
+			throw $exception;
 		}
 
-		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $problem_type is a machine error-type id, not rendered output.
-		throw new ApiException( esc_html( $message ), (int) $status_code, 0, null, $problem_type );
+		$exception = new ApiException( $message, (int) $status_code, 0, null, $problem_type );
+		$exception->with_extensions( $extensions )->with_problem( $body_data );
+		throw $exception;
 	}
 
 	/**
-	 * Resolve API error message from payload.
+	 * A usable backend answer is a JSON object with a string `type` and `title`.
 	 *
-	 * @param int                  $status_code HTTP status code.
 	 * @param array<string, mixed> $body_data Decoded response body.
-	 * @return string
+	 * @return bool
 	 */
-	private function resolve_error_message( $status_code, array $body_data ) {
-		foreach ( array( 'detail', 'message', 'title' ) as $key ) {
-			if ( isset( $body_data[ $key ] ) && is_string( $body_data[ $key ] ) && '' !== trim( $body_data[ $key ] ) ) {
-				return $body_data[ $key ];
-			}
-		}
+	private static function is_usable_problem( array $body_data ): bool {
+		return isset( $body_data['type'], $body_data['title'] )
+			&& is_string( $body_data['type'] ) && '' !== $body_data['type']
+			&& is_string( $body_data['title'] ) && '' !== trim( $body_data['title'] );
+	}
 
-		return sprintf( 'ShipBG API request failed with status %d.', (int) $status_code );
+	/**
+	 * The backend's catch-all 500 outside the onboarding routes, which word their own internal errors.
+	 *
+	 * @param array<string, mixed> $body_data Decoded response body.
+	 * @param string               $endpoint  Relative endpoint.
+	 * @return bool
+	 */
+	private static function is_unhandled_error( array $body_data, string $endpoint ): bool {
+		return '/internal_error' === substr( $body_data['type'], -15 )
+			&& 0 !== strpos( ltrim( $endpoint, '/' ), 'onboarding/carriers' );
 	}
 
 	/**

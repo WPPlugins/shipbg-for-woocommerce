@@ -15,6 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
+use ShipBG\WooCommerce\Shipping\ServiceSelectionContract;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -116,7 +117,12 @@ class RateService {
 		$errors          = $normalized_carriers['errors'];
 
 		try {
-			$response = $this->client->post( '/rates:quote', $request_payload );
+			// The backend words an error the merchant fixes in their account in their language.
+			$response = $this->client->post(
+				'/rates:quote',
+				$request_payload,
+				array( 'headers' => array( 'Accept-Language' => Client::accept_language() ) )
+			);
 
 			if ( isset( $response['rates'] ) && is_array( $response['rates'] ) ) {
 				$rates = $response['rates'];
@@ -208,6 +214,14 @@ class RateService {
 			}
 
 			$this->validate_delivery_options_response( $response );
+
+			// The checkout shape depends on the contract that served these
+			// options (see ServiceSelectionContract); it travels with them.
+			$api_version = $this->client->last_api_version();
+			if ( '' !== $api_version ) {
+				$response[ ServiceSelectionContract::VERSION_KEY ] = $api_version;
+			}
+
 			self::$request_cache[ $cache_key ]    = $response;
 			self::$request_id_cache[ $cache_key ] = $this->client->last_request_id();
 
@@ -409,6 +423,13 @@ class RateService {
 					? (string) $rate['rate_source']
 					: RateSnapshot::derive_rate_source( $applied_rules ),
 			);
+			// The service's checkout name (contract 2026-10-28), kept only when the backend sends it.
+			if ( isset( $rate['service_label'] ) && is_string( $rate['service_label'] ) ) {
+				$normalized[ count( $normalized ) - 1 ]['service_label'] = $rate['service_label'];
+			}
+			if ( isset( $rate['checkout_name'] ) && is_string( $rate['checkout_name'] ) ) {
+				$normalized[ count( $normalized ) - 1 ]['checkout_name'] = $rate['checkout_name'];
+			}
 		}
 
 		return $normalized;

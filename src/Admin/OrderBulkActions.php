@@ -78,7 +78,6 @@ class OrderBulkActions {
 	 * @return array<string, string>
 	 */
 	public function register_bulk_actions( array $actions ): array {
-		$actions['shipbg_create_shipments'] = __( 'ShipBG: Create Shipments', 'shipbg-for-woocommerce' );
 		$actions['shipbg_print_labels']     = __( 'ShipBG: Print Labels', 'shipbg-for-woocommerce' );
 		$actions['shipbg_cancel_shipments'] = __( 'ShipBG: Cancel Shipments', 'shipbg-for-woocommerce' );
 
@@ -89,7 +88,7 @@ class OrderBulkActions {
 	 * Handle ShipBG bulk actions.
 	 *
 	 * For Print Labels: redirects with query params to trigger JS label download.
-	 * For Create/Cancel: processes via AJAX (handled by JS), redirects with result.
+	 * For Cancel: processes via AJAX (handled by JS), redirects with result.
 	 *
 	 * @param string $redirect_to Redirect URL.
 	 * @param string $action      The bulk action being processed.
@@ -97,12 +96,11 @@ class OrderBulkActions {
 	 * @return string Modified redirect URL.
 	 */
 	public function handle_bulk_action( string $redirect_to, string $action, array $order_ids ): string {
-		if ( ! in_array( $action, array( 'shipbg_create_shipments', 'shipbg_print_labels', 'shipbg_cancel_shipments' ), true ) ) {
+		if ( ! in_array( $action, array( 'shipbg_print_labels', 'shipbg_cancel_shipments' ), true ) ) {
 			return $redirect_to;
 		}
 
 		$shipment_ids = array();
-		$no_shipment  = array();
 
 		foreach ( $order_ids as $order_id ) {
 			$order = wc_get_order( $order_id );
@@ -113,8 +111,6 @@ class OrderBulkActions {
 			$sid = $order->get_meta( ShipmentService::META_SHIPMENT_ID );
 			if ( ! empty( $sid ) ) {
 				$shipment_ids[ $order_id ] = $sid;
-			} else {
-				$no_shipment[] = $order_id;
 			}
 		}
 
@@ -148,19 +144,6 @@ class OrderBulkActions {
 			);
 		}
 
-		if ( 'shipbg_create_shipments' === $action ) {
-			if ( empty( $no_shipment ) ) {
-				return add_query_arg( 'shipbg_bulk_error', 'all_have_shipments', $redirect_to );
-			}
-
-			return add_query_arg(
-				array(
-					'shipbg_bulk_create' => rawurlencode( implode( ',', $no_shipment ) ),
-				),
-				$redirect_to
-			);
-		}
-
 		if ( 'shipbg_cancel_shipments' === $action ) {
 			if ( empty( $shipment_ids ) ) {
 				return add_query_arg( 'shipbg_bulk_error', 'no_shipments', $redirect_to );
@@ -188,11 +171,14 @@ class OrderBulkActions {
 			return;
 		}
 
+		echo '<span class="shipbg-order-toolbar-actions">';
 		printf(
 			'<button type="button" class="button" id="shipbg-request-pickup" style="margin-left:6px;" title="%s"><span class="dashicons dashicons-car" style="vertical-align:middle;font-size:15px;width:15px;height:15px;line-height:15px;margin-right:3px;"></span>%s</button>',
 			esc_attr__( 'Request carrier pickup for all shipments with generated labels', 'shipbg-for-woocommerce' ),
 			esc_html__( 'Request Pickup', 'shipbg-for-woocommerce' )
 		);
+		do_action( 'shipbg_after_pickup_button' );
+		echo '</span>';
 	}
 
 	/**
@@ -211,9 +197,8 @@ class OrderBulkActions {
 
 		if ( ! empty( $error ) ) {
 			$messages = array(
-				'no_labels'          => __( 'None of the selected orders have printable labels.', 'shipbg-for-woocommerce' ),
-				'all_have_shipments' => __( 'All selected orders already have shipments.', 'shipbg-for-woocommerce' ),
-				'no_shipments'       => __( 'None of the selected orders have shipments to cancel.', 'shipbg-for-woocommerce' ),
+				'no_labels'    => __( 'None of the selected orders have printable labels.', 'shipbg-for-woocommerce' ),
+				'no_shipments' => __( 'None of the selected orders have shipments to cancel.', 'shipbg-for-woocommerce' ),
 			);
 
 			$message = isset( $messages[ $error ] ) ? $messages[ $error ] : __( 'Bulk operation failed.', 'shipbg-for-woocommerce' );
@@ -287,20 +272,17 @@ class OrderBulkActions {
 					'pickupFailed'         => __( 'Failed to request courier pickup.', 'shipbg-for-woocommerce' ),
 					'pickupConfirm'        => __( 'Request courier pickup for all shipments with generated labels?', 'shipbg-for-woocommerce' ),
 					'cancelConfirm'        => __( 'Cancel the selected shipments? This cannot be undone.', 'shipbg-for-woocommerce' ),
-					'createDone'           => __( 'Shipments created. Reloading...', 'shipbg-for-woocommerce' ),
 					'cancelDone'           => __( 'Shipments cancelled. Reloading...', 'shipbg-for-woocommerce' ),
 					'error'                => __( 'An error occurred.', 'shipbg-for-woocommerce' ),
-					/* translators: 1: completed orders count, 2: total selected orders count. */
-					'progress'             => __( '%1$d / %2$d completed', 'shipbg-for-woocommerce' ),
 					'rowCancelConfirm'     => __( 'Cancel the shipment for this order? This cannot be undone.', 'shipbg-for-woocommerce' ),
 					'rowFailedTitle'       => __( 'Shipment was not created', 'shipbg-for-woocommerce' ),
 					'rowCancelFailedTitle' => __( 'Shipment was not cancelled', 'shipbg-for-woocommerce' ),
 					'rowCancelFailedHint'  => __( 'The shipment is still active. Open the order to try again.', 'shipbg-for-woocommerce' ),
-					/* translators: %d: WooCommerce order number. */
-					'rowFailedOrder'       => __( 'Order #%d', 'shipbg-for-woocommerce' ),
+					/* translators: %s: WooCommerce order number. */
+					'rowFailedOrder'       => __( 'Order #%s', 'shipbg-for-woocommerce' ),
 					'rowFailedHint'        => __( 'Fix it on the order and try again there.', 'shipbg-for-woocommerce' ),
-					/* translators: %d: WooCommerce order number. */
-					'rowFailedOpen'        => __( 'Open order #%d', 'shipbg-for-woocommerce' ),
+					/* translators: %s: WooCommerce order number. */
+					'rowFailedOpen'        => __( 'Open order #%s', 'shipbg-for-woocommerce' ),
 					'close'                => __( 'Close', 'shipbg-for-woocommerce' ),
 				),
 			)

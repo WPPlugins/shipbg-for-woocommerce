@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Services\CarrierService;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -111,6 +113,81 @@ class OrderMetaWriter {
 			$item->update_meta_data( '_shipbg_rate_snapshot', $rate_snapshot );
 			$order->update_meta_data( '_shipbg_rate_snapshot', $rate_snapshot );
 		}
+
+		$service_name = $this->resolve_service_name( $item, $chosen_option );
+		if ( '' !== $service_name ) {
+			$item->update_meta_data( '_shipbg_service_name', $service_name );
+			$order->update_meta_data( '_shipbg_service_name', $service_name );
+		} else {
+			$item->delete_meta_data( '_shipbg_service_name' );
+		}
+
+		$this->name_carrier_in_title( $item, $carrier );
+	}
+
+	/**
+	 * Service name of the chosen option for the order screen (contract 2026-10-28), falling back to the rate-item meta.
+	 *
+	 * From that contract on it is the merchant's `checkout_name`, else the
+	 * carrier's `service_name` (ServiceSelectionContract::order_service_name());
+	 * the backend sends no `checkout_name` before it.
+	 *
+	 * @param  \WC_Order_Item_Shipping   $item           Shipping item.
+	 * @param  array<string, mixed>|null $chosen_option  Looked-up option.
+	 * @return string
+	 */
+	private function resolve_service_name( $item, ?array $chosen_option ): string {
+		if ( null !== $chosen_option ) {
+			if ( $this->serves_every_service() ) {
+				return ServiceSelectionContract::order_service_name( $chosen_option );
+			}
+			return isset( $chosen_option['checkout_name'] ) && is_string( $chosen_option['checkout_name'] ) ? trim( $chosen_option['checkout_name'] ) : '';
+		}
+		return trim( (string) $item->get_meta( '_shipbg_service_name', true ) );
+	}
+
+	/**
+	 * Put the carrier the customer chose into a Standard checkout line's name.
+	 *
+	 * Standard checkout has two rows, "To address" and "To pickup point"; the
+	 * carrier is picked afterwards on the delivery cards. Without this the
+	 * order's "Shipping:" line, emails and invoices read "via To pickup point"
+	 * with no carrier. Per-option rows (Optimized, Blocks) carry `_shipbg_mode`
+	 * and already name their carrier; the merchant's outage fallback names none.
+	 *
+	 * @param \WC_Order_Item_Shipping $item    Shipping item.
+	 * @param string                  $carrier Chosen carrier slug.
+	 */
+	private function name_carrier_in_title( $item, string $carrier ): void {
+		// The marker is only needed here, during order creation; WooCommerce
+		// copied it from the rate onto the item, so drop it once read.
+		$own_label = (string) $item->get_meta( '_shipbg_own_label', true );
+		$item->delete_meta_data( '_shipbg_own_label' );
+
+		if ( ! method_exists( $item, 'get_method_title' ) || ! method_exists( $item, 'set_method_title' ) ) {
+			return;
+		}
+		if ( '' !== (string) $item->get_meta( '_shipbg_mode', true ) || '' === $carrier || 'fallback' === $carrier ) {
+			return;
+		}
+
+		// Only a title the plugin itself assigned: the rate records the label it
+		// built before the label filter ran, and records nothing when a filter
+		// changed it. An extension's title is never touched.
+		$title = (string) $item->get_method_title();
+		$name  = CarrierService::display_name( $carrier );
+		if ( '' === $title || $title !== $own_label || false !== stripos( $title, $name ) ) {
+			return;
+		}
+
+		$item->set_method_title(
+			sprintf(
+				/* translators: 1: carrier name, 2: delivery type, e.g. "To address". */
+				__( '%1$s — %2$s', 'shipbg-for-woocommerce' ),
+				$name,
+				$title
+			)
+		);
 	}
 
 	/**
@@ -219,6 +296,18 @@ class OrderMetaWriter {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether the delivery options in session were served from contract 2026-10-28 on.
+	 *
+	 * @return bool
+	 */
+	private function serves_every_service(): bool {
+		$wc               = WC();
+		$delivery_options = is_object( $wc ) && isset( $wc->session ) && is_object( $wc->session ) ? $wc->session->get( 'shipbg_delivery_options', null ) : null;
+
+		return is_array( $delivery_options ) && ServiceSelectionContract::lists_every_service( $delivery_options );
 	}
 
 	/**

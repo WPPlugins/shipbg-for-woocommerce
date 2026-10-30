@@ -86,7 +86,7 @@ class WebhookDeliveryNotice {
 			return;
 		}
 
-		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=shipping&section=shipbg' );
+		$settings_url = admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=general' );
 
 		?>
 		<div class="notice notice-warning" <?php echo wp_kses_post( DismissibleNotices::container_attrs( self::NOTICE_ID, $notice['signature'] ) ); ?>>

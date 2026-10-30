@@ -1,0 +1,12 @@
+Checkout screen recordings
+
+Copyright 2026 ShipBG contributors. Licensed under GPL-2.0-or-later, like the plugin.
+
+Original screen recordings made by ShipBG on its local WooCommerce development
+store with the Storefront theme. Customer details are synthetic. No order was
+placed. These are not remotely hosted videos or third-party stock assets.
+
+Carrier marks visible in the real checkout identify their respective services.
+The source repository documents capture and encoding in
+docs/checkout-experience-media.md. Videos contain no audio; the .webp files are
+their posters. The full GPL license is supplied in the plugin's LICENSE file.

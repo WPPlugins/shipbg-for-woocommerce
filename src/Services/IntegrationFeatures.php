@@ -20,6 +20,83 @@ final class IntegrationFeatures {
 
 	public const EDITABLE_COD_AMOUNT = 'editable_cod_amount';
 
+	public const SPEEDY_FISCAL_RECEIPT = 'speedy_fiscal_receipt';
+
+	public const ORDER_BATCHES = 'order_batches';
+
+	/**
+	 * How long a verified answer is reused for admin chrome (menus, bulk actions).
+	 */
+	private const CACHE_TTL = 5 * MINUTE_IN_SECONDS;
+
+	/**
+	 * How long an outage is remembered, so a ShipBG blip does not make every
+	 * admin page wait on a timed-out /account request.
+	 */
+	private const OUTAGE_TTL = MINUTE_IN_SECONDS;
+
+	/**
+	 * Whether a feature is enabled, reusing a recent answer.
+	 *
+	 * For surfaces that render or read on every page (a menu entry, a bulk
+	 * action, a refreshing screen), where one /account call per page load is
+	 * too costly. A verified answer is kept for a few minutes; an outage is
+	 * kept for a minute and reported as the outage, never as "disabled".
+	 * Actions that change data must keep calling {@see self::resolve()}.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @param string $feature Feature identifier.
+	 * @return bool|\WP_Error
+	 */
+	public static function status_cached( string $feature ) {
+		$key    = 'shipbg_feature_' . sanitize_key( $feature );
+		$cached = get_transient( $key );
+		if ( 'yes' === $cached || 'no' === $cached ) {
+			return 'yes' === $cached;
+		}
+		if ( 'error' === $cached ) {
+			return self::unavailable();
+		}
+
+		$resolved = self::resolve( $feature );
+		if ( is_wp_error( $resolved ) ) {
+			set_transient( $key, 'error', self::OUTAGE_TTL );
+
+			return $resolved;
+		}
+
+		set_transient( $key, $resolved ? 'yes' : 'no', self::CACHE_TTL );
+
+		return $resolved;
+	}
+
+	/**
+	 * Whether admin chrome may show a feature: only when ShipBG confirmed it.
+	 *
+	 * @since 1.9.0
+	 *
+	 * @param string $feature Feature identifier.
+	 * @return bool
+	 */
+	public static function is_enabled_cached( string $feature ): bool {
+		return true === self::status_cached( $feature );
+	}
+
+	/**
+	 * The error for a feature whose state ShipBG could not confirm.
+	 *
+	 * @return \WP_Error
+	 */
+	private static function unavailable(): \WP_Error {
+		return new \WP_Error(
+			'shipbg_feature_status_unavailable',
+			// The same words for every feature: the merchant cannot act on which one.
+			__( 'ShipBG could not verify which features are enabled for this store. Try again in a minute.', 'shipbg-for-woocommerce' ),
+			array( 'status' => 503 )
+		);
+	}
+
 	/**
 	 * Backend transport shared by checkout field and fragment rendering.
 	 *
@@ -66,7 +143,7 @@ final class IntegrationFeatures {
 		}
 
 		$integration = $account['integration'] ?? null;
-		if ( ! is_array( $integration ) || ! in_array( $integration['api_contract'] ?? null, array( '2026-08-06', '2026-08-25' ), true ) ) {
+		if ( ! is_array( $integration ) || ! in_array( $integration['api_contract'] ?? null, array( '2026-08-06', '2026-08-25', '2026-10-28' ), true ) ) {
 			return false;
 		}
 
@@ -92,11 +169,7 @@ final class IntegrationFeatures {
 		try {
 			$response = ( new Client( $api_url, $token ) )->get_with_meta( '/account' );
 		} catch ( \Exception $exception ) {
-			return new \WP_Error(
-				'shipbg_feature_status_unavailable',
-				__( 'ShipBG could not verify whether editable cash on delivery is enabled. Try again before creating the shipment.', 'shipbg-for-woocommerce' ),
-				array( 'status' => 503 )
-			);
+			return self::unavailable();
 		}
 		$account       = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : null;
 		$response_meta = isset( $response['response'] ) && is_array( $response['response'] ) ? $response['response'] : array();
@@ -120,11 +193,7 @@ final class IntegrationFeatures {
 			? $integration['features']
 			: null;
 		if ( null === $features ) {
-			return new \WP_Error(
-				'shipbg_feature_status_unavailable',
-				__( 'ShipBG could not verify whether editable cash on delivery is enabled. Try again before creating the shipment.', 'shipbg-for-woocommerce' ),
-				array( 'status' => 503 )
-			);
+			return self::unavailable();
 		}
 
 		$variant = is_array( $features ) && isset( $features[ $feature ] ) && is_string( $features[ $feature ] )

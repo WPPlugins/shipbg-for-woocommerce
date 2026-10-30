@@ -14,12 +14,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 
+use ShipBG\WooCommerce\Core\Capabilities;
 use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\Admin\PricingRulesPage;
 use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
 use ShipBG\WooCommerce\Services\AiKeyCrypto;
 use ShipBG\WooCommerce\Services\AuthService;
-use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Shipping\FallbackRateCarriers;
 
 // If this file is called directly, abort.
 if ( ! defined( 'WPINC' ) ) {
@@ -49,7 +51,9 @@ class Settings extends \WC_Settings_Page {
 		parent::__construct();
 
 		add_action( 'woocommerce_admin_field_shipbg_connection', array( $this, 'render_connection_field' ) );
+		add_action( 'woocommerce_admin_field_shipbg_checkout_experience', array( $this, 'render_checkout_experience' ) );
 		add_filter( 'woocommerce_admin_settings_sanitize_option', array( FallbackRateAmountSanitizer::class, 'sanitize' ), 10, 3 );
+		add_filter( 'woocommerce_admin_settings_sanitize_option', array( DefaultParcelSanitizer::class, 'sanitize' ), 10, 3 );
 		add_action( 'admin_init', array( $this, 'maybe_redirect_to_wizard' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
 
@@ -121,12 +125,7 @@ class Settings extends \WC_Settings_Page {
 	}
 
 	/**
-	 * Send disconnected merchants to the Setup Wizard when they land on the
-	 * ShipBG Connection screen.
-	 *
-	 * Fires on `admin_init`, before any settings-page output, so the redirect
-	 * is safe. Only the empty section (the Connection landing) jumps to the
-	 * wizard — other sections handle their own gating when disconnected.
+	 * Require a connected store before settings output and route retired sections.
 	 *
 	 * @since 1.0.0
 	 */
@@ -138,28 +137,31 @@ class Settings extends \WC_Settings_Page {
 		if ( ! isset( $_GET['tab'] ) || 'shipbg' !== $_GET['tab'] ) {
 			return;
 		}
-		$section     = isset( $_GET['section'] ) ? sanitize_key( wp_unslash( $_GET['section'] ) ) : '';
-		$skip_wizard = isset( $_GET['shipbg_skip_wizard'] ) ? sanitize_key( wp_unslash( $_GET['shipbg_skip_wizard'] ) ) : '';
+		$section = isset( $_GET['section'] ) ? sanitize_key( wp_unslash( $_GET['section'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		if ( '' !== $section ) {
+		if ( ! Capabilities::current_user_can( 'manage_settings' ) ) {
 			return;
 		}
 
-		if ( '1' === $skip_wizard ) {
-			return;
+		if ( ! $this->auth_service->is_connected() ) {
+			wp_safe_redirect( admin_url( 'admin.php?page=' . SetupWizard::MENU_SLUG ) . '#' );
+			exit;
 		}
 
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			return;
+		if ( SetupWizard::is_legacy_carriers_section() ) {
+			if ( ! Capabilities::current_user_can( 'manage_carriers' ) ) {
+				wp_die( esc_html__( 'You do not have permission to access this page.', 'shipbg-for-woocommerce' ) );
+			}
+			// An empty fragment prevents the browser from carrying over the retired page's screen history.
+			wp_safe_redirect( SetupWizard::carriers_url( SetupWizard::requested_carrier() ) . '#' );
+			exit;
 		}
 
-		if ( $this->auth_service->is_connected() ) {
-			return;
+		if ( '' === $section || 'connection' === $section ) {
+			wp_safe_redirect( admin_url( 'admin.php?page=wc-settings&tab=shipbg&section=general' ) . '#' );
+			exit;
 		}
-
-		wp_safe_redirect( admin_url( 'admin.php?page=' . SetupWizard::MENU_SLUG ) );
-		exit;
 	}
 
 	/**
@@ -169,13 +171,11 @@ class Settings extends \WC_Settings_Page {
 	 */
 	public function get_sections(): array {
 		return array(
-			''                      => __( 'Connection', 'shipbg-for-woocommerce' ),
-			'general'               => __( 'General', 'shipbg-for-woocommerce' ),
-			'carriers'              => __( 'Carriers', 'shipbg-for-woocommerce' ),
-			'fallback_rates'        => __( 'Fallback Rates', 'shipbg-for-woocommerce' ),
-			'pricing_rules'         => __( 'Pricing Rules', 'shipbg-for-woocommerce' ),
-			'carrier_routing'       => __( 'Carrier Routing', 'shipbg-for-woocommerce' ),
-			'address_normalization' => __( 'Address Normalization', 'shipbg-for-woocommerce' ),
+			'general'         => __( 'General', 'shipbg-for-woocommerce' ),
+			'carriers'        => __( 'Carriers', 'shipbg-for-woocommerce' ),
+			'fallback_rates'  => __( 'Fallback Rates', 'shipbg-for-woocommerce' ),
+			'pricing_rules'   => __( 'Pricing Rules', 'shipbg-for-woocommerce' ),
+			'carrier_routing' => __( 'Carrier Routing', 'shipbg-for-woocommerce' ),
 		);
 	}
 
@@ -198,8 +198,7 @@ class Settings extends \WC_Settings_Page {
 			return $this->get_fallback_rates_settings();
 		}
 
-		// Default: Connection section.
-		return $this->get_connection_settings();
+		return $this->get_general_settings();
 	}
 
 	/**
@@ -214,67 +213,48 @@ class Settings extends \WC_Settings_Page {
 	 * @return array<int, array<string, mixed>>
 	 */
 	private function get_fallback_rates_settings(): array {
-		$carriers = array(
-			'speedy'  => __( 'Speedy', 'shipbg-for-woocommerce' ),
-			'econt'   => __( 'Econt', 'shipbg-for-woocommerce' ),
-			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
-			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
-			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
-			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
-		);
-
 		$fields = array(
 			array(
 				'title' => __( 'Fallback Rates', 'shipbg-for-woocommerce' ),
 				'type'  => 'title',
 				'id'    => 'shipbg_fallback_rates_title',
 				'desc'  => __(
-					'Guaranteed rate to offer when the live rate calculation fails for all carriers. When any fallback below is enabled AND the backend returns no rates, the plugin registers a flat shipping option per enabled carrier so the customer can still complete checkout. Prices are per-package, entered in major currency units (e.g. 5.50).',
+					'If ShipBG gets no live delivery options at all for a checkout, for example while the carriers or ShipBG are unreachable, your customers see these fixed prices instead and can still place the order. Turn on the carriers and delivery types you want and enter a price for each, e.g. 5.50. A delivery type without a price is not shown. The price is charged once per shipment.',
 					'shipbg-for-woocommerce'
 				),
 			),
 		);
 
-		foreach ( $carriers as $slug => $label ) {
-			$fields[] = array(
-				'title'   => $label,
-				'type'    => 'checkbox',
-				'id'      => 'shipbg_fallback_' . $slug . '_enabled',
-				'default' => 'no',
-				'desc'    => sprintf(
-					/* translators: %s: carrier name. */
-					__( 'Enable %s fallback', 'shipbg-for-woocommerce' ),
-					$label
-				),
-			);
-			$fields[] = array(
-				'title'             => __( 'Price', 'shipbg-for-woocommerce' ),
-				'type'              => 'text',
-				'id'                => 'shipbg_fallback_' . $slug . '_amount',
-				'default'           => '',
-				'css'               => 'width: 8em;',
-				'custom_attributes' => array(
-					'inputmode' => 'decimal',
-					'pattern'   => '[0-9]+([.][0-9]{1,2})?',
-				),
-			);
-			$fields[] = array(
-				'title'             => __( 'Pickup price', 'shipbg-for-woocommerce' ),
-				'type'              => 'text',
-				'id'                => 'shipbg_fallback_' . $slug . '_pickup_amount',
-				'default'           => '',
-				'css'               => 'width: 8em;',
-				'custom_attributes' => array(
-					'inputmode' => 'decimal',
-					'pattern'   => '[0-9]+([.][0-9]{1,2})?',
-				),
-			);
-			$fields[] = array(
-				'title'   => __( 'Pickup enabled', 'shipbg-for-woocommerce' ),
-				'type'    => 'checkbox',
-				'id'      => 'shipbg_fallback_' . $slug . '_pickup_enabled',
-				'default' => 'no',
-			);
+		foreach ( FallbackRateCarriers::carriers() as $slug => $delivery_types ) {
+			$label = FallbackRateCarriers::name( $slug );
+			foreach ( $delivery_types as $delivery_type ) {
+				$is_pickup = FallbackRateCarriers::PICKUP === $delivery_type;
+				$toggle    = array(
+					'title'   => $is_pickup ? __( 'Pickup enabled', 'shipbg-for-woocommerce' ) : $label,
+					'type'    => 'checkbox',
+					'id'      => FallbackRateCarriers::enabled_option( $slug, $delivery_type ),
+					'default' => 'no',
+				);
+				if ( ! $is_pickup ) {
+					$toggle['desc'] = sprintf(
+						/* translators: %s: carrier name. */
+						__( 'Enable %s fallback', 'shipbg-for-woocommerce' ),
+						$label
+					);
+				}
+				$fields[] = $toggle;
+				$fields[] = array(
+					'title'             => $is_pickup ? __( 'Pickup price', 'shipbg-for-woocommerce' ) : __( 'Price', 'shipbg-for-woocommerce' ),
+					'type'              => 'text',
+					'id'                => FallbackRateCarriers::amount_option( $slug, $delivery_type ),
+					'default'           => '',
+					'css'               => 'width: 8em;',
+					'custom_attributes' => array(
+						'inputmode' => 'decimal',
+						'pattern'   => '[0-9]+([.,][0-9]{1,2})?',
+					),
+				);
+			}
 		}
 
 		$fields[] = array(
@@ -295,14 +275,17 @@ class Settings extends \WC_Settings_Page {
 			'shipbg_connection_settings',
 			array(
 				array(
-					'title' => __( 'ShipBG API Connection', 'shipbg-for-woocommerce' ),
-					'desc'  => __( 'Connect your WooCommerce store to the ShipBG shipping platform.', 'shipbg-for-woocommerce' ),
+					'title' => __( 'Your ShipBG', 'shipbg-for-woocommerce' ),
 					'type'  => 'title',
 					'id'    => 'shipbg_connection_title',
 				),
 				array(
 					'type' => 'shipbg_connection',
 					'id'   => 'shipbg_connection_ui',
+				),
+				array(
+					'type' => 'sectionend',
+					'id'   => 'shipbg_connection_end',
 				),
 			)
 		);
@@ -316,132 +299,127 @@ class Settings extends \WC_Settings_Page {
 	private function get_general_settings(): array {
 		return apply_filters(
 			'shipbg_general_settings',
-			array(
+			array_merge(
+				$this->get_connection_settings(),
 				array(
-					'title' => __( 'General Settings', 'shipbg-for-woocommerce' ),
-					'type'  => 'title',
-					'id'    => 'shipbg_general_title',
-				),
-				array(
-					'title'       => __( 'Classic checkout: address option label', 'shipbg-for-woocommerce' ),
-					'desc'        => __( 'Only used by Classic checkout. This is the address-delivery option shown in the ShipBG switch.', 'shipbg-for-woocommerce' ),
-					'id'          => 'shipbg_address_delivery_label',
-					'type'        => 'text',
-					'default'     => '',
-					'placeholder' => __( 'To address', 'shipbg-for-woocommerce' ),
-					'desc_tip'    => true,
-				),
-				array(
-					'title'       => __( 'Classic checkout: pickup option label', 'shipbg-for-woocommerce' ),
-					'desc'        => __( 'Only used by Classic checkout. This is the pickup option shown in the ShipBG switch.', 'shipbg-for-woocommerce' ),
-					'id'          => 'shipbg_pickup_point_label',
-					'type'        => 'text',
-					'default'     => '',
-					'placeholder' => __( 'To pickup point', 'shipbg-for-woocommerce' ),
-					'desc_tip'    => true,
-				),
-				array(
-					'title'    => __( 'Pickup point countries', 'shipbg-for-woocommerce' ),
-					'desc'     => __( 'The "To pickup point" shipping option will only appear when the customer selects one of these countries at checkout.', 'shipbg-for-woocommerce' ),
-					'id'       => 'shipbg_pickup_point_countries',
-					'type'     => 'multiselect',
-					'class'    => 'wc-enhanced-select',
-					'options'  => $this->get_country_options(),
-					'default'  => array( 'BG' ),
-					'css'      => 'min-width:350px;',
-					'desc_tip' => true,
-				),
-				array(
-					'type' => 'sectionend',
-					'id'   => 'shipbg_general_end',
-				),
-				array(
-					'title' => __( 'Default Parcel Settings', 'shipbg-for-woocommerce' ),
-					'desc'  => __( 'Used for products that have no weight or dimensions set. These defaults ensure shipping rates can always be calculated.', 'shipbg-for-woocommerce' ),
-					'type'  => 'title',
-					'id'    => 'shipbg_default_parcel_title',
-				),
-				array(
-					'title'             => sprintf(
-						/* translators: %s: weight unit (kg, lbs, etc.) */
-						__( 'Default weight (%s)', 'shipbg-for-woocommerce' ),
-						get_option( 'woocommerce_weight_unit', 'kg' )
+					array(
+						'title' => __( 'Checkout experience', 'shipbg-for-woocommerce' ),
+						'type'  => 'title',
+						'id'    => 'shipbg_general_title',
 					),
-					'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
-					'id'                => 'shipbg_default_weight',
-					'type'              => 'number',
-					'default'           => '1',
-					'custom_attributes' => array(
-						'min'  => '0.01',
-						'step' => '0.01',
+					array(
+						'type' => 'shipbg_checkout_experience',
+						'id'   => 'shipbg_checkout_experience',
 					),
-					'css'               => 'width: 80px;',
-					'desc_tip'          => true,
+					array(
+						'title'       => __( 'Standard view: address option label', 'shipbg-for-woocommerce' ),
+						'desc'        => __( 'Only used in the Standard view. The name customers see for delivery to an address.', 'shipbg-for-woocommerce' ),
+						'id'          => 'shipbg_address_delivery_label',
+						'type'        => 'text',
+						'default'     => '',
+						'placeholder' => __( 'To address', 'shipbg-for-woocommerce' ),
+						'desc_tip'    => true,
+					),
+					array(
+						'title'       => __( 'Standard view: pickup option label', 'shipbg-for-woocommerce' ),
+						'desc'        => __( 'Only used in the Standard view. The name customers see for delivery to an office or locker.', 'shipbg-for-woocommerce' ),
+						'id'          => 'shipbg_pickup_point_label',
+						'type'        => 'text',
+						'default'     => '',
+						'placeholder' => __( 'To pickup point', 'shipbg-for-woocommerce' ),
+						'desc_tip'    => true,
+					),
 				),
 				array(
-					'title'             => sprintf(
-						/* translators: %s: dimension unit (cm, in, etc.) */
-						__( 'Default length (%s)', 'shipbg-for-woocommerce' ),
-						get_option( 'woocommerce_dimension_unit', 'cm' )
+					array(
+						'type' => 'sectionend',
+						'id'   => 'shipbg_general_end',
 					),
-					'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
-					'id'                => 'shipbg_default_length',
-					'type'              => 'number',
-					'default'           => '20',
-					'custom_attributes' => array(
-						'min'  => '0',
-						'step' => 'any',
+					array(
+						'title' => __( 'Default package size & weight', 'shipbg-for-woocommerce' ),
+						'desc'  => __( 'Used for products that have no weight or dimensions set. These defaults ensure shipping rates can always be calculated.', 'shipbg-for-woocommerce' ),
+						'type'  => 'title',
+						'id'    => 'shipbg_default_parcel_title',
 					),
-					'css'               => 'width: 80px;',
-					'desc_tip'          => true,
-				),
-				array(
-					'title'             => sprintf(
-						/* translators: %s: dimension unit (cm, in, etc.) */
-						__( 'Default width (%s)', 'shipbg-for-woocommerce' ),
-						get_option( 'woocommerce_dimension_unit', 'cm' )
+					array(
+						'title'             => sprintf(
+							/* translators: %s: weight unit (kg, lbs, etc.) */
+							__( 'Default weight (%s)', 'shipbg-for-woocommerce' ),
+							get_option( 'woocommerce_weight_unit', 'kg' )
+						),
+						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
+						'id'                => 'shipbg_default_weight',
+						'type'              => 'text',
+						'default'           => '1',
+						'custom_attributes' => array(
+							'inputmode'    => 'decimal',
+							'autocomplete' => 'off',
+						),
+						'css'               => 'width: 80px;',
+						'desc_tip'          => true,
 					),
-					'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
-					'id'                => 'shipbg_default_width',
-					'type'              => 'number',
-					'default'           => '15',
-					'custom_attributes' => array(
-						'min'  => '0',
-						'step' => 'any',
+					array(
+						'title'             => sprintf(
+							/* translators: %s: dimension unit (cm, in, etc.) */
+							__( 'Default length (%s)', 'shipbg-for-woocommerce' ),
+							get_option( 'woocommerce_dimension_unit', 'cm' )
+						),
+						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
+						'id'                => 'shipbg_default_length',
+						'type'              => 'text',
+						'default'           => '20',
+						'custom_attributes' => array(
+							'inputmode'    => 'decimal',
+							'autocomplete' => 'off',
+						),
+						'css'               => 'width: 80px;',
+						'desc_tip'          => true,
 					),
-					'css'               => 'width: 80px;',
-					'desc_tip'          => true,
-				),
-				array(
-					'title'             => sprintf(
-						/* translators: %s: dimension unit (cm, in, etc.) */
-						__( 'Default height (%s)', 'shipbg-for-woocommerce' ),
-						get_option( 'woocommerce_dimension_unit', 'cm' )
+					array(
+						'title'             => sprintf(
+							/* translators: %s: dimension unit (cm, in, etc.) */
+							__( 'Default width (%s)', 'shipbg-for-woocommerce' ),
+							get_option( 'woocommerce_dimension_unit', 'cm' )
+						),
+						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
+						'id'                => 'shipbg_default_width',
+						'type'              => 'text',
+						'default'           => '15',
+						'custom_attributes' => array(
+							'inputmode'    => 'decimal',
+							'autocomplete' => 'off',
+						),
+						'css'               => 'width: 80px;',
+						'desc_tip'          => true,
 					),
-					'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
-					'id'                => 'shipbg_default_height',
-					'type'              => 'number',
-					'default'           => '10',
-					'custom_attributes' => array(
-						'min'  => '0',
-						'step' => 'any',
+					array(
+						'title'             => sprintf(
+							/* translators: %s: dimension unit (cm, in, etc.) */
+							__( 'Default height (%s)', 'shipbg-for-woocommerce' ),
+							get_option( 'woocommerce_dimension_unit', 'cm' )
+						),
+						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
+						'id'                => 'shipbg_default_height',
+						'type'              => 'text',
+						'default'           => '10',
+						'custom_attributes' => array(
+							'inputmode'    => 'decimal',
+							'autocomplete' => 'off',
+						),
+						'css'               => 'width: 80px;',
+						'desc_tip'          => true,
 					),
-					'css'               => 'width: 80px;',
-					'desc_tip'          => true,
-				),
-				array(
-					'type' => 'sectionend',
-					'id'   => 'shipbg_default_parcel_end',
-				),
+					array(
+						'type' => 'sectionend',
+						'id'   => 'shipbg_default_parcel_end',
+					),
+				)
 			)
 		);
 	}
 
 	/**
-	 * Dormant map-provider settings kept for future Google Maps support.
-	 *
-	 * These fields are intentionally not included in the rendered General
-	 * settings until Google Maps is supported end-to-end in checkout.
+	 * Dormant map-provider fields, excluded from General until supported.
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
@@ -460,7 +438,7 @@ class Settings extends \WC_Settings_Page {
 			array(
 				'title' => __( 'Google Maps API Key', 'shipbg-for-woocommerce' ),
 				'id'    => 'shipbg_google_maps_api_key',
-				'type'  => 'text',
+				'type'  => 'password',
 			),
 		);
 	}
@@ -556,7 +534,20 @@ class Settings extends \WC_Settings_Page {
 		$show_rerun_cta         = ! isset( $_GET['page'] ) || 'shipbg-setup-wizard' !== $_GET['page'];
 		$show_api_rollout_badge = true;
 		$plugin_dir             = defined( 'SHIPBG_PLUGIN_DIR' ) ? SHIPBG_PLUGIN_DIR : dirname( __DIR__, 2 ) . '/';
+		echo '<tr class="shipbg-account-field"><td colspan="2">';
 		require $plugin_dir . 'templates/admin/partials/connection-panel.php';
+		echo '</td></tr>';
+	}
+
+	/**
+	 * Render the shared checkout appearance controls in the General settings form.
+	 *
+	 * @return void
+	 */
+	public function render_checkout_experience(): void {
+		echo '<tr class="shipbg-checkout-field"><td colspan="2" data-shipbg-checkout-auto>';
+		CheckoutExperience::render( 'settings' );
+		echo '</td></tr>';
 	}
 
 	/**
@@ -586,26 +577,17 @@ class Settings extends \WC_Settings_Page {
 			'shipbg-admin-settings',
 			$plugin_url . 'assets/css/admin/admin.css',
 			array( 'woocommerce_admin_styles' ),
-			$version
+			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/css/admin/admin.css' )
 		);
 
 		// Sections that manage their own save via REST API — hide the WooCommerce "Save changes" button.
-		$api_managed_sections = array( 'carriers', 'pricing_rules', 'carrier_routing' );
+		$api_managed_sections = array( 'pricing_rules', 'carrier_routing' );
 		if ( in_array( $section, $api_managed_sections, true ) ) {
 			wp_add_inline_style( 'shipbg-admin-settings', '.woocommerce-save-button { display: none !important; }' );
 		}
 
 		if ( 'general' === $section ) {
-			$checkout_settings_path = plugin_dir_path( SHIPBG_PLUGIN_FILE ) . 'assets/js/admin/checkout-settings.js';
-			$checkout_settings_ver  = file_exists( $checkout_settings_path ) ? (string) filemtime( $checkout_settings_path ) : $version;
-
-			wp_enqueue_script(
-				'shipbg-checkout-settings',
-				$plugin_url . 'assets/js/admin/checkout-settings.js',
-				array( 'jquery' ),
-				$checkout_settings_ver,
-				true
-			);
+			CheckoutExperience::enqueue_assets();
 		}
 
 		if ( 'fallback_rates' === $section ) {
@@ -638,15 +620,15 @@ class Settings extends \WC_Settings_Page {
 			);
 		}
 
-		if ( '' !== $section ) {
+		if ( 'general' !== $section ) {
 			return;
 		}
 
 		wp_enqueue_script(
 			'shipbg-admin-settings',
 			$plugin_url . 'assets/js/admin/settings.js',
-			array( 'jquery', 'wc-enhanced-select' ),
-			$version,
+			array( 'jquery', 'wc-enhanced-select', 'shipbg-rest-client' ),
+			$version . '-' . filemtime( SHIPBG_PLUGIN_DIR . 'assets/js/admin/settings.js' ),
 			true
 		);
 
@@ -660,10 +642,7 @@ class Settings extends \WC_Settings_Page {
 		wp_localize_script(
 			'shipbg-rest-client',
 			'shipbg_rest',
-			array(
-				'base_url'   => esc_url_raw( rest_url( 'shipbg/v1/' ) ),
-				'rest_nonce' => wp_create_nonce( 'wp_rest' ),
-			)
+			\ShipBG\WooCommerce\API\Client::rest_script_data()
 		);
 
 		wp_localize_script(
@@ -713,28 +692,6 @@ class Settings extends \WC_Settings_Page {
 			echo '<fieldset disabled="disabled" style="opacity: 0.55; border: 0; padding: 0; margin: 0;">';
 			parent::output();
 			echo '</fieldset>';
-
-			return;
-		}
-
-		if ( 'carriers' === $current_section ) {
-			$auth    = new AuthService();
-			$token   = $auth->get_token();
-			$api_url = (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url();
-
-			if ( empty( $token ) ) {
-				$this->render_setup_required_placeholder(
-					__( 'Carrier accounts will appear here after setup', 'shipbg-for-woocommerce' ),
-					__( 'Complete the setup wizard to connect ShipBG and add your first carrier. Once setup is complete, this screen will show each configured carrier account and its connection status.', 'shipbg-for-woocommerce' )
-				);
-
-				return;
-			}
-
-			$client           = new Client( $api_url, $token );
-			$carrier_service  = new CarrierService( $client );
-			$carrier_settings = new CarrierSettings( $carrier_service );
-			$carrier_settings->render();
 
 			return;
 		}
@@ -791,8 +748,9 @@ class Settings extends \WC_Settings_Page {
 			return;
 		}
 
-		// Connection and General use the standard WC settings output.
+		echo '<div class="shipbg-general-settings">';
 		parent::output();
+		echo '</div>';
 	}
 
 	/**
@@ -822,28 +780,33 @@ class Settings extends \WC_Settings_Page {
 	 * (parent::save() → save_fields()) persists them unchanged.
 	 */
 	private function render_fallback_rates(): void {
-		$carriers = array(
-			'speedy'  => __( 'Speedy', 'shipbg-for-woocommerce' ),
-			'econt'   => __( 'Econt', 'shipbg-for-woocommerce' ),
-			'sameday' => __( 'Sameday', 'shipbg-for-woocommerce' ),
-			'boxnow'  => __( 'BoxNow', 'shipbg-for-woocommerce' ),
-			'postone' => __( 'PostOne', 'shipbg-for-woocommerce' ),
-			'direx'   => __( 'Direx', 'shipbg-for-woocommerce' ),
-		);
+		$carriers = FallbackRateCarriers::carriers();
 
 		$shop_currency = (string) get_woocommerce_currency();
 
+		$amount_labels = array();
+		foreach ( $carriers as $slug => $delivery_types ) {
+			foreach ( $delivery_types as $delivery_type ) {
+				$amount_labels[ FallbackRateCarriers::amount_option( $slug, $delivery_type ) ] = sprintf(
+					/* translators: 1: carrier name, 2: delivery type, e.g. "To address". */
+					__( '%1$s — %2$s', 'shipbg-for-woocommerce' ),
+					FallbackRateCarriers::name( $slug ),
+					FallbackRateCarriers::PICKUP === $delivery_type ? __( 'To pickup point', 'shipbg-for-woocommerce' ) : __( 'To address', 'shipbg-for-woocommerce' )
+				);
+			}
+		}
+
 		// A saved price that no longer parses is skipped at checkout, which
 		// silently removes that carrier's outage safety net: say so here.
-		$unparsable = FallbackRateAmountSanitizer::find_unparsable_saved_amounts( array_keys( $carriers ) );
+		$unparsable = FallbackRateAmountSanitizer::find_unparsable_saved_amounts( array_keys( $amount_labels ) );
 		if ( array() !== $unparsable ) {
 			// Plain styled div, NOT a WP `.notice` (see the coming-soon banner note in output()).
 			echo '<div class="shipbg-fallback-invalid-amount" role="alert" style="margin: 0 0 12px; padding: 10px 16px; border-left: 4px solid #d63638; background: #fcf0f1;"><p style="margin: 0;">';
 			echo esc_html(
 				sprintf(
-					/* translators: %s: comma-separated option ids of the invalid fallback prices. */
-					__( 'Some saved fallback prices are not valid amounts and are NOT offered at checkout: %s. Enter a non-negative number with at most two decimals.', 'shipbg-for-woocommerce' ),
-					implode( ', ', $unparsable )
+					/* translators: %s: comma-separated carrier and delivery type of the invalid fallback prices, e.g. "Speedy — To address". */
+					__( 'These fallback prices are not valid amounts, so customers do not see them: %s. Enter a price such as 5.50.', 'shipbg-for-woocommerce' ),
+					implode( ', ', array_intersect_key( $amount_labels, array_flip( $unparsable ) ) )
 				)
 			);
 			echo '</p></div>';
@@ -852,7 +815,7 @@ class Settings extends \WC_Settings_Page {
 		echo '<h2>' . esc_html__( 'Fallback Rates', 'shipbg-for-woocommerce' ) . '</h2>';
 		echo '<p class="description" style="max-width: 780px;">';
 		echo esc_html__(
-			'Guaranteed rate to offer when the live rate calculation fails for all carriers. When any fallback below is enabled AND the backend returns no rates, the plugin registers a flat shipping option per enabled carrier so the customer can still complete checkout. Prices are per-package, entered in major currency units (e.g. 5.50).',
+			'If ShipBG gets no live delivery options at all for a checkout, for example while the carriers or ShipBG are unreachable, your customers see these fixed prices instead and can still place the order. Turn on the carriers and delivery types you want and enter a price for each, e.g. 5.50. A delivery type without a price is not shown. The price is charged once per shipment.',
 			'shipbg-for-woocommerce'
 		);
 		echo ' ';
@@ -865,18 +828,9 @@ class Settings extends \WC_Settings_Page {
 		);
 		echo '</p>';
 
-		foreach ( $carriers as $slug => $label ) {
-			$enabled_id = 'shipbg_fallback_' . $slug . '_enabled';
-			$amount_id  = 'shipbg_fallback_' . $slug . '_amount';
-
-			$enabled         = 'yes' === get_option( $enabled_id, 'no' );
-			$amount          = (string) get_option( $amount_id, '' );
+		foreach ( $carriers as $slug => $delivery_types ) {
+			$label           = FallbackRateCarriers::name( $slug );
 			$legacy_currency = (string) get_option( 'shipbg_fallback_' . $slug . '_currency', '' );
-
-			$pickup_enabled_id = 'shipbg_fallback_' . $slug . '_pickup_enabled';
-			$pickup_amount_id  = 'shipbg_fallback_' . $slug . '_pickup_amount';
-			$pickup_enabled    = 'yes' === get_option( $pickup_enabled_id, 'no' );
-			$pickup_amount     = (string) get_option( $pickup_amount_id, '' );
 
 			echo '<div class="shipbg-fallback-card" data-carrier="' . esc_attr( $slug ) . '">';
 
@@ -911,25 +865,24 @@ class Settings extends \WC_Settings_Page {
 				echo '</p></div>';
 			}
 
-			// Two clearly-labelled delivery rows so the merchant knows which price
-			// is door delivery and which is pickup. Each row has its own toggle;
-			// the price input greys out when its toggle is off (see enqueue_scripts).
-			$this->render_fallback_row(
-				$enabled_id,
-				$amount_id,
-				$enabled,
-				$amount,
-				__( 'To address', 'shipbg-for-woocommerce' ),
-				__( 'Door-to-door delivery', 'shipbg-for-woocommerce' )
-			);
-			$this->render_fallback_row(
-				$pickup_enabled_id,
-				$pickup_amount_id,
-				$pickup_enabled,
-				$pickup_amount,
-				__( 'To pickup point', 'shipbg-for-woocommerce' ),
-				__( 'Office or locker', 'shipbg-for-woocommerce' )
-			);
+			// One clearly-labelled row per delivery type the carrier offers, so the
+			// merchant knows which price is door delivery and which is pickup. Each
+			// row has its own toggle; the price input greys out when its toggle is
+			// off (see enqueue_scripts).
+			foreach ( $delivery_types as $delivery_type ) {
+				$enabled_id = FallbackRateCarriers::enabled_option( $slug, $delivery_type );
+				$amount_id  = FallbackRateCarriers::amount_option( $slug, $delivery_type );
+				$is_pickup  = FallbackRateCarriers::PICKUP === $delivery_type;
+				$enabled    = 'yes' === get_option( $enabled_id, 'no' );
+				$this->render_fallback_row(
+					$enabled_id,
+					$amount_id,
+					$enabled,
+					(string) get_option( $amount_id, '' ),
+					$is_pickup ? __( 'To pickup point', 'shipbg-for-woocommerce' ) : __( 'To address', 'shipbg-for-woocommerce' ),
+					$is_pickup ? __( 'Office or locker', 'shipbg-for-woocommerce' ) : __( 'Door-to-door delivery', 'shipbg-for-woocommerce' )
+				);
+			}
 
 			echo '</div>';
 		}
@@ -956,27 +909,14 @@ class Settings extends \WC_Settings_Page {
 		echo '</span>';
 		echo '</label>';
 
-		echo '<span class="shipbg-fallback-row__price">';
+		echo '<label class="shipbg-fallback-row__price">';
 		echo esc_html__( 'Price', 'shipbg-for-woocommerce' ) . ' ';
-		echo '<input type="text" class="shipbg-fallback-price" name="' . esc_attr( $amount_id ) . '" value="' . esc_attr( $amount ) . '" ';
-		echo 'inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0.00"' . disabled( $enabled, false, false ) . ' />';
-		echo '</span>';
+		echo '<span class="screen-reader-text">' . esc_html( $title ) . '</span>';
+		echo '<input type="text" class="shipbg-fallback-price" name="' . esc_attr( $amount_id ) . '" value="' . esc_attr( Money::to_merchant_display( $amount ) ) . '" ';
+		echo 'inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0.00"' . disabled( $enabled, false, false ) . ' />';
+		echo '</label>';
 
 		echo '</div>';
-	}
-
-	/**
-	 * Build the country options array for WooCommerce multiselect fields.
-	 *
-	 * @return array<string, string>
-	 */
-	private function get_country_options(): array {
-		if ( function_exists( 'WC' ) && WC()->countries ) {
-			// @phpstan-ignore method.notFound
-			return WC()->countries->get_countries();
-		}
-
-		return array( 'BG' => __( 'Bulgaria', 'shipbg-for-woocommerce' ) );
 	}
 
 	/**

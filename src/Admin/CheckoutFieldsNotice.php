@@ -175,10 +175,7 @@ class CheckoutFieldsNotice {
 		wp_localize_script(
 			'shipbg-rest-client',
 			'shipbg_rest',
-			array(
-				'base_url'   => rest_url( 'shipbg/v1/' ),
-				'rest_nonce' => wp_create_nonce( 'wp_rest' ),
-			)
+			\ShipBG\WooCommerce\API\Client::rest_script_data()
 		);
 
 		wp_register_script( 'shipbg-checkout-fields-notice', false, array( 'shipbg-rest-client' ), defined( 'SHIPBG_VERSION' ) ? SHIPBG_VERSION : '1.0.0', true );
@@ -448,6 +445,101 @@ class CheckoutFieldsNotice {
 		}
 
 		return $checks;
+	}
+
+	/**
+	 * Present actionable store checks without changing any merchant settings.
+	 *
+	 * @return array<string, array<string, mixed>> Checks for the checkout appearance step.
+	 */
+	public function get_wizard_checks(): array {
+		$checks = array_intersect_key( $this->get_preflight_checks(), array_flip( array( 'phone', 'zones', 'location' ) ) );
+		if ( ! $checks['location']['ok'] && ! $checks['location']['fixable'] ) {
+			$checks['location']['fixUrl'] = admin_url( 'admin.php?page=wc-settings&tab=general' );
+		}
+		if ( $checks['zones']['ok'] ) {
+			$checks = $this->insert_after( $checks, 'zones', 'other_methods', $this->other_methods_check() );
+		}
+		$issues           = array_values( array_filter( $this->get_issues(), static fn( array $issue ): bool => empty( $issue['fix_phone'] ) ) );
+		$checks['fields'] = array(
+			'ok'      => empty( $issues ),
+			'label'   => empty( $issues )
+				? __( 'Other checkout fields are ready', 'shipbg-for-woocommerce' )
+				: sprintf( /* translators: %s: checkout fields needing attention. */ __( 'Check these fields: %s', 'shipbg-for-woocommerce' ), implode( ', ', array_column( $issues, 'label' ) ) ),
+			'fixable' => false,
+			'fixUrl'  => $this->is_blocks_checkout()
+				? get_edit_post_link( wc_get_page_id( 'checkout' ), 'raw' )
+				: admin_url( 'admin.php?page=wc-settings&tab=account' ),
+		);
+		return $checks;
+	}
+
+	/**
+	 * Warn about other shipping methods that show next to ShipBG at checkout.
+	 *
+	 * Not a blocker: a merchant may keep, say, local pickup on purpose. The
+	 * check names the methods and links to the zone that lists them.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function other_methods_check(): array {
+		$zones = ShippingZoneSetup::other_methods_beside_shipbg();
+		if ( array() === $zones ) {
+			return array(
+				'ok'      => true,
+				'label'   => __( 'Only ShipBG delivery options show at checkout', 'shipbg-for-woocommerce' ),
+				'fixable' => false,
+			);
+		}
+
+		$parts = array();
+		foreach ( $zones as $zone ) {
+			$parts[] = sprintf(
+				/* translators: 1: shipping method names, e.g. "Flat rate, Free shipping", 2: WooCommerce shipping zone name. */
+				__( '%1$s (zone %2$s)', 'shipbg-for-woocommerce' ),
+				implode( ', ', $zone['methods'] ),
+				$zone['zone_name']
+			);
+		}
+
+		$single = 1 === count( $zones );
+
+		return array(
+			'ok'       => false,
+			'label'    => sprintf(
+				/* translators: %s: shipping methods with their zone, e.g. "Flat rate, Free shipping (zone Bulgaria)". */
+				__( 'Other shipping methods show next to ShipBG: %s. Customers see them as extra choices beside the ShipBG delivery options. Turn them off in the zone if ShipBG should be the only choice.', 'shipbg-for-woocommerce' ),
+				implode( '; ', $parts )
+			),
+			'fixable'  => false,
+			'fixUrl'   => $single
+				? admin_url( 'admin.php?page=wc-settings&tab=shipping&zone_id=' . $zones[0]['zone_id'] )
+				: admin_url( 'admin.php?page=wc-settings&tab=shipping' ),
+			'fixLabel' => $single
+				? __( 'Open the zone', 'shipbg-for-woocommerce' )
+				: __( 'Open shipping zones', 'shipbg-for-woocommerce' ),
+		);
+	}
+
+	/**
+	 * Insert a keyed entry right after another key, keeping the order.
+	 *
+	 * @param array<string, mixed> $items Ordered entries.
+	 * @param string               $after Key to insert after.
+	 * @param string               $key   New key.
+	 * @param mixed                $value New value.
+	 * @return array<string, mixed>
+	 */
+	private function insert_after( array $items, string $after, string $key, $value ): array {
+		$result = array();
+		foreach ( $items as $item_key => $item ) {
+			$result[ $item_key ] = $item;
+			if ( $item_key === $after ) {
+				$result[ $key ] = $value;
+			}
+		}
+
+		return $result;
 	}
 
 	/**

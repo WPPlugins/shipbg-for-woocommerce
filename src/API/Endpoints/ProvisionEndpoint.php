@@ -161,8 +161,6 @@ class ProvisionEndpoint extends RestController {
 
 		$this->auth_service->store_connect_token( $connect_data );
 
-		do_action( 'shipbg_connected', $connect_data );
-
 		$response_data = array(
 			'success'        => true,
 			'plugin_version' => defined( 'SHIPBG_VERSION' ) ? SHIPBG_VERSION : '1.0.0',

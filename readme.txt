@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.2
+Stable tag: 1.10.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.10.0 =
+* New setup wizard connects carriers step by step. The Carriers page reuses it; the connection card moved to General.
+* Creates shipments for many orders at once in the background, replacing the old bulk Create Shipments action.
+* Per-carrier fallback prices when live rates fail. Shipping lines name the carrier; amounts accept a decimal comma.
+* Removes the pickup-countries setting and the carrier-account hooks and credential-fields filter.
+
 = 1.9.2 =
 * Hides a carrier that cannot deliver to the address again, as in 1.9.0. In 1.9.1 it showed as an unpriced row.
 * Refreshes delivery prices when a product is removed directly on the checkout page.
@@ -157,12 +163,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 = 1.8.1 =
 * Automatically enables ShipBG in all WooCommerce shipping zones on first connection.
-
-= 1.8.0 =
-* Adds Direx for rates, labels, tracking, and shipment cancellation.
-* Adds international checkout and customs details for cross-border shipments.
-* Improves delivery choices using the customer's real destination and live carrier availability.
-* Fixes store connection when browser security blocks the WordPress authorization handoff.
 
 
 == Upgrade Notice ==
