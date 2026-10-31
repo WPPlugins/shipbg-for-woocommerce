@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.10.0
+Stable tag: 1.10.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,9 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.10.1 =
+* Fixes the block checkout on WooCommerce 11 jumping back from pickup point or locker to address delivery.
+
 = 1.10.0 =
 * New setup wizard connects carriers step by step. The Carriers page reuses it; the connection card moved to General.
 * Creates shipments for many orders at once in the background, replacing the old bulk Create Shipments action.
@@ -160,9 +163,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 = 1.8.2 =
 * Fixes Connect authorization when a site cache interferes with WordPress transient storage, and shows a storage error.
-
-= 1.8.1 =
-* Automatically enables ShipBG in all WooCommerce shipping zones on first connection.
 
 
 == Upgrade Notice ==

@@ -1,6 +1,13 @@
 import { ExperimentalOrderShippingPackages } from '@woocommerce/blocks-checkout';
 import { RadioControl, Spinner } from '@woocommerce/blocks-components';
 import shipbgCartUpdate from './utils/shipbg-cart-update';
+import {
+	carrierOfRate,
+	deliveryTypeOfRate,
+	normalizeDeliveryType,
+	rateIdentity,
+	stripRateInstance,
+} from './utils/shipbg-rate';
 import apiFetch from '@wordpress/api-fetch';
 import { dispatch, select as dataSelect, useSelect } from '@wordpress/data';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
@@ -153,18 +160,11 @@ const pointDetailsText = ( point, view ) =>
 const displayPoints = ( points, view ) =>
 	extend.pickupPoints( points, { surface: SURFACE, view } );
 
-const rateMeta = ( rate, key ) =>
-	( rate?.meta_data || [] ).find( ( entry ) => entry?.key === key )?.value;
-
 const rateSnapshot = ( rate ) => {
-	const rateId = String( rate?.rate_id || '' );
-	const match = stripRateInstance( rateId ).match( /^shipbg_([^_]+)_(.+)$/ );
 	const amount = Number( rate?.price );
 	return extend.optionSnapshot( {
-		id: rateId,
-		carrier: rateMeta( rate, '_shipbg_carrier' ) || match?.[ 1 ] || '',
-		delivery_type:
-			rateMeta( rate, '_shipbg_delivery_type' ) || match?.[ 2 ] || '',
+		id: String( rate?.rate_id || '' ),
+		...rateIdentity( rate ),
 		label: rate?.name,
 		amount: Number.isFinite( amount ) ? amount : null,
 		currency: rate?.currency_code,
@@ -216,42 +216,6 @@ const normalizeAddressFeature = ( feature, index ) => {
 
 const resolvePoints = ( response ) =>
 	Array.isArray( response?.data?.items ) ? response.data.items : [];
-
-const normalizeDeliveryType = ( value ) =>
-	[ 'pickup', 'pickup_point', 'office', 'locker', 'postbox' ].includes(
-		String( value || '' )
-	)
-		? 'pickup_point'
-		: 'address';
-
-const stripRateInstance = ( rateId ) =>
-	String( rateId || '' ).replace( /:\d+$/, '' );
-
-// The rate's own `_shipbg_delivery_type` meta names its delivery type; the id
-// is read only for a rate emitted without that meta.
-const deliveryTypeOfRate = ( rate ) => {
-	const base = stripRateInstance( rate?.rate_id );
-
-	if ( ! base.startsWith( 'shipbg_' ) ) {
-		return '';
-	}
-
-	const metaType = rateMeta( rate, '_shipbg_delivery_type' );
-	if ( metaType ) {
-		return normalizeDeliveryType( metaType );
-	}
-
-	return /_(office|locker|postbox|pickup_point)$/.test( base )
-		? 'pickup_point'
-		: 'address';
-};
-
-const carrierOfRate = ( rate ) =>
-	String(
-		rateMeta( rate, '_shipbg_carrier' ) ||
-			String( rate?.rate_id || '' ).match( /^shipbg_([^_]+)_/ )?.[ 1 ] ||
-			''
-	);
 
 const selectedShipbgRateDeliveryType = ( cartData ) => {
 	const packages = cartData?.shippingRates || [];
@@ -869,6 +833,11 @@ const ShipBGCheckoutBlock = () => {
 	// carrier has one rate per service: the customer's selected rate of that
 	// carrier keeps its service; otherwise the first (backend order) is used.
 	const rateIdForCarrier = ( carrier ) => {
+		// Legacy `shipbg_to_address` / `shipbg_pickup_point` name no carrier;
+		// a point without one must not match them.
+		if ( ! carrier ) {
+			return '';
+		}
 		const cartData = dataSelect( 'wc/store/cart' )?.getCartData?.() || {};
 		const packages = cartData?.shippingRates || [];
 		const rates = ( packages[ 0 ]?.shipping_rates || [] ).filter(
