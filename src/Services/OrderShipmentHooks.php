@@ -54,7 +54,7 @@ final class OrderShipmentHooks {
 			return $veto;
 		}
 
-		Logger::error( sprintf( 'shipbg_order_shipment_preflight returned %s for order %d; expected null or WP_Error, ignored.', get_debug_type( $veto ), $order->get_id() ) );
+		Logger::error( sprintf( 'shipbg_order_shipment_preflight returned %s for order %d; expected null or WP_Error, ignored.', ( is_object( $veto ) ? get_class( $veto ) : gettype( $veto ) ), $order->get_id() ) );
 
 		return null;
 	}

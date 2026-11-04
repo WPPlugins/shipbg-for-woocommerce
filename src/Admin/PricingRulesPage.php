@@ -710,6 +710,12 @@ class PricingRulesPage {
 			'nameRequired'          => __( 'Enter a rule name.', 'shipbg-for-woocommerce' ),
 			'invalidAmount'         => __( 'Enter amounts as a non-negative number with one "." or "," and at most two decimals (e.g. 4.50 or 4,50).', 'shipbg-for-woocommerce' ),
 			'invalidNumber'         => __( 'Enter a non-negative number with one "." or "," and at most six decimals (e.g. 1.5 or 1,5).', 'shipbg-for-woocommerce' ),
+			/* translators: %s: store currency symbol. */
+			'amountInclVat'         => __( 'Price incl. VAT (%s):', 'shipbg-for-woocommerce' ),
+			/* translators: %s: store currency symbol. */
+			'amountOffInclVat'      => __( 'Amount off incl. VAT (%s):', 'shipbg-for-woocommerce' ),
+			/* translators: %s: store currency symbol. */
+			'subsidyInclVat'        => __( 'Amount incl. VAT (%s):', 'shipbg-for-woocommerce' ),
 			'errorLoading'          => __( 'Error loading rules.', 'shipbg-for-woocommerce' ),
 			'errorDeleting'         => __( 'Error deleting rule.', 'shipbg-for-woocommerce' ),
 			'errorReordering'       => __( 'Error saving new order.', 'shipbg-for-woocommerce' ),

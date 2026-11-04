@@ -20,8 +20,10 @@ use ShipBG\WooCommerce\Admin\SenderSettings;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Core\Plugin;
 use ShipBG\WooCommerce\Shipping\CODHandler;
+use ShipBG\WooCommerce\Shipping\InclusiveShippingTax;
 use ShipBG\WooCommerce\Shipping\ServiceSelectionContract;
 use ShipBG\WooCommerce\Shipping\ServiceType;
+use ShipBG\WooCommerce\Shipping\ShipBGMethodId;
 
 /**
  * Order shipment service.
@@ -31,6 +33,15 @@ use ShipBG\WooCommerce\Shipping\ServiceType;
  * @since 1.0.0
  */
 class OrderShipmentService {
+
+	/**
+	 * Order meta: the shipping credit, tax included, ShipBG issued as store
+	 * credit coupons for this order, in minor units. Refund and Credit never
+	 * return more than what is left after it and after earlier refunds.
+	 *
+	 * @var string
+	 */
+	private const SHIPPING_CREDITED_META = '_shipbg_shipping_credited';
 
 	/**
 	 * Sender settings instance.
@@ -160,6 +171,9 @@ class OrderShipmentService {
 		$carrier_meta = isset( $root['courier'] ) && '' !== (string) $root['courier']
 			? sanitize_title( (string) $root['courier'] )
 			: sanitize_title( (string) $order->get_meta( '_shipbg_carrier' ) );
+		if ( 'fallback' === $carrier_meta ) {
+			$carrier_meta = '';
+		}
 
 		$service_type_meta = isset( $root['service_type'] ) && '' !== (string) $root['service_type']
 			? sanitize_text_field( (string) $root['service_type'] )
@@ -329,6 +343,12 @@ class OrderShipmentService {
 				'carrier_options'          => $carrier_options,
 			);
 
+			// A handover point is priced only in the catalogue it was chosen in: name that account.
+			$point_account_id = isset( $form_data['point_account_id'] ) ? sanitize_text_field( (string) $form_data['point_account_id'] ) : '';
+			if ( '' !== $point_account_id ) {
+				$context['carrier_account_id'] = $point_account_id;
+			}
+
 			$client       = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
 			$rate_service = new RateService( $client );
 
@@ -370,7 +390,20 @@ class OrderShipmentService {
 			if ( ServiceSelectionContract::lists_every_service( array( ServiceSelectionContract::VERSION_KEY => $client->last_api_version() ) ) ) {
 				$wanted_service = isset( $root['service_code'] ) && '' !== (string) $root['service_code']
 					? sanitize_text_field( (string) $root['service_code'] )
-					: sanitize_text_field( (string) $order->get_meta( '_shipbg_service_code' ) );
+					: '';
+
+				if ( '' === $wanted_service ) {
+					// The order's saved service belongs to its saved carrier: for another carrier the merchant picks one.
+					if ( sanitize_title( (string) $order->get_meta( '_shipbg_carrier' ) ) !== $carrier_meta ) {
+						return array(
+							'success' => false,
+							/* translators: %s: carrier name. */
+							'error'   => sprintf( __( 'Choose a service for %s, then recalculate.', 'shipbg-for-woocommerce' ), CarrierService::display_name( $carrier_meta ) ),
+							'type'    => 'shipbg_service_required',
+						);
+					}
+					$wanted_service = sanitize_text_field( (string) $order->get_meta( '_shipbg_service_code' ) );
+				}
 			}
 
 			$matched_rate = null;
@@ -398,6 +431,7 @@ class OrderShipmentService {
 				return array(
 					'success' => false,
 					'error'   => self::service_error_message( isset( $result['errors'] ) && is_array( $result['errors'] ) ? $result['errors'] : array(), $wanted_service ),
+					'type'    => 'shipbg_service_not_quoted',
 				);
 			}
 
@@ -417,13 +451,22 @@ class OrderShipmentService {
 				);
 			}
 
-			$selected_rate = self::normalize_selected_rate( $matched_rate );
+			$matched_price = self::selected_rate_price( $matched_rate );
+			if ( null === $matched_price ) {
+				return array(
+					'success' => false,
+					'error'   => __( 'The carrier quote has no valid price. Please recalculate again.', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_rate_invalid',
+				);
+			}
+
+			$selected_rate = self::normalize_selected_rate( $matched_rate, $matched_price );
 
 			// A zero price is only legitimate when THIS quote carries a pricing
 			// rule that produced it. The order's previous snapshot describes the
 			// carrier the merchant is moving away from and must not license a
 			// free rate on the new one.
-			if ( $selected_rate['price'] <= 0 && array() === $selected_rate['applied_rules'] ) {
+			if ( self::is_unexplained_non_positive_price( $selected_rate ) ) {
 				return array(
 					'success' => false,
 					'error'   => __( 'Cannot recalculate to zero rate — no pricing rule applied. Check carrier account configuration.', 'shipbg-for-woocommerce' ),
@@ -437,6 +480,12 @@ class OrderShipmentService {
 					'error'   => __( 'The quote did not identify which carrier account priced it. Reconnect the carrier in ShipBG settings and recalculate.', 'shipbg-for-woocommerce' ),
 					'type'    => 'shipbg_rate_account_missing',
 				);
+			}
+
+			// The backend classified this quote by where the parcel is handed in and where it goes; that
+			// string is what the order keeps. Without one the form's service type stands, as before.
+			if ( isset( $matched_rate['quoted_service_type'] ) && is_string( $matched_rate['quoted_service_type'] ) && '' !== $matched_rate['quoted_service_type'] ) {
+				$service_type_meta = sanitize_text_field( $matched_rate['quoted_service_type'] );
 			}
 
 			$metabox_settings                      = isset( $form_data['raw'] ) && is_array( $form_data['raw'] ) ? $form_data['raw'] : array();
@@ -453,7 +502,10 @@ class OrderShipmentService {
 				'metabox_settings'  => $metabox_settings,
 			);
 
-			$current_shipping = self::get_shipbg_shipping_total_cents( $order );
+			// Everything is compared as the customer pays it: shipping with its tax,
+			// the same way the carrier quote is priced.
+			$paid_line        = self::get_shipbg_shipping_paid( $order );
+			$current_shipping = $paid_line['net'] + array_sum( $paid_line['taxes'] );
 			$price            = $selected_rate['price'];
 
 			if ( $current_shipping > 0 && $price !== $current_shipping ) {
@@ -466,12 +518,16 @@ class OrderShipmentService {
 					600
 				);
 
+				// What Refund and Credit would return for a decrease.
+				$compensation_gross = self::compensation_gross( $order, $current_shipping, $price );
+
 				return array(
 					'success'            => true,
 					'needs_confirmation' => true,
 					'old_price'          => $current_shipping,
 					'new_price'          => $price,
 					'delta'              => $price - $current_shipping,
+					'compensation'       => max( 0, $compensation_gross ),
 					'currency'           => $selected_rate['currency'],
 					'carrier'            => $selected_rate['carrier'],
 					'service_type'       => $service_type_meta,
@@ -483,10 +539,10 @@ class OrderShipmentService {
 
 			$price_unchanged = $current_shipping > 0 && $price === $current_shipping;
 
-			$this->apply_selected_rate( $order, $selected_rate, $selection );
+			$this->apply_selected_rate( $order, $selected_rate, $selection, $price_unchanged );
 
 			if ( ! $price_unchanged ) {
-				$order->calculate_totals();
+				self::recalculate_totals_keeping_goods_tax( $order );
 			}
 
 			$note = self::build_applied_rate_note( $selected_rate, $selection );
@@ -625,10 +681,13 @@ class OrderShipmentService {
 			);
 		}
 
-		delete_transient( $pending_key );
-
-		$selected_rate = isset( $pending_data['selected_rate'] ) && is_array( $pending_data['selected_rate'] )
-			? self::normalize_selected_rate( $pending_data['selected_rate'] )
+		// The stored quote is checked as stored: a missing, negative or
+		// fractional price is refused here, never read as 0.
+		$pending_price = isset( $pending_data['selected_rate'] ) && is_array( $pending_data['selected_rate'] )
+			? self::selected_rate_price( $pending_data['selected_rate'] )
+			: null;
+		$selected_rate = null !== $pending_price
+			? self::normalize_selected_rate( $pending_data['selected_rate'], $pending_price )
 			: null;
 		$selection     = isset( $pending_data['selection'] ) && is_array( $pending_data['selection'] )
 			? $pending_data['selection']
@@ -638,7 +697,7 @@ class OrderShipmentService {
 			null === $selected_rate
 			|| '' === $selected_rate['carrier']
 			|| '' === $selected_rate['account_id']
-			|| $selected_rate['price'] <= 0
+			|| self::is_unexplained_non_positive_price( $selected_rate )
 			|| empty( $selection['service_type'] )
 		) {
 			return array(
@@ -648,32 +707,73 @@ class OrderShipmentService {
 			);
 		}
 
-		$price                    = $selected_rate['price'];
-		$old_shipping_total_cents = self::get_shipbg_shipping_total_cents( $order );
-		$price_delta              = $price - $old_shipping_total_cents;
+		$price      = $selected_rate['price'];
+		$paid_line  = self::get_shipbg_shipping_paid( $order );
+		$paid_gross = $paid_line['net'] + array_sum( $paid_line['taxes'] );
 
-		$this->apply_selected_rate( $order, $selected_rate, $selection );
+		// Refund and Credit return money for a price decrease. Refused before
+		// anything changes, so the pending quote stays usable.
+		$compensates  = in_array( $financial_action, array( 'refund', 'credit' ), true );
+		$compensation = array(
+			'net'   => 0,
+			'taxes' => array(),
+		);
+		if ( $compensates ) {
+			$compensation_gross = self::compensation_gross( $order, $paid_gross, $price );
+			if ( $compensation_gross <= 0 ) {
+				return array(
+					'success' => false,
+					'error'   => __( 'Refund and credit are only possible when the shipping price went down. Choose another action.', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_financial_action_not_applicable',
+				);
+			}
 
-		$this->execute_financial_action( $order, $financial_action, $price_delta );
+			// What the customer paid for the difference, tax included: the
+			// gross difference split into net and tax in the proportion of
+			// what is still unrefunded on the line.
+			$compensation = self::split_compensation( self::get_shipbg_shipping_remaining( $order ), $compensation_gross );
+		}
 
-		$delta_display = Money::format( abs( $price_delta ), $selected_rate['currency'] );
-		$note          = self::build_applied_rate_note( $selected_rate, $selection );
+		// Only "Update order total" moves what the customer pays: the other
+		// actions keep the shipping line at the amount the customer paid and
+		// switch only the carrier, service, account and point.
+		$this->apply_selected_rate( $order, $selected_rate, $selection, 'update_total' !== $financial_action );
+		$order->save();
+
+		$financial_failure = $this->execute_financial_action( $order, $financial_action, $compensation );
+
+		delete_transient( $pending_key );
+
+		$currency = $selected_rate['currency'];
+		$note     = self::build_applied_rate_note( $selected_rate, $selection, 'update_total' !== $financial_action ? $paid_gross : null );
+
+		$compensation_display = Money::format( $compensation['net'] + array_sum( $compensation['taxes'] ), $currency );
 
 		$action_notes = array(
 			'update_total' => __( 'Order totals were updated.', 'shipbg-for-woocommerce' ),
-			'absorb'       => __( 'Merchant absorbed the shipping difference (order totals unchanged).', 'shipbg-for-woocommerce' ),
+			'absorb'       => __( 'Merchant absorbed the shipping difference (order total and shipping line unchanged).', 'shipbg-for-woocommerce' ),
 			/* translators: %s: refund amount with currency. */
-			'refund'       => sprintf( __( 'Automatic refund attempt for %s was triggered.', 'shipbg-for-woocommerce' ), $delta_display ),
+			'refund'       => sprintf( __( 'Shipping difference of %s refunded through the payment method (order total unchanged).', 'shipbg-for-woocommerce' ), $compensation_display ),
 			/* translators: %s: credit amount with currency. */
-			'credit'       => sprintf( __( 'Store credit coupon flow was triggered for %s.', 'shipbg-for-woocommerce' ), $delta_display ),
+			'credit'       => sprintf( __( 'Store credit coupon issued for %s (order total unchanged).', 'shipbg-for-woocommerce' ), $compensation_display ),
 		);
 
-		if ( isset( $action_notes[ $financial_action ] ) ) {
+		if ( null !== $financial_failure ) {
+			$note .= ' ' . __( 'The money was not changed.', 'shipbg-for-woocommerce' );
+		} elseif ( isset( $action_notes[ $financial_action ] ) ) {
 			$note .= ' ' . $action_notes[ $financial_action ];
 		}
 
 		$order->add_order_note( $note );
 		$order->save();
+
+		if ( null !== $financial_failure ) {
+			return array(
+				'success' => false,
+				'error'   => $financial_failure,
+				'type'    => 'shipbg_refund_failed',
+			);
+		}
 
 		return array( 'success' => true );
 	}
@@ -740,20 +840,43 @@ class OrderShipmentService {
 	}
 
 	/**
+	 * The price of a quoted or stored rate in minor units, or null when the rate
+	 * has none: absent, not numeric, negative or fractional. Zero is a price;
+	 * whether it is allowed is decided by the applied pricing rules.
+	 *
+	 * @param array<string, mixed> $rate Rate as returned by RateService::normalize_rates(), or as stored for a pending change.
+	 * @return int|null
+	 */
+	private static function selected_rate_price( array $rate ): ?int {
+		if ( isset( $rate['price'] ) ) {
+			if ( is_int( $rate['price'] ) ) {
+				$price = $rate['price'];
+			} elseif ( is_string( $rate['price'] ) && ctype_digit( $rate['price'] ) ) {
+				$price = (int) $rate['price'];
+			} else {
+				return null;
+			}
+		} elseif ( isset( $rate['rate_amount'] ) && is_numeric( $rate['rate_amount'] ) ) {
+			$price = Money::from_store_amount( $rate['rate_amount'] );
+		} else {
+			return null;
+		}
+
+		return $price >= 0 ? $price : null;
+	}
+
+	/**
 	 * Reduce a normalized `/rates:quote` rate to the canonical selected-rate
 	 * value the whole recalculation flow travels on.
 	 *
-	 * @param array<string, mixed> $rate Rate as returned by RateService::normalize_rates().
+	 * @param array<string, mixed> $rate  Rate as returned by RateService::normalize_rates().
+	 * @param int                  $price Its validated price in minor units, from selected_rate_price().
 	 * @return array{carrier: string, account_id: string, service_code: string, price: int, currency: string, estimated_days: int, applied_rules: array<int, mixed>, rate_source: string}
 	 */
-	private static function normalize_selected_rate( array $rate ): array {
+	private static function normalize_selected_rate( array $rate, int $price ): array {
 		$applied_rules = isset( $rate['applied_rules'] ) && is_array( $rate['applied_rules'] )
 			? array_values( $rate['applied_rules'] )
 			: array();
-
-		$price = isset( $rate['price'] ) && is_numeric( $rate['price'] )
-			? (int) $rate['price']
-			: Money::from_store_amount( isset( $rate['rate_amount'] ) && is_numeric( $rate['rate_amount'] ) ? $rate['rate_amount'] : 0 );
 
 		return array(
 			'carrier'        => isset( $rate['carrier'] ) ? sanitize_title( (string) $rate['carrier'] ) : '',
@@ -775,22 +898,204 @@ class OrderShipmentService {
 	}
 
 	/**
-	 * Sum of the order's ShipBG shipping lines, in minor units.
+	 * A price at or below zero is only legitimate when the quote carries the
+	 * pricing rule that produced it (e.g. free shipping).
+	 *
+	 * @param array{price: int, applied_rules: array<int, mixed>} $selected_rate Normalized selected rate.
+	 * @return bool
+	 */
+	private static function is_unexplained_non_positive_price( array $selected_rate ): bool {
+		return $selected_rate['price'] <= 0 && array() === $selected_rate['applied_rules'];
+	}
+
+	/**
+	 * What the customer paid for the order's ShipBG shipping lines: net amount
+	 * and tax per tax rate id, in minor units.
 	 *
 	 * @param \WC_Order $order WooCommerce order instance.
-	 * @return int
+	 * @return array{net: int, taxes: array<int|string, int>}
 	 */
-	private static function get_shipbg_shipping_total_cents( \WC_Order $order ): int {
-		$total = 0;
+	private static function get_shipbg_shipping_paid( \WC_Order $order ): array {
+		$paid = array(
+			'net'   => 0,
+			'taxes' => array(),
+		);
 
 		foreach ( $order->get_shipping_methods() as $item ) {
-			$mid = (string) $item->get_method_id();
-			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
-				$total += Money::from_store_amount( $item->get_total() );
+			if ( ! ShipBGMethodId::is_shipbg( (string) $item->get_method_id() ) ) {
+				continue;
+			}
+
+			$paid['net'] += Money::from_store_amount( $item->get_total() );
+
+			$taxes = $item->get_taxes();
+			$taxes = isset( $taxes['total'] ) && is_array( $taxes['total'] ) ? $taxes['total'] : array();
+			foreach ( $taxes as $rate_id => $amount ) {
+				if ( '' === (string) $amount ) {
+					continue;
+				}
+				if ( ! isset( $paid['taxes'][ $rate_id ] ) ) {
+					$paid['taxes'][ $rate_id ] = 0;
+				}
+				$paid['taxes'][ $rate_id ] += Money::from_store_amount( $amount );
 			}
 		}
 
-		return $total;
+		return $paid;
+	}
+
+	/**
+	 * What Refund or Credit may still return to the customer for a new price:
+	 * the shipping paid, minus the shipping already refunded in any
+	 * WooCommerce refund of the order (manual ones too, whichever shipping item
+	 * they name), minus the shipping credits ShipBG already issued, minus the
+	 * new price. Zero or less means nothing is left to return.
+	 *
+	 * @param \WC_Order $order      WooCommerce order instance.
+	 * @param int       $paid_gross Shipping paid with its tax, minor units.
+	 * @param int       $price      New price, tax included, minor units.
+	 * @return int Minor units; not clamped.
+	 */
+	private static function compensation_gross( \WC_Order $order, int $paid_gross, int $price ): int {
+		$refunded = 0;
+		foreach ( $order->get_refunds() as $refund ) {
+			foreach ( $refund->get_items( 'shipping' ) as $item ) {
+				$refunded += abs( Money::from_store_sum( $item->get_total(), $item->get_total_tax() ) );
+			}
+		}
+
+		$credited = (int) $order->get_meta( self::SHIPPING_CREDITED_META );
+
+		return $paid_gross - $refunded - $credited - $price;
+	}
+
+	/**
+	 * What of the ShipBG shipping lines is still unrefunded: net amount and tax
+	 * per tax rate id, in minor units. Every WooCommerce refund counts, manual
+	 * ones too. A component refunded beyond what was paid counts as zero.
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 * @return array{net: int, taxes: array<int|string, int>}
+	 */
+	private static function get_shipbg_shipping_remaining( \WC_Order $order ): array {
+		$remaining = array(
+			'net'   => 0,
+			'taxes' => array(),
+		);
+
+		foreach ( $order->get_shipping_methods() as $item_id => $item ) {
+			if ( ! ShipBGMethodId::is_shipbg( (string) $item->get_method_id() ) ) {
+				continue;
+			}
+
+			$remaining['net'] += max( 0, Money::from_store_amount( $item->get_total() ) - Money::from_store_amount( $order->get_total_refunded_for_item( $item_id, 'shipping' ) ) );
+
+			$taxes = $item->get_taxes();
+			$taxes = isset( $taxes['total'] ) && is_array( $taxes['total'] ) ? $taxes['total'] : array();
+			foreach ( $taxes as $rate_id => $amount ) {
+				if ( '' === (string) $amount ) {
+					continue;
+				}
+				if ( ! isset( $remaining['taxes'][ $rate_id ] ) ) {
+					$remaining['taxes'][ $rate_id ] = 0;
+				}
+				$remaining['taxes'][ $rate_id ] += max( 0, Money::from_store_amount( $amount ) - Money::from_store_amount( $order->get_tax_refunded_for_item( $item_id, $rate_id, 'shipping' ) ) );
+			}
+		}
+
+		return $remaining;
+	}
+
+	/**
+	 * Split a gross amount of the unrefunded shipping charge into net and tax
+	 * per tax rate id, in the proportion of what is still unrefunded. Each
+	 * component gets the floor of its exact share; the units left over go one
+	 * each to the components with the largest remainders. No component exceeds
+	 * what remains of it, and the parts add up to the amount exactly.
+	 *
+	 * @param array{net: int, taxes: array<int|string, int>} $remaining Unrefunded shipping line.
+	 * @param int                                            $gross     Gross amount to split, minor units, positive and at most the unrefunded gross.
+	 * @return array{net: int, taxes: array<int|string, int>}
+	 */
+	private static function split_compensation( array $remaining, int $gross ): array {
+		$components = array( 'net' => $remaining['net'] );
+		foreach ( $remaining['taxes'] as $rate_id => $amount ) {
+			$components[ 'tax:' . $rate_id ] = $amount;
+		}
+
+		$total = array_sum( $components );
+		$parts = array();
+		$rest  = array();
+		foreach ( $components as $key => $amount ) {
+			$parts[ $key ] = intdiv( $gross * $amount, $total );
+			$rest[ $key ]  = ( $gross * $amount ) % $total;
+		}
+
+		$left = $gross - array_sum( $parts );
+		arsort( $rest );
+		foreach ( array_keys( $rest ) as $key ) {
+			if ( $left <= 0 ) {
+				break;
+			}
+			if ( $rest[ $key ] > 0 ) {
+				++$parts[ $key ];
+				--$left;
+			}
+		}
+
+		$taxes = array();
+		foreach ( $remaining['taxes'] as $rate_id => $amount ) {
+			$taxes[ $rate_id ] = $parts[ 'tax:' . $rate_id ];
+		}
+
+		return array(
+			'net'   => $parts['net'],
+			'taxes' => $taxes,
+		);
+	}
+
+	/**
+	 * Shipping tax rates of the order: its own tax location, shipping tax class
+	 * and the taxable status of the shipping line, not the admin's cart session.
+	 *
+	 * @param \WC_Order               $order WooCommerce order instance.
+	 * @param \WC_Order_Item_Shipping $item  The shipping line the rate applies to.
+	 * @return array<int|string, array<string, mixed>> Rates as `WC_Tax::find_shipping_rates()` returns them; empty when the line is not taxed.
+	 */
+	private static function order_shipping_tax_rates( \WC_Order $order, \WC_Order_Item_Shipping $item ): array {
+		if ( ! wc_tax_enabled() || 'taxable' !== $item->get_tax_status() ) {
+			return array();
+		}
+
+		// WooCommerce's own rule for a calculated order (`WC_Abstract_Order::calculate_taxes()`).
+		if ( apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $order->get_meta( 'is_vat_exempt' ), $order ) ) {
+			return array();
+		}
+
+		$tax_class = get_option( 'woocommerce_shipping_tax_class' );
+		if ( 'inherit' === $tax_class ) {
+			$found     = array_intersect( array_merge( array( '' ), \WC_Tax::get_tax_class_slugs() ), $order->get_items_tax_classes() );
+			$tax_class = count( $found ) ? current( $found ) : false;
+		}
+		if ( false === $tax_class ) {
+			return array();
+		}
+
+		return \WC_Tax::find_shipping_rates( array_merge( $order->get_taxable_location(), array( 'tax_class' => $tax_class ) ) );
+	}
+
+	/**
+	 * Bring the order's shipping tax and total up to date after the shipping
+	 * line changed, without recalculating the tax of the goods: the shipping
+	 * line already carries its exact tax, and the order total moves by exactly
+	 * the change of what the customer pays for shipping.
+	 *
+	 * @param \WC_Order $order WooCommerce order instance.
+	 * @return void
+	 */
+	private static function recalculate_totals_keeping_goods_tax( \WC_Order $order ): void {
+		$order->update_taxes();
+		$order->calculate_totals( false );
 	}
 
 	/**
@@ -885,7 +1190,7 @@ class OrderShipmentService {
 		}
 
 		/* translators: %s: PHP class of the error, e.g. TypeError. */
-		return sprintf( __( 'Unexpected error (%s).', 'shipbg-for-woocommerce' ), get_debug_type( $e ) );
+		return sprintf( __( 'Unexpected error (%s).', 'shipbg-for-woocommerce' ), get_class( $e ) );
 	}
 
 	/**
@@ -955,28 +1260,29 @@ class OrderShipmentService {
 	 * @param \WC_Order                                                                                                                                                                  $order         WooCommerce order instance.
 	 * @param array{carrier: string, account_id: string, service_code: string, price: int, currency: string, estimated_days: int, applied_rules: array<int, mixed>, rate_source: string} $selected_rate Canonical selected rate.
 	 * @param array<string, mixed>                                                                                                                                                       $selection     Metabox selection context.
+	 * @param bool                                                                                                                                                                       $keep_paid_line Whether the shipping line stays as the customer paid it, net and tax; otherwise it carries the rate price, tax included, split with the order's own shipping tax rates.
 	 * @return void
 	 */
-	private function apply_selected_rate( \WC_Order $order, array $selected_rate, array $selection ): void {
+	private function apply_selected_rate( \WC_Order $order, array $selected_rate, array $selection, bool $keep_paid_line ): void {
 		$service_type      = isset( $selection['service_type'] ) ? sanitize_text_field( (string) $selection['service_type'] ) : '';
 		$is_pickup         = 'pickup' === ( isset( $selection['rate_type'] ) ? sanitize_key( (string) $selection['rate_type'] ) : 'home' );
 		$pickup_point_id   = $is_pickup && isset( $selection['pickup_point_id'] ) ? sanitize_text_field( (string) $selection['pickup_point_id'] ) : '';
 		$pickup_point_name = $is_pickup && isset( $selection['pickup_point_name'] ) ? sanitize_text_field( (string) $selection['pickup_point_name'] ) : '';
 
 		// Read before the line and the order's choice are replaced below.
-		$previous_title = '';
-		$previous_line  = null;
+		$previous_title    = '';
+		$previous_instance = 0;
+		$paid_line         = self::get_shipbg_shipping_paid( $order );
+		// The first ShipBG line is reused so its item ID stays: WooCommerce
+		// refunds reference the shipping item by ID. Only extra lines go.
+		$shipping_item = null;
 		foreach ( $order->get_shipping_methods() as $item_id => $item ) {
-			$mid = (string) $item->get_method_id();
-			if ( 'shipbg' === $mid || 0 === strpos( $mid, 'shipbg_' ) ) {
-				if ( '' === $previous_title ) {
-					$previous_title = (string) $item->get_method_title();
-				}
-				if ( null === $previous_line ) {
-					$previous_line = array(
-						'total' => Money::from_store_amount( $item->get_total() ),
-						'taxes' => $item->get_taxes(),
-					);
+			if ( ShipBGMethodId::is_shipbg( (string) $item->get_method_id() ) ) {
+				if ( null === $shipping_item ) {
+					$shipping_item     = $item;
+					$previous_title    = (string) $item->get_method_title();
+					$previous_instance = (int) $item->get_instance_id();
+					continue;
 				}
 				$order->remove_item( $item_id );
 			}
@@ -985,7 +1291,21 @@ class OrderShipmentService {
 			&& (string) $order->get_meta( '_shipbg_service_type' ) === $service_type
 			&& (string) $order->get_meta( '_shipbg_pickup_point_id' ) === $pickup_point_id;
 
-		$shipping_item = new \WC_Order_Item_Shipping();
+		$is_new_item = null === $shipping_item;
+		if ( $is_new_item ) {
+			$shipping_item = new \WC_Order_Item_Shipping();
+		} else {
+			// Nothing ShipBG wrote earlier may survive: a pickup point after a
+			// switch to address delivery, another carrier's service. WooCommerce's
+			// own and foreign meta (the "Items" list) stays.
+			$shipbg_item_keys = array( 'carrier', 'carrier_account_id', 'service_type', 'service_code', 'estimated_days', 'currency', 'pickup_point_id', 'pickup_point_name' );
+			foreach ( $shipping_item->get_meta_data() as $meta ) {
+				$key = (string) $meta->key;
+				if ( 0 === strpos( $key, '_shipbg_' ) || in_array( $key, $shipbg_item_keys, true ) ) {
+					$shipping_item->delete_meta_data( $key );
+				}
+			}
+		}
 		$shipping_item->set_method_id( $is_pickup ? 'shipbg_pickup_point' : 'shipbg_to_address' );
 		// A recalculation that changes only the price keeps the checkout's name
 		// for the line, the wording on the order page, in emails and on invoices.
@@ -994,13 +1314,25 @@ class OrderShipmentService {
 		$shipping_item->set_method_title(
 			$same_choice && '' !== $previous_title ? $previous_title : CarrierService::display_name( $selected_rate['carrier'] )
 		);
-		$shipping_item->set_total( Money::to_decimal( $selected_rate['price'] ) );
-		// The same price keeps the tax WooCommerce charged on it. The order's
-		// totals are not recalculated for an unchanged price, so a line without
-		// its tax would no longer add up to the order total.
-		if ( null !== $previous_line && $previous_line['total'] === $selected_rate['price'] && is_array( $previous_line['taxes'] ) ) {
-			$shipping_item->set_taxes( $previous_line['taxes'] );
+		// The method instance carries the line's taxable status.
+		$shipping_item->set_instance_id( $previous_instance );
+		if ( $keep_paid_line ) {
+			$line_cost  = Money::to_decimal( $paid_line['net'] );
+			$line_taxes = array_map( array( Money::class, 'to_decimal' ), $paid_line['taxes'] );
+		} else {
+			// The price includes VAT: the line's cost is the price without the
+			// VAT of the order's own tax location, so cost + tax is the price.
+			$split      = InclusiveShippingTax::split_with_rates( $selected_rate['price'], self::order_shipping_tax_rates( $order, $shipping_item ) );
+			$line_cost  = $split['cost'];
+			$line_taxes = array_map(
+				static function ( float $tax ): string {
+					return Money::to_decimal( (int) round( $tax * 100 ) );
+				},
+				$split['taxes']
+			);
 		}
+		$shipping_item->set_total( $line_cost );
+		$shipping_item->set_taxes( array() !== $line_taxes ? array( 'total' => $line_taxes ) : false );
 		$shipping_item->add_meta_data( 'carrier', $selected_rate['carrier'] );
 		$shipping_item->add_meta_data( 'carrier_account_id', $selected_rate['account_id'] );
 		$shipping_item->add_meta_data( 'service_type', $service_type );
@@ -1046,7 +1378,9 @@ class OrderShipmentService {
 			$order->delete_meta_data( '_shipbg_service_name' );
 		}
 
-		$order->add_item( $shipping_item );
+		if ( $is_new_item ) {
+			$order->add_item( $shipping_item );
+		}
 
 		$order->update_meta_data( '_shipbg_carrier', $selected_rate['carrier'] );
 		$order->update_meta_data( '_shipbg_carrier_account_id', $selected_rate['account_id'] );
@@ -1069,18 +1403,30 @@ class OrderShipmentService {
 	 *
 	 * @param array{carrier: string, account_id: string, service_code: string, price: int, currency: string, estimated_days: int, applied_rules: array<int, mixed>, rate_source: string} $selected_rate Canonical selected rate.
 	 * @param array<string, mixed>                                                                                                                                                       $selection     Metabox selection context.
+	 * @param int|null                                                                                                                                                                   $kept_charge_cents Shipping charge the customer paid and keeps, in minor units; null when the line takes the new price.
 	 * @return string
 	 */
-	private static function build_applied_rate_note( array $selected_rate, array $selection ): string {
+	private static function build_applied_rate_note( array $selected_rate, array $selection, ?int $kept_charge_cents = null ): string {
 		$service_type = isset( $selection['service_type'] ) ? (string) $selection['service_type'] : '';
 
-		$note = sprintf(
-			/* translators: 1: carrier name. 2: service type. 3: price with currency. */
-			__( 'ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s).', 'shipbg-for-woocommerce' ),
-			ucfirst( $selected_rate['carrier'] ),
-			str_replace( '_', ' ', $service_type ),
-			Money::format( $selected_rate['price'], $selected_rate['currency'] )
-		);
+		if ( null === $kept_charge_cents ) {
+			$note = sprintf(
+				/* translators: 1: carrier name. 2: service type. 3: price with currency. */
+				__( 'ShipBG: Recalculated and applied shipping rate — %1$s %2$s (%3$s).', 'shipbg-for-woocommerce' ),
+				ucfirst( $selected_rate['carrier'] ),
+				str_replace( '_', ' ', $service_type ),
+				Money::format( $selected_rate['price'], $selected_rate['currency'] )
+			);
+		} else {
+			$note = sprintf(
+				/* translators: 1: carrier name. 2: service type. 3: carrier rate with currency. 4: shipping charge the customer paid, with currency. */
+				__( 'ShipBG: Carrier and service changed with the carrier rate — %1$s %2$s (carrier rate %3$s). The customer\'s shipping charge stays at the paid amount (%4$s).', 'shipbg-for-woocommerce' ),
+				ucfirst( $selected_rate['carrier'] ),
+				str_replace( '_', ' ', $service_type ),
+				Money::format( $selected_rate['price'], $selected_rate['currency'] ),
+				Money::format( $kept_charge_cents, $selected_rate['currency'] )
+			);
+		}
 
 		$pickup_point_name = isset( $selection['pickup_point_name'] ) ? (string) $selection['pickup_point_name'] : '';
 		if ( 'pickup' === ( isset( $selection['rate_type'] ) ? (string) $selection['rate_type'] : '' ) && '' !== $pickup_point_name ) {
@@ -1097,25 +1443,30 @@ class OrderShipmentService {
 	/**
 	 * Execute the selected financial action after applying a new shipping rate.
 	 *
-	 * @param \WC_Order $order              WooCommerce order instance.
-	 * @param string    $action             Selected financial action.
-	 * @param int       $price_delta_cents  Difference between new and old shipping amount in cents.
-	 * @return void
+	 * Only "update_total" changes what the customer pays. "refund" and "credit"
+	 * return what the customer paid for the price decrease, tax included; the
+	 * order total and the shipping line stay as paid.
+	 *
+	 * @param \WC_Order                                      $order              WooCommerce order instance, saved with the new shipping line.
+	 * @param string                                         $action             Selected financial action.
+	 * @param array{net: int, taxes: array<int|string, int>} $compensation What the customer paid for the price decrease (net and tax per rate id, minor units); empty for actions that return nothing.
+	 * @return string|null Merchant-facing failure when the money could not be returned, null otherwise.
 	 */
-	private function execute_financial_action( \WC_Order $order, string $action, int $price_delta_cents ): void {
-		$delta_amount = Money::to_decimal( abs( $price_delta_cents ) );
+	private function execute_financial_action( \WC_Order $order, string $action, array $compensation ): ?string {
+		$delta_amount = Money::to_decimal( $compensation['net'] + array_sum( $compensation['taxes'] ) );
 
 		switch ( $action ) {
 			case 'update_total':
-				$order->calculate_totals();
-				break;
-
-			case 'absorb':
-				break;
+				self::recalculate_totals_keeping_goods_tax( $order );
+				return null;
 
 			case 'refund':
-				if ( $price_delta_cents >= 0 ) {
-					break;
+				$shipping_item_id = 0;
+				foreach ( $order->get_shipping_methods() as $item_id => $item ) {
+					if ( ShipBGMethodId::is_shipbg( (string) $item->get_method_id() ) ) {
+						$shipping_item_id = (int) $item_id;
+						break;
+					}
 				}
 
 				$refund = wc_create_refund(
@@ -1123,6 +1474,12 @@ class OrderShipmentService {
 						'amount'         => $delta_amount,
 						'reason'         => __( 'Shipping rate adjustment', 'shipbg-for-woocommerce' ),
 						'order_id'       => $order->get_id(),
+						'line_items'     => array(
+							$shipping_item_id => array(
+								'refund_total' => Money::to_decimal( $compensation['net'] ),
+								'refund_tax'   => array_map( array( Money::class, 'to_decimal' ), $compensation['taxes'] ),
+							),
+						),
 						'refund_payment' => true,
 					)
 				);
@@ -1136,16 +1493,18 @@ class OrderShipmentService {
 							$refund->get_error_message()
 						)
 					);
+
+					return sprintf(
+						/* translators: 1: refund amount with currency. 2: error message returned by the gateway. */
+						__( 'The new shipping rate was applied, but the automatic refund of %1$s failed: %2$s. Please refund manually.', 'shipbg-for-woocommerce' ),
+						html_entity_decode( wp_strip_all_tags( wc_price( $delta_amount ) ), ENT_QUOTES, 'UTF-8' ),
+						$refund->get_error_message()
+					);
 				}
 
-				$order->calculate_totals();
-				break;
+				return null;
 
 			case 'credit':
-				if ( $price_delta_cents >= 0 ) {
-					break;
-				}
-
 				$coupon_code = 'shipbg-credit-' . $order->get_id() . '-' . wp_generate_password( 6, false );
 				$coupon      = new \WC_Coupon();
 				$coupon->set_code( $coupon_code );
@@ -1157,6 +1516,7 @@ class OrderShipmentService {
 				$coupon->save();
 
 				$order->update_meta_data( '_shipbg_credit_coupon', $coupon_code );
+				$order->update_meta_data( self::SHIPPING_CREDITED_META, (string) ( (int) $order->get_meta( self::SHIPPING_CREDITED_META ) + $compensation['net'] + array_sum( $compensation['taxes'] ) ) );
 				$order->add_order_note(
 					sprintf(
 						/* translators: 1: generated coupon code. 2: coupon amount with currency. */
@@ -1166,9 +1526,10 @@ class OrderShipmentService {
 					)
 				);
 
-				$order->calculate_totals();
-				break;
+				return null;
 		}
+
+		return null;
 	}
 
 	/**
@@ -1231,9 +1592,25 @@ class OrderShipmentService {
 		$parcel  = isset( $form_data['parcel'] ) && is_array( $form_data['parcel'] ) ? $form_data['parcel'] : array();
 		$options = isset( $form_data['options'] ) && is_array( $form_data['options'] ) ? $form_data['options'] : array();
 
-		$carrier_meta      = sanitize_title( (string) $order->get_meta( '_shipbg_carrier' ) );
-		$service_type_meta = sanitize_text_field( (string) $order->get_meta( '_shipbg_service_type' ) );
-		$service_code_meta = sanitize_text_field( (string) $order->get_meta( '_shipbg_service_code' ) );
+		// Carrier meta on an order shipped with another method is a leftover,
+		// not the customer's choice: never ship it through ShipBG.
+		if ( ! ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'Add a ShipBG shipping method to this order to manage shipments.', 'shipbg-for-woocommerce' ),
+			);
+		}
+
+		$stored_carrier    = sanitize_title( (string) $order->get_meta( '_shipbg_carrier' ) );
+		$carrier_meta      = isset( $root['courier'] ) && '' !== (string) $root['courier']
+			? sanitize_title( (string) $root['courier'] )
+			: $stored_carrier;
+		$service_type_meta = isset( $root['service_type'] ) && '' !== (string) $root['service_type']
+			? sanitize_text_field( (string) $root['service_type'] )
+			: sanitize_text_field( (string) $order->get_meta( '_shipbg_service_type' ) );
+		$service_code_meta = isset( $root['service_code'] ) && '' !== (string) $root['service_code']
+			? sanitize_text_field( (string) $root['service_code'] )
+			: sanitize_text_field( (string) $order->get_meta( '_shipbg_service_code' ) );
 
 		if ( '' === $carrier_meta || '' === $service_type_meta ) {
 			return array(
@@ -1252,7 +1629,8 @@ class OrderShipmentService {
 			$overrides['service_code'] = $service_code_meta;
 		}
 
-		$carrier_account_id = sanitize_text_field( (string) $order->get_meta( '_shipbg_carrier_account_id' ) );
+		// The stored account belongs to the stored carrier only.
+		$carrier_account_id = $carrier_meta === $stored_carrier ? sanitize_text_field( (string) $order->get_meta( '_shipbg_carrier_account_id' ) ) : '';
 		if ( '' !== $carrier_account_id ) {
 			$overrides['carrier_account_id'] = $carrier_account_id;
 		}
@@ -1305,10 +1683,33 @@ class OrderShipmentService {
 			$overrides['note'] = sanitize_text_field( (string) $options['note'] );
 		}
 
-		$pickup_point_id = sanitize_text_field( (string) $order->get_meta( '_shipbg_pickup_point_id' ) );
+		// A submitted box states its point, including "none": an office or
+		// locker service books the shown point or is refused, a home service
+		// books no point. A caller without a box (orders list, bulk, batch)
+		// states nothing and gets the point stored on the order.
+		$box_submitted = array() !== $root;
+		if ( $box_submitted ) {
+			$pickup_point_id = isset( $root['pickup_point_id'] ) ? sanitize_text_field( (string) $root['pickup_point_id'] ) : '';
+			if ( '' === $pickup_point_id && in_array( $service_type_meta, array( 'door_to_office', 'office_to_office' ), true ) ) {
+				return array(
+					'success' => false,
+					'error'   => __( 'Pickup point is required for this service type', 'shipbg-for-woocommerce' ),
+					'type'    => 'shipbg_pickup_point_required',
+				);
+			}
+			if ( ! in_array( $service_type_meta, array( 'door_to_office', 'office_to_office' ), true ) ) {
+				$pickup_point_id = '';
+			}
+			$overrides['pickup_point_id'] = $pickup_point_id;
+		} else {
+			$pickup_point_id = self::resolve_pickup_point_id( $order, $root );
+			if ( '' !== $pickup_point_id ) {
+				$overrides['pickup_point_id'] = $pickup_point_id;
+			}
+		}
 		if ( '' !== $pickup_point_id ) {
-			$overrides['pickup_point_id']   = $pickup_point_id;
-			$overrides['pickup_point_name'] = sanitize_text_field( (string) $order->get_meta( '_shipbg_pickup_point_name' ) );
+			$posted_name                    = isset( $root['pickup_point_name'] ) ? (string) $root['pickup_point_name'] : '';
+			$overrides['pickup_point_name'] = sanitize_text_field( '' !== $posted_name ? $posted_name : (string) $order->get_meta( '_shipbg_pickup_point_name' ) );
 		}
 
 		$carrier_options = isset( $form_data['carrier_options'] ) && is_array( $form_data['carrier_options'] )
@@ -1782,20 +2183,11 @@ class OrderShipmentService {
 			return null;
 		}
 
-		$total_weight = 0.0;
-		foreach ( $order->get_items() as $item ) {
-			$product = $item->get_product();
-			if ( $product && $product->get_weight() ) {
-				$total_weight += (float) $product->get_weight() * (int) $item->get_quantity();
-			}
-		}
-
-		if ( $total_weight <= 0 ) {
-			$total_weight = 1.0;
-		}
+		// The same parcel weight the metabox prefill and shipment creation use.
+		$measured = ( new ParcelCalculator() )->for_order( $order );
 
 		return array(
-			'weight'         => round( $total_weight, 2 ),
+			'weight'         => $measured['weight'],
 			'shipping_total' => round( (float) $order->get_shipping_total(), 2 ),
 			'declared_value' => Money::to_merchant_display( Money::to_decimal( Money::from_store_amount( $order->get_subtotal() ) ) ),
 		);

@@ -21,6 +21,7 @@ use ShipBG\WooCommerce\Admin\CarrierRoutingPage;
 use ShipBG\WooCommerce\Services\AiKeyCrypto;
 use ShipBG\WooCommerce\Services\AuthService;
 use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\ParcelCalculator;
 use ShipBG\WooCommerce\Shipping\FallbackRateCarriers;
 
 // If this file is called directly, abort.
@@ -244,7 +245,7 @@ class Settings extends \WC_Settings_Page {
 				}
 				$fields[] = $toggle;
 				$fields[] = array(
-					'title'             => $is_pickup ? __( 'Pickup price', 'shipbg-for-woocommerce' ) : __( 'Price', 'shipbg-for-woocommerce' ),
+					'title'             => $is_pickup ? __( 'Pickup price incl. VAT', 'shipbg-for-woocommerce' ) : __( 'Price incl. VAT', 'shipbg-for-woocommerce' ),
 					'type'              => 'text',
 					'id'                => FallbackRateCarriers::amount_option( $slug, $delivery_type ),
 					'default'           => '',
@@ -350,7 +351,7 @@ class Settings extends \WC_Settings_Page {
 						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
 						'id'                => 'shipbg_default_weight',
 						'type'              => 'text',
-						'default'           => '1',
+						'default'           => ParcelCalculator::DEFAULTS['shipbg_default_weight'],
 						'custom_attributes' => array(
 							'inputmode'    => 'decimal',
 							'autocomplete' => 'off',
@@ -367,7 +368,7 @@ class Settings extends \WC_Settings_Page {
 						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
 						'id'                => 'shipbg_default_length',
 						'type'              => 'text',
-						'default'           => '20',
+						'default'           => ParcelCalculator::DEFAULTS['shipbg_default_length'],
 						'custom_attributes' => array(
 							'inputmode'    => 'decimal',
 							'autocomplete' => 'off',
@@ -384,7 +385,7 @@ class Settings extends \WC_Settings_Page {
 						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
 						'id'                => 'shipbg_default_width',
 						'type'              => 'text',
-						'default'           => '15',
+						'default'           => ParcelCalculator::DEFAULTS['shipbg_default_width'],
 						'custom_attributes' => array(
 							'inputmode'    => 'decimal',
 							'autocomplete' => 'off',
@@ -401,7 +402,7 @@ class Settings extends \WC_Settings_Page {
 						'desc'              => __( 'Per product.', 'shipbg-for-woocommerce' ),
 						'id'                => 'shipbg_default_height',
 						'type'              => 'text',
-						'default'           => '10',
+						'default'           => ParcelCalculator::DEFAULTS['shipbg_default_height'],
 						'custom_attributes' => array(
 							'inputmode'    => 'decimal',
 							'autocomplete' => 'off',
@@ -826,6 +827,7 @@ class Settings extends \WC_Settings_Page {
 				$shop_currency
 			)
 		);
+		echo ' ' . esc_html__( 'Prices include VAT; it is not added on top at checkout.', 'shipbg-for-woocommerce' );
 		echo '</p>';
 
 		foreach ( $carriers as $slug => $delivery_types ) {
@@ -910,7 +912,7 @@ class Settings extends \WC_Settings_Page {
 		echo '</label>';
 
 		echo '<label class="shipbg-fallback-row__price">';
-		echo esc_html__( 'Price', 'shipbg-for-woocommerce' ) . ' ';
+		echo esc_html__( 'Price incl. VAT', 'shipbg-for-woocommerce' ) . ' ';
 		echo '<span class="screen-reader-text">' . esc_html( $title ) . '</span>';
 		echo '<input type="text" class="shipbg-fallback-price" name="' . esc_attr( $amount_id ) . '" value="' . esc_attr( Money::to_merchant_display( $amount ) ) . '" ';
 		echo 'inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0.00"' . disabled( $enabled, false, false ) . ' />';

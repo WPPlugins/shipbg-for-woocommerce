@@ -40,7 +40,6 @@ class OrderBulkActions {
 	public function init_hooks(): void {
 		add_filter( 'bulk_actions-woocommerce_page_wc-orders', array( $this, 'register_bulk_actions' ) );
 		add_filter( 'handle_bulk_actions-woocommerce_page_wc-orders', array( $this, 'handle_bulk_action' ), 10, 3 );
-		add_action( 'woocommerce_order_list_table_extra_tablenav', array( $this, 'render_pickup_button' ), 10, 2 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
 		add_action( 'admin_notices', array( $this, 'render_bulk_notices' ) );
 		add_action( 'admin_footer', array( $this, 'render_row_error_modal_template' ) );
@@ -161,27 +160,6 @@ class OrderBulkActions {
 	}
 
 	/**
-	 * Render the "Request Courier Pickup" button above the orders table.
-	 *
-	 * @param string $order_type Order type.
-	 * @param string $which      Top or bottom.
-	 */
-	public function render_pickup_button( string $order_type, string $which ): void {
-		if ( 'top' !== $which || 'shop_order' !== $order_type ) {
-			return;
-		}
-
-		echo '<span class="shipbg-order-toolbar-actions">';
-		printf(
-			'<button type="button" class="button" id="shipbg-request-pickup" style="margin-left:6px;" title="%s"><span class="dashicons dashicons-car" style="vertical-align:middle;font-size:15px;width:15px;height:15px;line-height:15px;margin-right:3px;"></span>%s</button>',
-			esc_attr__( 'Request carrier pickup for all shipments with generated labels', 'shipbg-for-woocommerce' ),
-			esc_html__( 'Request Pickup', 'shipbg-for-woocommerce' )
-		);
-		do_action( 'shipbg_after_pickup_button' );
-		echo '</span>';
-	}
-
-	/**
 	 * Display admin notices for bulk operation results.
 	 *
 	 * @return void
@@ -268,9 +246,6 @@ class OrderBulkActions {
 				'i18n'    => array(
 					'creating'             => __( 'Creating shipments...', 'shipbg-for-woocommerce' ),
 					'cancelling'           => __( 'Cancelling shipments...', 'shipbg-for-woocommerce' ),
-					'pickupRequested'      => __( 'Courier pickup requested successfully.', 'shipbg-for-woocommerce' ),
-					'pickupFailed'         => __( 'Failed to request courier pickup.', 'shipbg-for-woocommerce' ),
-					'pickupConfirm'        => __( 'Request courier pickup for all shipments with generated labels?', 'shipbg-for-woocommerce' ),
 					'cancelConfirm'        => __( 'Cancel the selected shipments? This cannot be undone.', 'shipbg-for-woocommerce' ),
 					'cancelDone'           => __( 'Shipments cancelled. Reloading...', 'shipbg-for-woocommerce' ),
 					'error'                => __( 'An error occurred.', 'shipbg-for-woocommerce' ),

@@ -674,6 +674,26 @@
 		}
 	}
 
+	// An office or locker belongs to the delivery locality it was chosen in.
+	// The tracker (utils/pickup-locality.js) holds the rule; this checkout keeps
+	// no home selection in these inputs, so clearing the point is all it does.
+	const pickupLocality = window.ShipBGPickupLocality.create( {
+		readLocality() {
+			return {
+				city: deliveryField( 'city' ).val(),
+				postcode: deliveryField( 'postcode' ).val(),
+			};
+		},
+		readPoint() {
+			return String(
+				$( 'input[name="shipbg_pickup_point_id"]' ).first().val() || ''
+			);
+		},
+		clear() {
+			clearPickupSelection( 'address_changed' );
+		},
+	} );
+
 	function applyPickupPointSelection( point ) {
 		const $form = $( 'form.checkout, form.woocommerce-checkout' ).first();
 		if ( ! $form.length || ! point ) {
@@ -708,6 +728,7 @@
 		$form
 			.find( 'input[name="shipbg_carrier_point_id"]' )
 			.val( carrierPointId );
+		pickupLocality.bind();
 
 		$( 'body' ).trigger( 'update_checkout' );
 	}
@@ -1215,7 +1236,18 @@
 		}
 	);
 
+	// An office or locker belongs to the city it was chosen in. Checked before
+	// WooCommerce serializes the form (its update_checkout handler waits on a
+	// timer) and before the submit (checkout_place_order, fired with
+	// triggerHandler, so the form itself is bound).
+	$document.on( 'update_checkout', pickupLocality.drop );
 	$document.ready( function () {
+		pickupLocality.bind();
+		$( 'form.checkout, form.woocommerce-checkout' )
+			.first()
+			.on( 'checkout_place_order', function () {
+				pickupLocality.drop();
+			} );
 		observeReviewForStrayShippingList();
 		announceOptions();
 		relocatePicker();
@@ -1262,6 +1294,13 @@
 	} );
 
 	$document.on( 'updated_checkout', function () {
+		// The delivery locality changed after the request that rendered this
+		// fragment was sent: its point belongs to the old locality.
+		if ( pickupLocality.isStale() ) {
+			pickupLocality.clear();
+		} else {
+			pickupLocality.bindRendered();
+		}
 		stopShippingMethodsLoading();
 		relocatePicker();
 		relocateAddressFieldsBelowPicker();

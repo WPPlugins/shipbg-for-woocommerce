@@ -39,6 +39,7 @@ use ShipBG\WooCommerce\API\Endpoints\CarriersEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderBatchesEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ConciergeEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderAddressEndpoint;
+use ShipBG\WooCommerce\API\Endpoints\ShipmentFieldOptionsEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ReturnEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\OrderShipmentsEndpoint;
 use ShipBG\WooCommerce\API\Endpoints\ConnectCallbackEndpoint;
@@ -551,6 +552,7 @@ class Plugin {
 		}
 
 		$endpoints[] = new OrderAddressEndpoint( $order_address_service );
+		$endpoints[] = new ShipmentFieldOptionsEndpoint();
 
 		foreach ( $endpoints as $endpoint ) {
 			$endpoint->register_routes();

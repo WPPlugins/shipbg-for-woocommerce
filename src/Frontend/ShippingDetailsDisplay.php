@@ -178,13 +178,18 @@ class ShippingDetailsDisplay {
 	 * to the row's label. The carrier and pickup point are in the order's
 	 * Shipping Details.
 	 *
-	 * @param string    $shipping WooCommerce's display: the formatted amount when
-	 *                            shipping was charged, otherwise the method name.
-	 * @param \WC_Order $order    The order object.
+	 * WooCommerce runs refunds through this filter too, whenever something
+	 * lists a refund's totals: Bulgarisation for WooCommerce does, for its
+	 * refund documents. A refund has none of the order's ShipBG meta, so its
+	 * display stays WooCommerce's.
+	 *
+	 * @param string             $shipping WooCommerce's display: the formatted amount when
+	 *                                     shipping was charged, otherwise the method name.
+	 * @param \WC_Abstract_Order $order    The order, or a refund of it.
 	 *
 	 * @return string
 	 */
-	public function filter_free_shipping_display( string $shipping, \WC_Order $order ): string {
+	public function filter_free_shipping_display( string $shipping, \WC_Abstract_Order $order ): string {
 		// The same test WooCommerce uses to decide whether $shipping holds an amount.
 		if ( empty( $order->get_meta( '_shipbg_carrier' ) ) || 0 < abs( (float) $order->get_shipping_total() ) ) {
 			return $shipping;

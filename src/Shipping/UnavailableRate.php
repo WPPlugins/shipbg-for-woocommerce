@@ -73,27 +73,30 @@ final class UnavailableRate {
 	/**
 	 * Turn a raw carrier error into text a shopper can act on.
 	 *
-	 * Carrier messages arrive with a technical prefix meant for us, e.g.
-	 * `Econt [ExInvalidParam] получател: Несъответствие …` — carrier name,
-	 * bracketed exception code and the side marker (получател / подател).
-	 * Only the human sentence after it is shown.
+	 * Only a message in the backend convention is shown: carrier name, bracketed
+	 * code, an optional recipient marker `получател:`, then the sentence, e.g.
+	 * `Econt [ExInvalidParam] получател: Несъответствие …` or
+	 * `Econt [city_or_postcode_required] Моля, въведете …` (#472). Only the
+	 * sentence is shown. Sender problems (`подател:`) are not the shopper's to
+	 * fix. Anything else (internal text without the convention, an HTTP status
+	 * code, an empty sentence) gets the generic text.
 	 *
 	 * @param  string $carrier_message Raw `errors[].message` from the backend.
 	 * @return string
 	 */
 	public static function customer_message( string $carrier_message ): string {
-		$clean = (string) preg_replace(
-			'/^[A-Za-z0-9 ]+\s*\[[^\]]+\]\s*(?:получател|подател)?\s*:?\s*/u',
-			'',
-			trim( $carrier_message )
-		);
-		$clean = trim( $clean );
+		$generic = \__( 'The carrier cannot deliver to this address.', 'shipbg-for-woocommerce' );
 
-		if ( '' === $clean ) {
-			return \__( 'The carrier cannot deliver to this address.', 'shipbg-for-woocommerce' );
+		if ( 1 !== preg_match( '/^[A-Za-z0-9 ]+\s*\[[^\]]+\]\s*(?:(получател|подател)\s*:)?\s*(.*)$/us', trim( $carrier_message ), $m ) ) {
+			return $generic;
 		}
 
-		return $clean;
+		$sentence = trim( $m[2] );
+		if ( '' === $sentence || 'подател' === $m[1] || 1 === preg_match( '/\[HTTP\s*\d+\]/i', $carrier_message ) ) {
+			return $generic;
+		}
+
+		return $sentence;
 	}
 
 	/**

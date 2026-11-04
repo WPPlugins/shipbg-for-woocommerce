@@ -71,6 +71,9 @@ class CarrierService {
 	 */
 	private const CACHE_TTL = 300;
 
+	/** Problem type of the refusal thrown when the carrier manifest cannot be trusted. */
+	public const MANIFEST_UNAVAILABLE = 'shipbg_carrier_manifest_unavailable';
+
 	/**
 	 * API client instance.
 	 *
@@ -137,7 +140,9 @@ class CarrierService {
 			return $this->carrier_manifest;
 		}
 
-		$cached = get_transient( 'shipbg_cc_manifest' );
+		// The manifest carries backend-worded labels (per-shipment handover), so it is cached per language.
+		$cache_key = 'shipbg_cc_manifest_' . Client::accept_language();
+		$cached    = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			$this->carrier_manifest = $cached;
 
@@ -145,30 +150,150 @@ class CarrierService {
 		}
 
 		try {
-			$response = $this->client->get( '/carriers' );
-			$data     = $response['data'] ?? $response;
-			if ( ! is_array( $data ) ) {
-				$this->carrier_manifest = array();
-
-				return $this->carrier_manifest;
-			}
-
-			$by_slug = array();
-			foreach ( $data as $entry ) {
-				if ( is_array( $entry ) && is_string( $entry['slug'] ?? null ) ) {
-					$by_slug[ $entry['slug'] ] = $entry;
-				}
-			}
-
-			set_transient( 'shipbg_cc_manifest', $by_slug, self::CACHE_TTL );
-			$this->carrier_manifest = $by_slug;
-
-			return $this->carrier_manifest;
+			$by_slug = $this->fetch_carrier_manifest();
 		} catch ( ApiException $api_exception ) {
 			$this->carrier_manifest = array();
 
 			return $this->carrier_manifest;
 		}
+
+		// Only a manifest that is valid for every carrier it lists is cached: a bad read must not outlive the request.
+		$valid = array() !== $by_slug;
+		foreach ( array_keys( $by_slug ) as $slug ) {
+			$valid = $valid && null === self::manifest_problem( $by_slug, (string) $slug );
+		}
+		if ( $valid ) {
+			set_transient( $cache_key, $by_slug, self::CACHE_TTL );
+		}
+		$this->carrier_manifest = $by_slug;
+
+		return $this->carrier_manifest;
+	}
+
+	/**
+	 * One carrier's manifest entry, validated, or an ApiException when it cannot be trusted.
+	 *
+	 * For a caller that must not guess: the lenient get_carrier_manifest() returns an empty map for a failed read,
+	 * which looks the same as a backend that declares nothing. This one returns an entry only when the manifest was
+	 * read (or cached) AND is structurally valid for the carrier, otherwise it throws:
+	 * - the manifest is a map of slug to entry, each entry carrying its own string slug;
+	 * - the requested carrier is present (a missing carrier is not "no fields");
+	 * - the carrier's `option_fields` is a list, and `setting_fields` is a list when present (an empty list is valid);
+	 * - every descriptor has string `key` and `wire_key`, `surfaces` as a list of strings, and `choices` / `source` as arrays when set.
+	 * A cached manifest that fails this is dropped and read afresh; a fresh one that fails is never cached.
+	 *
+	 * @param string $carrier Carrier slug.
+	 * @return array<string, mixed> The carrier's manifest entry.
+	 * @throws ApiException With the merchant-facing "try again" message when the manifest cannot be fetched or is not valid for the carrier.
+	 */
+	public function get_carrier_manifest_strict( string $carrier ): array {
+		$cache_key = 'shipbg_cc_manifest_' . Client::accept_language();
+		$cached    = get_transient( $cache_key );
+		if ( is_array( $cached ) && null === self::manifest_problem( $cached, $carrier ) ) {
+			return $cached[ $carrier ];
+		}
+		if ( false !== $cached ) {
+			delete_transient( $cache_key );
+		}
+
+		try {
+			$by_slug = $this->fetch_carrier_manifest();
+		} catch ( ApiException $e ) {
+			throw self::manifest_unavailable( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped where it is built.
+		}
+		if ( null !== self::manifest_problem( $by_slug, $carrier ) ) {
+			throw self::manifest_unavailable(); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the message is escaped where it is built.
+		}
+
+		set_transient( $cache_key, $by_slug, self::CACHE_TTL );
+		$this->carrier_manifest = $by_slug;
+
+		return $by_slug[ $carrier ];
+	}
+
+	/**
+	 * The refusal a create gets when the manifest cannot be trusted.
+	 *
+	 * @param \Throwable|null $previous What went wrong, chained for the log.
+	 * @return ApiException
+	 */
+	private static function manifest_unavailable( $previous = null ): ApiException {
+		return new ApiException( esc_html__( 'Carrier settings could not be loaded. Please try again.', 'shipbg-for-woocommerce' ), 503, 0, $previous, self::MANIFEST_UNAVAILABLE );
+	}
+
+	/**
+	 * Why a manifest cannot be trusted for a carrier, or null when it can.
+	 *
+	 * @param mixed  $manifest Map of slug to entry.
+	 * @param string $carrier  Carrier slug that must be present and valid.
+	 * @return string|null
+	 */
+	private static function manifest_problem( $manifest, string $carrier ): ?string {
+		if ( ! is_array( $manifest ) || array() === $manifest ) {
+			return 'empty or not a map';
+		}
+		foreach ( $manifest as $slug => $entry ) {
+			if ( ! is_array( $entry ) || ! is_string( $slug ) || ( $entry['slug'] ?? null ) !== $slug ) {
+				return 'entry without its slug';
+			}
+		}
+		if ( ! isset( $manifest[ $carrier ] ) ) {
+			return 'carrier missing';
+		}
+		$entry = $manifest[ $carrier ];
+		if ( ! isset( $entry['option_fields'] ) || ! is_array( $entry['option_fields'] ) ) {
+			return 'option_fields is not a list';
+		}
+		if ( array_key_exists( 'setting_fields', $entry ) && ! is_array( $entry['setting_fields'] ) ) {
+			return 'setting_fields is not a list';
+		}
+		// The descriptor fields the handover projection reads (CarrierOptionDefaults::handover_field_keys() through
+		// CarrierFieldRegistry::for_surface()): `surfaces` (a list of strings), `key` and `wire_key` (strings; the
+		// backend always emits both, CarrierFieldDescriptorResource), and `choices` / `source` (arrays when set).
+		foreach ( array_merge( $entry['option_fields'], $entry['setting_fields'] ?? array() ) as $field ) {
+			if ( ! is_array( $field ) || ! is_string( $field['key'] ?? null ) || ! is_string( $field['wire_key'] ?? null ) ) {
+				return 'descriptor without key or wire_key';
+			}
+			$surfaces = $field['surfaces'] ?? null;
+			if ( ! is_array( $surfaces ) || array_values( $surfaces ) !== $surfaces ) {
+				return 'descriptor surfaces is not a list';
+			}
+			foreach ( $surfaces as $surface ) {
+				if ( ! is_string( $surface ) ) {
+					return 'descriptor surfaces is not a list of strings';
+				}
+			}
+			foreach ( array( 'choices', 'source' ) as $shape ) {
+				if ( isset( $field[ $shape ] ) && ! is_array( $field[ $shape ] ) ) {
+					return 'descriptor ' . $shape . ' is not an array';
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Fetch the manifest from the API, indexed by slug.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 * @throws ApiException When the request fails or the response is not a list.
+	 */
+	private function fetch_carrier_manifest(): array {
+		$response = $this->client->get( '/carriers', array(), array( 'headers' => array( 'Accept-Language' => Client::accept_language() ) ) );
+		$data     = $response['data'] ?? $response;
+		if ( ! is_array( $data ) ) {
+			throw new ApiException( 'Malformed carrier manifest.', 502 );
+		}
+
+		$by_slug = array();
+		foreach ( $data as $entry ) {
+			if ( is_array( $entry ) && is_string( $entry['slug'] ?? null ) ) {
+				$by_slug[ $entry['slug'] ] = $entry;
+			}
+		}
+
+		return $by_slug;
 	}
 
 	/**
@@ -196,6 +321,8 @@ class CarrierService {
 	public static function flush_reference_caches(): void {
 		delete_transient( 'shipbg_cc_accounts' );
 		delete_transient( 'shipbg_cc_manifest' );
+		delete_transient( 'shipbg_cc_manifest_bg' );
+		delete_transient( 'shipbg_cc_manifest_en' );
 		delete_transient( 'shipbg_cc_defaults_live' );
 		delete_transient( 'shipbg_cc_defaults_test' );
 	}

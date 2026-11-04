@@ -38,6 +38,45 @@ if ( ! defined( 'ABSPATH' ) ) {
 class OrderMetaWriter {
 
 	/**
+	 * Order meta that checkout derives from the customer's ShipBG choice.
+	 *
+	 * @var string[]
+	 */
+	const CHECKOUT_META_KEYS = array(
+		'_shipbg_pickup_point_id',
+		'_shipbg_pickup_point_name',
+		'_shipbg_carrier',
+		'_shipbg_service_code',
+		'_shipbg_service_name',
+		'_shipbg_carrier_account_id',
+		'_shipbg_service_type',
+		'_shipbg_pickup_fallback',
+		'_shipbg_fallback_office_request',
+		'_shipbg_rate_amount',
+		'_shipbg_rate_currency',
+		'_shipbg_rate_snapshot',
+	);
+
+	/**
+	 * Drop checkout's ShipBG choice from an order that ships with another method.
+	 *
+	 * Checkout reuses its order: the Blocks draft order, or a classic order
+	 * still awaiting payment. A ShipBG pick saved on an earlier pass stays on
+	 * that order unless it is removed once the final shipping lines are known.
+	 *
+	 * @param  \WC_Order $order Order being placed.
+	 * @return void
+	 */
+	public static function forget_on_foreign_order( $order ): void {
+		if ( ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
+			return;
+		}
+		foreach ( self::CHECKOUT_META_KEYS as $key ) {
+			$order->delete_meta_data( $key );
+		}
+	}
+
+	/**
 	 * Copy canonical shipping meta from the rate / session onto the item + order.
 	 *
 	 * @param  \WC_Order_Item_Shipping $item   Shipping item.
@@ -49,6 +88,12 @@ class OrderMetaWriter {
 			return;
 		}
 		if ( ! is_object( $order ) || ! method_exists( $order, 'update_meta_data' ) ) {
+			return;
+		}
+		// The checkout hook fires for every shipping line. A line of another
+		// method (flat rate, local pickup, another carrier's plugin) is not a
+		// ShipBG shipment, even when the session still holds a ShipBG pick.
+		if ( ! ShipBGMethodId::is_shipbg( (string) $item->get_method_id() ) ) {
 			return;
 		}
 
@@ -73,7 +118,9 @@ class OrderMetaWriter {
 		$rate_currency = (string) $item->get_meta( '_shipbg_rate_currency', true );
 		$rate_snapshot = (string) $item->get_meta( '_shipbg_rate_snapshot', true );
 
-		$chosen_option      = $this->find_selected_delivery_option();
+		// A Blocks rate carries its own identity. The classic session selection
+		// is not written for Blocks, so it must not name the carrier of the order.
+		$chosen_option      = 'block' === (string) $item->get_meta( '_shipbg_mode', true ) ? null : $this->find_selected_delivery_option();
 		$carrier            = $this->resolve_carrier( $item, $chosen_option );
 		$service_code       = $this->resolve_service_code( $item, $chosen_option );
 		$carrier_account_id = $this->resolve_carrier_account_id( $item, $chosen_option );

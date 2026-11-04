@@ -24,9 +24,11 @@ use ShipBG\WooCommerce\Services\CarrierOptionDefaults;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\ParcelCalculator;
 use ShipBG\WooCommerce\Services\RateSnapshot;
 use ShipBG\WooCommerce\Shipping\CODHandler;
 use ShipBG\WooCommerce\Shipping\ServiceSelectionContract;
+use ShipBG\WooCommerce\Shipping\ShipBGMethodId;
 use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
 use ShipBG\WooCommerce\Services\RateService;
 use ShipBG\WooCommerce\Services\ShipmentService;
@@ -268,8 +270,9 @@ class OrderMetaBox {
 			// An order that never picked a ShipBG carrier cannot be shipped
 			// from the row, because the row has nowhere to pick one. It keeps
 			// the placeholder it had before row actions existed; the metabox
-			// is still the place to ship it.
-			if ( empty( $carrier ) ) {
+			// is still the place to ship it. An order shipped with another
+			// method is not a ShipBG order, whatever carrier meta it carries.
+			if ( empty( $carrier ) || ! ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
 				echo '<span style="color:#999;">—</span>';
 				return;
 			}
@@ -645,7 +648,7 @@ class OrderMetaBox {
 			return;
 		}
 
-		if ( ! $this->has_shipbg_shipping_method( $order ) ) {
+		if ( ! ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
 			echo '<p style="padding:10px 12px;color:#646970;font-size:12px;">' .
 				esc_html__( 'Add a ShipBG shipping method to this order to manage shipments.', 'shipbg-for-woocommerce' ) .
 				'</p>';
@@ -711,6 +714,7 @@ class OrderMetaBox {
 			'service_select'                => $this->lists_every_service(),
 			'service_options'               => $this->lists_every_service() ? $this->chosen_service_option( $order, (string) $defaults['service_code'] ) : array(),
 			'carrier_entries'               => $carrier_entries,
+			'declared_value_applies'        => 'create' === $state ? $this->declared_value_applies( $manifest, $order ) : array(),
 			'carriers'                      => $this->get_carriers(),
 			'carrier_account_info'          => $this->get_carrier_account_info(),
 			'editable_cod_enabled'          => true === $editable_cod_feature,
@@ -783,8 +787,10 @@ class OrderMetaBox {
 	 * The customer's chosen service as the only Service option.
 	 *
 	 * Labelled with the checkout name stored at checkout (`_shipbg_service_name`),
-	 * else with the bare service code: the shipping line's title names the
-	 * delivery type, not the service.
+	 * else "Loading services…", which order-metabox.js replaces with the
+	 * carrier's name once it lists the services. Never the bare service code,
+	 * and never the shipping line's title, which names the delivery type, not
+	 * the service.
 	 *
 	 * @param \WC_Order $order        Order.
 	 * @param string    $service_code Stored service code.
@@ -800,27 +806,11 @@ class OrderMetaBox {
 		return array(
 			array(
 				'value'    => $service_code,
-				'label'    => '' !== $service_name ? $service_name : $service_code,
+				'label'    => '' !== $service_name ? $service_name : __( 'Loading services…', 'shipbg-for-woocommerce' ),
 				'disabled' => false,
 				'reason'   => null,
 			),
 		);
-	}
-
-	/**
-	 * Whether the order ships with a ShipBG shipping method.
-	 *
-	 * @param \WC_Order $order Order.
-	 * @return bool
-	 */
-	private function has_shipbg_shipping_method( \WC_Order $order ): bool {
-		foreach ( $order->get_shipping_methods() as $shipping_item ) {
-			if ( 0 === strpos( (string) $shipping_item->get_method_id(), 'shipbg' ) ) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	/**
@@ -839,6 +829,69 @@ class OrderMetaBox {
 		}
 
 		return $this->editable_cod_feature;
+	}
+
+	/**
+	 * Per carrier, whether the Declared Value field applies (#610).
+	 *
+	 * The backend says in the manifest (`declared_value`, rollout feature
+	 * `declared_value_usage`) when each carrier's shipments carry the declared
+	 * value. A carrier that sends it only while one of its options is on is
+	 * answered by that option's metabox field when the carrier has one (a
+	 * condition the visibility evaluator reads live), otherwise by the account
+	 * default the shipment is created with. Only while the form can create a
+	 * shipment: once one exists the field shows the value it was created with.
+	 * Empty while the backend does not say it, and the field then shows as before.
+	 *
+	 * @param array<string, mixed> $manifest Carrier manifest keyed by slug.
+	 * @param \WC_Order            $order    Order whose carrier accounts decide the defaults.
+	 * @return array<string, bool|array<string, bool>> Carrier slug to shown, or to the field condition that shows it.
+	 */
+	private function declared_value_applies( array $manifest, \WC_Order $order ): array {
+		$applies = array();
+		foreach ( $manifest as $slug => $entry ) {
+			$usage = is_array( $entry ) && isset( $entry['declared_value'] ) && is_array( $entry['declared_value'] ) ? $entry['declared_value'] : array();
+			$sent  = $usage['sent'] ?? null;
+			if ( 'always' === $sent || 'never' === $sent ) {
+				$applies[ (string) $slug ] = 'always' === $sent;
+				continue;
+			}
+			$option_key = $usage['option_key'] ?? null;
+			if ( 'while_option_on' !== $sent || ! is_string( $option_key ) || '' === $option_key ) {
+				continue;
+			}
+			$field_key = self::metabox_field_key( $entry, $option_key );
+			if ( null !== $field_key ) {
+				$applies[ (string) $slug ] = array( $field_key => true );
+				continue;
+			}
+			$defaults                  = $this->get_all_carrier_defaults( $order );
+			$applies[ (string) $slug ] = ! empty( $defaults[ (string) $slug ][ $option_key ] );
+		}
+
+		return $applies;
+	}
+
+	/**
+	 * The form key of a carrier option the metabox renders, or null when the option is settings-only.
+	 *
+	 * @param array<string, mixed> $entry      One carrier's manifest entry.
+	 * @param string               $option_key Option key from the manifest.
+	 * @return string|null
+	 */
+	private static function metabox_field_key( array $entry, string $option_key ): ?string {
+		$fields = isset( $entry['option_fields'] ) && is_array( $entry['option_fields'] ) ? $entry['option_fields'] : array();
+		foreach ( $fields as $field ) {
+			if ( ! is_array( $field ) || ( $field['key'] ?? null ) !== $option_key ) {
+				continue;
+			}
+			$surfaces = isset( $field['surfaces'] ) && is_array( $field['surfaces'] ) ? $field['surfaces'] : array();
+			if ( in_array( 'metabox', $surfaces, true ) ) {
+				return (string) ( $field['wire_key'] ?? $option_key );
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -1029,7 +1082,7 @@ class OrderMetaBox {
 			? absint( $_GET['id'] ?? 0 ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			: ( isset( $GLOBALS['post']->ID ) ? absint( $GLOBALS['post']->ID ) : 0 );
 		$order    = $order_id ? wc_get_order( $order_id ) : null;
-		if ( $order instanceof \WC_Order && $this->has_shipbg_shipping_method( $order ) ) {
+		if ( $order instanceof \WC_Order && ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
 			$this->editable_cod_feature();
 		}
 
@@ -1039,6 +1092,9 @@ class OrderMetaBox {
 		$postone_account_id = $account_ids['postone'] ?? '';
 		$direx_account_id   = $account_ids['direx'] ?? '';
 
+		// The handover lookup runs in the carrier's first active account, the one the backend's 409 check
+		// compares against. When the store has several and it is not the backend's transactional one, the backend
+		// refuses the lookup and the box shows why.
 		// After the order, because the defaults are resolved against the
 		// account it names.
 		$all_defaults = $this->get_all_carrier_defaults( $order instanceof \WC_Order ? $order : null );
@@ -1055,46 +1111,71 @@ class OrderMetaBox {
 		$address_service = new \ShipBG\WooCommerce\Services\OrderAddressService();
 		$delivery        = $order instanceof \WC_Order ? $address_service->read_delivery_address( $order ) : array();
 
-		\call_user_func(
-			'wp_localize_script',
-			'shipbg-order-metabox',
-			'shipbgMetabox',
-			array(
-				'restUrl'              => \call_user_func( 'esc_url_raw', \call_user_func( 'rest_url', 'shipbg/v1/' ) ),
-				'nonce'                => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
-				'carrierNonce'         => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
-				'hsCodeNonce'          => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
-				'ajaxUrl'              => \call_user_func( 'admin_url', 'admin-ajax.php' ),
-				'serviceOptionsNonce'  => \call_user_func( 'wp_create_nonce', OrderServiceOptions::AJAX_ACTION ),
-				'i18n'                 => $this->get_i18n_strings(),
-				'trackingStatusLabels' => $this->get_tracking_status_labels(),
-				'timeZone'             => TrackingDateFormatter::site_timezone_string(),
-				// Which carrier-options field holds this order's label size, as
-				// declared by the backend manifest. Carriers that bake the size
-				// into the shipment body (Econt) or offer no choice declare
-				// none, and the metabox then sends nothing at print time.
-				'labelSize'            => $this->get_label_size_binding( $order ),
-				'econtDefaults'        => $all_defaults['econt'] ?? array(),
-				'speedyDefaults'       => $all_defaults['speedy'] ?? array(),
-				'postoneDefaults'      => $all_defaults['postone'] ?? array(),
-				'direxDefaults'        => $all_defaults['direx'] ?? array(),
-				'econtAccountId'       => $econt_account_id,
-				'speedyAccountId'      => $speedy_account_id,
-				'postoneAccountId'     => $postone_account_id,
-				'direxAccountId'       => $direx_account_id,
-				'samedayAccountId'     => $sameday_account_id,
-				'hsJurisdiction'       => $this->get_hs_jurisdiction_for_order( $order ),
-				'addressFix'           => $order instanceof \WC_Order ? array(
-					'recipient' => array(
-						'name'     => $order->get_formatted_shipping_full_name() ? $order->get_formatted_shipping_full_name() : $order->get_formatted_billing_full_name(),
-						'phone'    => $order->get_shipping_phone() ? $order->get_shipping_phone() : $order->get_billing_phone(),
-						'email'    => $order->get_billing_email(),
-						'original' => trim( ( $delivery['address_1'] ?? '' ) . ' ' . ( $delivery['address_2'] ?? '' ) ),
-					),
-					'delivery'  => $delivery,
-				) : array(),
-			)
+		$localized = array(
+			'restUrl'              => \call_user_func( 'esc_url_raw', \call_user_func( 'rest_url', 'shipbg/v1/' ) ),
+			'nonce'                => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+			'carrierNonce'         => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+			'hsCodeNonce'          => \call_user_func( 'wp_create_nonce', 'wp_rest' ),
+			'ajaxUrl'              => \call_user_func( 'admin_url', 'admin-ajax.php' ),
+			'serviceOptionsNonce'  => \call_user_func( 'wp_create_nonce', OrderServiceOptions::AJAX_ACTION ),
+			'i18n'                 => $this->get_i18n_strings(),
+			'trackingStatusLabels' => $this->get_tracking_status_labels(),
+			'timeZone'             => TrackingDateFormatter::site_timezone_string(),
+			// Which carrier-options field holds this order's label size, as
+			// declared by the backend manifest. Carriers that bake the size
+			// into the shipment body (Econt) or offer no choice declare
+			// none, and the metabox then sends nothing at print time.
+			'labelSize'            => $this->get_label_size_binding( $order ),
+			'econtDefaults'        => $all_defaults['econt'] ?? array(),
+			'speedyDefaults'       => $all_defaults['speedy'] ?? array(),
+			'postoneDefaults'      => $all_defaults['postone'] ?? array(),
+			'direxDefaults'        => $all_defaults['direx'] ?? array(),
+			'econtAccountId'       => $econt_account_id,
+			'speedyAccountId'      => $speedy_account_id,
+			'postoneAccountId'     => $postone_account_id,
+			'direxAccountId'       => $direx_account_id,
+			'samedayAccountId'     => $sameday_account_id,
+			'hsJurisdiction'       => $this->get_hs_jurisdiction_for_order( $order ),
+			// The pickup-point search sends it so the backend leaves out
+			// points in another country, as checkout does.
+			'recipientCountry'     => $order instanceof \WC_Order ? $delivery['country'] : null,
+			'addressFix'           => $order instanceof \WC_Order ? array(
+				'recipient' => array(
+					'name'     => $order->get_formatted_shipping_full_name() ? $order->get_formatted_shipping_full_name() : $order->get_formatted_billing_full_name(),
+					'phone'    => $order->get_shipping_phone() ? $order->get_shipping_phone() : $order->get_billing_phone(),
+					'email'    => $order->get_billing_email(),
+					'original' => trim( ( $delivery['address_1'] ?? '' ) . ' ' . ( $delivery['address_2'] ?? '' ) ),
+				),
+				'delivery'  => $delivery,
+			) : array(),
 		);
+
+		// Only a box with a field the backend describes by lookup needs the account the lookup runs in.
+		if ( $this->manifest_has_source_field() ) {
+			$localized['carrierAccountIds'] = (object) $account_ids;
+		}
+
+		\call_user_func( 'wp_localize_script', 'shipbg-order-metabox', 'shipbgMetabox', $localized );
+	}
+
+	/**
+	 * Whether any carrier's metabox field is described by a lookup `source`.
+	 *
+	 * @return bool
+	 */
+	private function manifest_has_source_field(): bool {
+		foreach ( $this->carrier_service->get_carrier_manifest() as $entry ) {
+			if ( ! is_array( $entry ) ) {
+				continue;
+			}
+			foreach ( CarrierFieldRegistry::for_surface( $entry, 'metabox' ) as $field ) {
+				if ( isset( $field['source'] ) && is_array( $field['source'] ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -1187,7 +1268,7 @@ class OrderMetaBox {
 		// Build recipient from order shipping address.
 		$recipient = array(
 			'name'         => trim( $order->get_shipping_first_name() . ' ' . $order->get_shipping_last_name() ),
-			'phone'        => $order->get_billing_phone() ? $order->get_billing_phone() : $order->get_shipping_phone(),
+			'phone'        => $order->get_shipping_phone() ? $order->get_shipping_phone() : $order->get_billing_phone(),
 			'email'        => $order->get_billing_email(),
 			'company'      => $order->get_shipping_company(),
 			'city'         => $order->get_shipping_city(),
@@ -1196,16 +1277,6 @@ class OrderMetaBox {
 			'street_2'     => $order->get_shipping_address_2(),
 			'country_code' => $order->get_shipping_country(),
 		);
-
-		$default_weight = (float) get_option( 'shipbg_default_weight', '1' );
-		$default_length = (float) get_option( 'shipbg_default_length', '20' );
-		$default_width  = (float) get_option( 'shipbg_default_width', '15' );
-		$default_height = (float) get_option( 'shipbg_default_height', '10' );
-
-		$total_weight = 0.0;
-		$max_length   = 0.0;
-		$max_width    = 0.0;
-		$max_height   = 0.0;
 
 		$product_descriptions = array();
 
@@ -1218,25 +1289,10 @@ class OrderMetaBox {
 
 			$quantity               = (int) $item->get_quantity();
 			$product_descriptions[] = $item->get_name() . ' x' . $quantity;
-
-			$item_weight = (float) $product->get_weight();
-
-			$total_weight += ( $item_weight > 0 ? $item_weight : $default_weight ) * $quantity;
-
-			if ( method_exists( $product, 'get_length' ) ) {
-				$length = (float) $product->get_length();
-				$width  = (float) $product->get_width();
-				$height = (float) $product->get_height();
-
-				$max_length = max( $max_length, $length > 0 ? $length : $default_length );
-				$max_width  = max( $max_width, $width > 0 ? $width : $default_width );
-				$max_height = max( $max_height, $height > 0 ? $height : $default_height );
-			}
 		}
 
-		if ( $total_weight <= 0 ) {
-			$total_weight = $default_weight;
-		}
+		// The parcel bulk/auto creation would send for this order.
+		$measured = ( new ParcelCalculator() )->for_order( $order );
 
 		// Get carrier and service type from order meta.
 		$service_type      = $order->get_meta( '_shipbg_service_type' );
@@ -1299,12 +1355,11 @@ class OrderMetaBox {
 			'service_type'      => ! empty( $service_type ) ? $service_type : 'door_to_door',
 			'service_code'      => ! empty( $service_code ) ? $service_code : '',
 			'recipient'         => array_filter( $recipient ),
-			// Store units, unrounded (6 dp only strips float-sum noise): rounding
-			// happens once, after conversion to cm/kg, in UnitConverter.
-			'weight'            => round( $total_weight, 6 ),
-			'length'            => $max_length > 0 ? $max_length : $default_length,
-			'width'             => $max_width > 0 ? $max_width : $default_width,
-			'height'            => $max_height > 0 ? $max_height : $default_height,
+			// Store units: rounding happens once, after conversion to cm/kg, in UnitConverter.
+			'weight'            => $measured['weight'],
+			'length'            => $measured['length'],
+			'width'             => $measured['width'],
+			'height'            => $measured['height'],
 			'count'             => 1,
 			'description'       => implode( ', ', $product_descriptions ),
 			'cod_amount'        => '',
@@ -1787,6 +1842,12 @@ class OrderMetaBox {
 			'issueCredit'                => __( 'Issue %s store credit', 'shipbg-for-woocommerce' ),
 			'applying'                   => __( 'Applying...', 'shipbg-for-woocommerce' ),
 			'settingsChanged'            => __( 'Settings changed — recalculate before creating a shipment.', 'shipbg-for-woocommerce' ),
+			/* translators: %s: carrier name. */
+			'serviceRequired'            => __( 'Choose a service for %s, then recalculate.', 'shipbg-for-woocommerce' ),
+			'servicesLoading'            => __( 'Loading services…', 'shipbg-for-woocommerce' ),
+			'servicesFailed'             => __( 'Services could not be loaded.', 'shipbg-for-woocommerce' ),
+			'serviceOfficeFirst'         => __( 'Choose the office first to see its services.', 'shipbg-for-woocommerce' ),
+			'servicesNone'               => __( 'No services for this courier and delivery type.', 'shipbg-for-woocommerce' ),
 			/* translators: %d: number of seconds to wait before retrying. */
 			'rateLimited'                => __( 'Too many requests. Please try again in %d seconds.', 'shipbg-for-woocommerce' ),
 			'rateLimitExpired'           => __( 'You can retry now.', 'shipbg-for-woocommerce' ),

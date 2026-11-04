@@ -15,6 +15,7 @@
  * @var array     $defaults Pre-filled form default values.
  * @var array     $carriers Carrier slug => display name map.
  * @var array     $carrier_account_info Configured/sandbox carrier slugs.
+ * @var array     $declared_value_applies Carrier slug => whether Declared Value applies, or the field condition that decides it; empty when the backend does not say (#610).
  * @var bool      $editable_cod_enabled Whether manual COD amounts are enabled for this integration.
  * @var bool      $payer_locked Whether there is nothing to collect on delivery (transport payer locked to the sender).
  * @var bool      $pricing_rule_rate Whether the stored quote was priced by a pricing rule (locks only `transport_payer` fields to the sender).
@@ -138,7 +139,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					)
 				);
 				if ( ! empty( $service_select ) ) {
-					// Holds the customer's service; order-metabox.js lists the others on first focus.
+					// Holds the customer's service; order-metabox.js lists the others as soon as the box is ready.
 					woocommerce_wp_select(
 						array(
 							'id'                => 'shipbg-service',
@@ -346,6 +347,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						)
 					);
 				}
+				$shipbg_declared_value_attrs = array(
+					'inputmode'    => 'decimal',
+					'autocomplete' => 'off',
+				);
+				if ( ! empty( $declared_value_applies ) ) {
+					// The backend says per carrier whether its shipments carry the declared value (#610).
+					$shipbg_declared_value_attrs['data-shipbg-applies-by-carrier'] = (string) wp_json_encode( $declared_value_applies );
+				}
 				woocommerce_wp_text_input(
 					array(
 						'id'                => 'shipbg-declared-value',
@@ -358,10 +367,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							'options',
 							'declared_value',
 							$is_create,
-							array(
-								'inputmode'    => 'decimal',
-								'autocomplete' => 'off',
-							)
+							$shipbg_declared_value_attrs
 						),
 					)
 				);
@@ -518,9 +524,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 		 * - wrap        : wire key → wrapper div class/style, for fields whose
 		 *                 visibility is driven outside applies_when (the Speedy
 		 *                 sender office follows the service-type toggle in JS via
-		 *                 .shipbg-sender-office-wrap).
+		 *                 .shipbg-sender-office-wrap). A field whose descriptor
+		 *                 declares an applies_when is never wrapped: it follows
+		 *                 its own applies_when.
 		 * - no_recalc   : mark every loop field as not rate-affecting
 		 *                 (carrier customs are pure wire-body shapers).
+		 * - recalc      : wire keys exempt from no_recalc because the carrier's
+		 *                 rate request carries them (PostOne/Direx getPrice
+		 *                 sends terms_of_delivery), so a change needs a recalc.
 		 */
 		$speedy_defaults  = isset( $defaults['speedy_defaults'] ) && is_array( $defaults['speedy_defaults'] ) ? $defaults['speedy_defaults'] : array();
 		$econt_defaults   = isset( $defaults['econt_defaults'] ) && is_array( $defaults['econt_defaults'] ) ? $defaults['econt_defaults'] : array();
@@ -580,6 +591,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				// carrier-account JS bound to the carrier-specific insurance select.
 				'skip'       => array( 'content', 'insurance' ),
 				'no_recalc'  => true,
+				'recalc'     => array( 'terms_of_delivery' ),
 			),
 			// Sameday's per-shipment `order.*` inputs are hand-rendered below; what its manifest
 			// offers on the metabox (the label size) is rendered inside that one section.
@@ -597,8 +609,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				// select; the loop copy would render an empty duplicate (#415).
 				'skip'       => array( 'content', 'insurance', 'cod_method' ),
 				'no_recalc'  => true,
+				'recalc'     => array( 'terms_of_delivery' ),
 			),
 		);
+
+		// The order's carrier and the account that priced it: a saved handover point was chosen in that account's catalogue.
+		$order_carrier_slug    = (string) $order->get_meta( '_shipbg_carrier' );
+		$order_carrier_account = (string) $order->get_meta( '_shipbg_carrier_account_id' );
+		$lookup_account_ids    = isset( $carrier_account_info['account_ids'] ) && is_array( $carrier_account_info['account_ids'] ) ? $carrier_account_info['account_ids'] : array();
 
 		// Fields a carrier's manifest offers inside a section that is hand-rendered further down, keyed by that section's id.
 		$section_html_for = array();
@@ -632,7 +650,11 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				// stay keyed by the backend wire key.
 				$dom_key   = (string) ( $section_cfg['key_aliases'][ $wire ] ?? $wire );
 				$saved_bag = ( ( $metabox_saved['carrier'] ?? '' ) === $section_slug ) ? ( $metabox_saved['values'] ?? array() ) : array();
-				if ( array_key_exists( $dom_key, $saved_bag ) ) {
+				// A field the backend words (choices) or looks up (source) is a per-shipment hand-over choice: it has
+				// no "as in settings" entry, so an older blank save is no choice and the account's own value shows.
+				$backend_chosen = ! empty( $section_field['choices'] ) || ( isset( $section_field['source'] ) && is_array( $section_field['source'] ) );
+				$saved_choice   = array_key_exists( $dom_key, $saved_bag ) && ( ! $backend_chosen || '' !== (string) $saved_bag[ $dom_key ] );
+				if ( $saved_choice ) {
 					$value = (string) $saved_bag[ $dom_key ];
 				} elseif ( array_key_exists( $wire, $section_cfg['values'] ?? array() ) ) {
 					$value = (string) $section_cfg['values'][ $wire ];
@@ -644,7 +666,21 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 					$value = '';
 				}
 
-				if ( ! empty( $section_cfg['no_recalc'] ) ) {
+				// A point the backend looks up belongs to the account whose catalogue it was chosen in: the order's
+				// own account when this is the order's carrier and it is pinned (saved point or inherited default), else the lookup account.
+				if ( $backend_chosen ) {
+					// Shown as the account's own value until the merchant changes it: not posted, not stored.
+					$section_field['inherited'] = ! $saved_choice;
+				}
+				if ( isset( $section_field['source'] ) && is_array( $section_field['source'] ) ) {
+					$saved_point                       = array_key_exists( $dom_key, $saved_bag ) && '' !== (string) $saved_bag[ $dom_key ];
+					$section_field['point_account_id'] = $section_slug === $order_carrier_slug && '' !== $order_carrier_account
+						? $order_carrier_account
+						: (string) ( $lookup_account_ids[ $section_slug ] ?? '' );
+					$section_field['point_saved']      = $saved_point;
+				}
+
+				if ( ! empty( $section_cfg['no_recalc'] ) && ! in_array( $wire, $section_cfg['recalc'] ?? array(), true ) ) {
 					$section_field['no_recalc'] = true;
 				}
 				$section_field = \ShipBG\WooCommerce\Admin\CarrierFieldRenderer::with_payer_lock( $section_field, $payer_locked, $pricing_rule_rate );
@@ -653,7 +689,9 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				}
 
 				$field_html = $section_renderer->render( $section_field, $value, $is_create );
-				if ( isset( $section_cfg['wrap'][ $wire ] ) ) {
+				// A field that declares an `applies_when` follows it (applyVisibility), not the
+				// service-type toggle the legacy wrapper is driven by.
+				if ( isset( $section_cfg['wrap'][ $wire ] ) && empty( $section_field['applies_when'] ) ) {
 					$field_html = sprintf(
 						'<div class="%s" style="%s">%s</div>',
 						esc_attr( (string) $section_cfg['wrap'][ $wire ]['class'] ),
@@ -1438,7 +1476,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 								<legend><strong><?php esc_html_e( 'How to handle the price difference:', 'shipbg-for-woocommerce' ); ?></strong></legend>
 								<ul style="list-style: none; padding: 0; margin: 0.5em 0;">
 									<li><label><input type="radio" name="financial_action" value="update_total" checked="checked" /> <?php esc_html_e( 'Update order total', 'shipbg-for-woocommerce' ); ?></label></li>
-									<# if ( data.delta < 0 ) { #>
+									<# if ( data.delta < 0 && data.compensation > 0 ) { #>
 										<li><label><input type="radio" name="financial_action" value="refund" /> {{ data.refund_label }}</label></li>
 										<li><label><input type="radio" name="financial_action" value="credit" /> {{ data.credit_label }}</label></li>
 									<# } #>

@@ -8,6 +8,7 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\Money;
 
@@ -87,6 +88,8 @@ class ClassicCheckoutHandler {
 		// Priority 20 so it runs after ShipBGShippingMethod's cheapest-rate meta writer
 		// (if ever re-registered) and authoritatively overwrites with update_meta_data.
 		add_action( 'woocommerce_checkout_create_order_shipping_item', array( $this, 'save_order_shipping_item_meta' ), 20, 4 );
+		// Fires once the order's final shipping lines exist.
+		add_action( 'woocommerce_checkout_create_order', array( OrderMetaWriter::class, 'forget_on_foreign_order' ) );
 		add_action( 'woocommerce_checkout_order_created', array( $this, 'save_customer_preferences' ) );
 
 		add_filter( 'woocommerce_shipping_packages', array( $this, 'adjust_rate_for_selected_option' ) );
@@ -135,7 +138,7 @@ class ClassicCheckoutHandler {
 		wp_enqueue_script(
 			'shipbg-classic-checkout',
 			$plugin_url . 'assets/js/checkout/classic-checkout.js',
-			array( 'jquery', 'wc-checkout', 'leaflet', 'leaflet-oms', 'shipbg-extend' ),
+			array( 'jquery', 'wc-checkout', 'leaflet', 'leaflet-oms', 'shipbg-extend', 'shipbg-pickup-locality' ),
 			$js_ver,
 			true
 		);
@@ -164,8 +167,9 @@ class ClassicCheckoutHandler {
 	}
 
 	/**
-	 * Register the shared checkout extensibility helper (DOM events and
-	 * `shipbg.checkout.*` wp.hooks filters) used by every JS checkout surface.
+	 * Register the shared checkout helpers used by every JS checkout surface:
+	 * the extensibility surface (DOM events and `shipbg.checkout.*` wp.hooks
+	 * filters) and the pickup-locality tracker.
 	 *
 	 * @return void
 	 */
@@ -176,6 +180,15 @@ class ClassicCheckoutHandler {
 			plugin_dir_url( SHIPBG_PLUGIN_FILE ) . 'assets/js/utils/extensibility.js',
 			array( 'wp-hooks' ),
 			file_exists( $file ) ? (string) filemtime( $file ) : SHIPBG_VERSION,
+			true
+		);
+
+		$locality_file = plugin_dir_path( SHIPBG_PLUGIN_FILE ) . 'assets/js/utils/pickup-locality.js';
+		wp_register_script(
+			'shipbg-pickup-locality',
+			plugin_dir_url( SHIPBG_PLUGIN_FILE ) . 'assets/js/utils/pickup-locality.js',
+			array( 'jquery' ),
+			file_exists( $locality_file ) ? (string) filemtime( $locality_file ) : SHIPBG_VERSION,
 			true
 		);
 	}
@@ -253,7 +266,12 @@ class ClassicCheckoutHandler {
 
 		$this->hydrate_recipient_coordinates( $delivery_options );
 
-		$recommendations    = $this->build_recommendations( $delivery_options, $delivery_type, $selected_option_id );
+		$shipping_taxable = $this->are_shipbg_rates_taxable();
+		if ( null === $shipping_taxable ) {
+			return;
+		}
+
+		$recommendations    = $this->with_display_prices( $this->build_recommendations( $delivery_options, $delivery_type, $selected_option_id ), $shipping_taxable );
 		$selected_option_id = $this->default_selection_from_recommendations( $recommendations, $delivery_type, $selected_option_id );
 
 		// The served contract stays in session for the gating; the page gets it
@@ -473,7 +491,7 @@ class ClassicCheckoutHandler {
 	}
 
 	/**
-	 * Update package rates to reflect the user-selected delivery option cost.
+	 * Give each classic rate the price of the option highlighted under it.
 	 *
 	 * @param  array<int, array<string, mixed>> $packages  Shipping packages.
 	 * @return array<int, array<string, mixed>>
@@ -483,35 +501,178 @@ class ClassicCheckoutHandler {
 			return $packages;
 		}
 
-		$selected_id      = (string) WC()->session->get( 'shipbg_selected_option_id', '' );
 		$delivery_options = WC()->session->get( 'shipbg_delivery_options', null );
-
-		if ( '' === $selected_id || ! is_array( $delivery_options ) ) {
+		if ( ! is_array( $delivery_options ) ) {
 			return $packages;
 		}
 
-		$selected = $this->find_option_by_id( $delivery_options, $selected_id );
-		if ( null === $selected || ! isset( $selected['price'] ) || ! is_array( $selected['price'] ) || ! isset( $selected['price']['amount'] ) ) {
-			return $packages;
-		}
-
-		$is_pickup_option = isset( $selected['delivery_type'] ) && $this->is_pickup_delivery_option_type( (string) $selected['delivery_type'] );
-		$target_rate_id   = $is_pickup_option ? 'shipbg_pickup_point' : 'shipbg_to_address';
-		$new_cost         = Money::to_decimal( (int) $selected['price']['amount'] );
+		$single_package = 1 === count( $packages );
+		$prices         = $this->classic_rate_prices( $delivery_options, $single_package );
 		foreach ( $packages as &$package ) {
 			if ( empty( $package['rates'] ) ) {
 				continue;
 			}
 
 			foreach ( $package['rates'] as $rate_id => $rate ) {
-				$base = preg_replace( '/:\d+$/', '', (string) $rate_id );
-				if ( $base === $target_rate_id && is_object( $rate ) && method_exists( $rate, 'set_cost' ) ) {
-					$rate->set_cost( $new_cost );
+				$base = (string) preg_replace( '/:\d+$/', '', (string) $rate_id );
+				if ( isset( $prices[ $base ] ) && $rate instanceof \WC_Shipping_Rate ) {
+					$this->reprice_rate( $rate, $prices[ $base ] );
+				}
+			}
+		}
+		unset( $package );
+
+		return $packages;
+	}
+
+	/**
+	 * Price of each classic rate, by rate id, in minor units.
+	 *
+	 * The shipping method adds both classic rates at the cheapest option's
+	 * price, but the classic checkout highlights the customer's selection or
+	 * else the first card of the delivery type, so each rate takes that
+	 * option's price (#585). The optimized and Blocks checkouts and the outage
+	 * fallback show no such default card: only the selected option's rate is
+	 * repriced there. The session holds one package's options, so a cart with
+	 * several shipping packages keeps that behaviour too.
+	 *
+	 * @param  array<string, mixed> $delivery_options  Session delivery options.
+	 * @param  bool                 $single_package    Whether the cart ships in one package.
+	 * @return array<string, int>
+	 */
+	private function classic_rate_prices( array $delivery_options, bool $single_package ): array {
+		$options  = array();
+		$selected = $this->find_selected_delivery_option();
+		if ( null !== $selected ) {
+			$is_pickup = isset( $selected['delivery_type'] ) && $this->is_pickup_delivery_option_type( (string) $selected['delivery_type'] );
+			$options[ $is_pickup ? 'shipbg_pickup_point' : 'shipbg_to_address' ] = $selected;
+		}
+
+		if (
+			$single_package
+			&& ! \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized()
+			&& ! \ShipBG\WooCommerce\Blocks\BlockCheckoutContext::is_block_request()
+			&& empty( $delivery_options['is_fallback'] )
+		) {
+			$options += array(
+				'shipbg_to_address'   => $this->default_card( $this->build_recommendations( $delivery_options, 'address', '' ), 'address' ),
+				'shipbg_pickup_point' => $this->default_card( $this->build_recommendations( $delivery_options, 'pickup', '' ), 'pickup' ),
+			);
+		}
+
+		$prices = array();
+		foreach ( $options as $rate_id => $option ) {
+			if ( is_array( $option ) && isset( $option['price'] ) && is_array( $option['price'] ) && isset( $option['price']['amount'] ) ) {
+				$prices[ $rate_id ] = (int) $option['price']['amount'];
+			}
+		}
+
+		return $prices;
+	}
+
+	/**
+	 * The card the classic checkout highlights before the customer picks one:
+	 * the first card, when it can be selected (a pickup card needs a point).
+	 *
+	 * @param  array<int, array<string, mixed>> $recommendations  Cards in display order.
+	 * @param  string                           $delivery_type    'address' | 'pickup'.
+	 * @return array<string, mixed>|null
+	 */
+	private function default_card( array $recommendations, string $delivery_type ): ?array {
+		if ( empty( $recommendations[0]['id'] ) ) {
+			return null;
+		}
+		if ( 'pickup' === $delivery_type && '' === $this->carrier_point_id_from_option( $recommendations[0] ) ) {
+			return null;
+		}
+
+		return $recommendations[0];
+	}
+
+	/**
+	 * Give a classic rate the selected option's price, VAT included.
+	 *
+	 * The shipping method added the rate at the cheapest option's price, so
+	 * cost and taxes are both split again from the selected price, taxed as
+	 * the method taxed the rate.
+	 *
+	 * @param  \WC_Shipping_Rate $rate          Classic ShipBG rate.
+	 * @param  int               $amount_cents  Selected option's price including VAT, minor units.
+	 * @return void
+	 */
+	private function reprice_rate( \WC_Shipping_Rate $rate, int $amount_cents ): void {
+		$taxable = $this->is_rate_taxable( $rate );
+		if ( null === $taxable ) {
+			return;
+		}
+
+		$split = InclusiveShippingTax::split( $amount_cents, $taxable );
+		$rate->set_cost( $split['cost'] );
+		$rate->set_taxes( $split['taxes'] );
+	}
+
+	/**
+	 * Whether the ShipBG rates on the cart are taxed for this customer.
+	 *
+	 * Asked of the method instance behind the first ShipBG rate, so it holds
+	 * whichever checkout mode calculated the (possibly cached) rates.
+	 *
+	 * @return bool|null Null (logged) when the cart has no ShipBG rate or its
+	 *                   method instance does not exist.
+	 */
+	private function are_shipbg_rates_taxable(): ?bool {
+		foreach ( WC()->shipping()->get_packages() as $package ) {
+			$rates = isset( $package['rates'] ) && is_array( $package['rates'] ) ? $package['rates'] : array();
+			foreach ( $rates as $rate ) {
+				if ( $rate instanceof \WC_Shipping_Rate && 'shipbg' === $rate->get_method_id() ) {
+					return $this->is_rate_taxable( $rate );
 				}
 			}
 		}
 
-		return $packages;
+		Logger::error( 'Classic ShipBG delivery options without a ShipBG rate on the cart; the selector is not shown.' );
+		return null;
+	}
+
+	/**
+	 * Whether a rate is taxed for this customer, by its shipping method instance.
+	 *
+	 * @param  \WC_Shipping_Rate $rate  Rate.
+	 * @return bool|null Null (logged) when the method instance does not exist.
+	 */
+	private function is_rate_taxable( \WC_Shipping_Rate $rate ): ?bool {
+		$method = \WC_Shipping_Zones::get_shipping_method( $rate->get_instance_id() );
+		if ( false === $method ) {
+			Logger::error( sprintf( 'Shipping method instance %d of rate %s not found; the rate keeps its price.', $rate->get_instance_id(), $rate->get_id() ) );
+			return null;
+		}
+
+		return $method->is_taxable();
+	}
+
+	/**
+	 * Put on each card the price its rate shows: the VAT-inclusive ShipBG
+	 * price when the cart shows prices with VAT, else the cost without the
+	 * VAT in it. The card template only prints `_shipbg_display_price`.
+	 *
+	 * @param  array<int, array<string, mixed>> $recommendations  Cards.
+	 * @param  bool                             $taxable          Whether the ShipBG rates are taxed for this customer.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function with_display_prices( array $recommendations, bool $taxable ): array {
+		$with_vat = WC()->cart->display_prices_including_tax();
+		foreach ( $recommendations as &$option ) {
+			if ( ! isset( $option['price']['amount'] ) || ! is_numeric( $option['price']['amount'] ) ) {
+				continue;
+			}
+			$amount                          = (int) $option['price']['amount'];
+			$option['_shipbg_display_price'] = $with_vat
+				? Money::to_decimal( $amount )
+				: InclusiveShippingTax::split( $amount, $taxable )['cost'];
+		}
+		unset( $option );
+
+		return $recommendations;
 	}
 
 	/**
@@ -681,7 +842,16 @@ class ClassicCheckoutHandler {
 			return $selected_option_id;
 		}
 
-		$option             = $recommendations[0];
+		$option = $this->default_card( $recommendations, $delivery_type );
+		if ( null === $option ) {
+			$this->set_session_value( 'shipbg_selected_option_id', '' );
+			$this->set_session_value( 'shipbg_delivery_type', 'pickup' );
+			$this->set_session_value( 'shipbg_pickup_point_id', '' );
+			$this->set_session_value( 'shipbg_carrier_point_id', '' );
+			$this->set_session_value( 'shipbg_pickup_point_name', '' );
+			return '';
+		}
+
 		$selected_option_id = (string) $option['id'];
 		$this->set_session_value( 'shipbg_selected_option_id', $selected_option_id );
 		$this->set_session_value( 'shipbg_delivery_type', $delivery_type );
@@ -693,18 +863,8 @@ class ClassicCheckoutHandler {
 			return $selected_option_id;
 		}
 
-		$carrier_point_id = $this->carrier_point_id_from_option( $option );
-		if ( '' === $carrier_point_id ) {
-			$this->set_session_value( 'shipbg_selected_option_id', '' );
-			$this->set_session_value( 'shipbg_delivery_type', 'pickup' );
-			$this->set_session_value( 'shipbg_pickup_point_id', '' );
-			$this->set_session_value( 'shipbg_carrier_point_id', '' );
-			$this->set_session_value( 'shipbg_pickup_point_name', '' );
-			return '';
-		}
-
 		$this->set_session_value( 'shipbg_pickup_point_id', $selected_option_id );
-		$this->set_session_value( 'shipbg_carrier_point_id', $carrier_point_id );
+		$this->set_session_value( 'shipbg_carrier_point_id', $this->carrier_point_id_from_option( $option ) );
 		$this->set_session_value( 'shipbg_pickup_point_name', $this->pickup_point_name_from_option( $option ) );
 		return $selected_option_id;
 	}

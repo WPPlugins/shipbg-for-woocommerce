@@ -776,18 +776,20 @@ class ShipmentService {
 		// Resolve the pickup-point ID the customer chose at checkout.
 		// The metabox stores the universal pickup point UUID as _shipbg_pickup_point_id
 		// and passes it via overrides['pickup_point_id']; legacy meta keys are a fallback.
-		$pickup_point_id = isset( $overrides['pickup_point_id'] ) ? (string) $overrides['pickup_point_id'] : '';
-
-		if ( '' === $pickup_point_id ) {
+		// A caller that states its point (even an empty one: a home service)
+		// is believed; only a caller that states nothing gets the stored point.
+		if ( array_key_exists( 'pickup_point_id', $overrides ) ) {
+			$pickup_point_id = (string) $overrides['pickup_point_id'];
+		} else {
 			$pickup_point_id = (string) $order->get_meta( '_shipbg_pickup_point_id' );
-		}
 
-		if ( '' === $pickup_point_id ) {
-			$pickup_point_id = (string) $order->get_meta( '_shipbg_office_id' );
-		}
+			if ( '' === $pickup_point_id ) {
+				$pickup_point_id = (string) $order->get_meta( '_shipbg_office_id' );
+			}
 
-		if ( '' === $pickup_point_id ) {
-			$pickup_point_id = (string) $order->get_meta( '_shipbg_locker_id' );
+			if ( '' === $pickup_point_id ) {
+				$pickup_point_id = (string) $order->get_meta( '_shipbg_locker_id' );
+			}
 		}
 
 		// Send the canonical pickup point id; the backend resolves each carrier's wire
@@ -1053,7 +1055,7 @@ class ShipmentService {
 		$shipping_address_2 = trim( (string) $order->get_shipping_address_2() );
 		$recipient          = array(
 			'name'         => '' !== $shipping_name ? $shipping_name : trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
-			'phone'        => $order->get_billing_phone() ? $order->get_billing_phone() : $order->get_shipping_phone(),
+			'phone'        => $order->get_shipping_phone() ? $order->get_shipping_phone() : $order->get_billing_phone(),
 			'email'        => $order->get_billing_email(),
 			'company'      => '' !== $shipping_company ? $shipping_company : trim( (string) $order->get_billing_company() ),
 			'city'         => $order->get_shipping_city() ? $order->get_shipping_city() : $order->get_billing_city(),
@@ -1075,26 +1077,17 @@ class ShipmentService {
 	/**
 	 * Build parcel data from order items.
 	 *
-	 * Calculates total weight from product meta and builds
-	 * a parcel description from item names.
+	 * Weight and dimensions come from ParcelCalculator, the same calculation
+	 * as the checkout quote; the description is built from item names.
 	 *
 	 * @since 1.0.0
 	 *
 	 * @param \WC_Order $order WooCommerce order instance.
 	 *
-	 * @return array<string, mixed> Parcel data with weight and description.
+	 * @return array<string, mixed> Parcel data with weight, dimensions and description.
 	 */
 	private function build_parcel( \WC_Order $order ) {
-		$default_weight = (float) get_option( 'shipbg_default_weight', '1' );
-		$default_length = (float) get_option( 'shipbg_default_length', '20' );
-		$default_width  = (float) get_option( 'shipbg_default_width', '15' );
-		$default_height = (float) get_option( 'shipbg_default_height', '10' );
-
-		$total_weight = 0.0;
 		$descriptions = array();
-		$max_length   = 0.0;
-		$max_width    = 0.0;
-		$max_height   = 0.0;
 
 		foreach ( $order->get_items() as $item ) {
 			$quantity = (int) $item->get_quantity();
@@ -1104,39 +1097,16 @@ class ShipmentService {
 			}
 
 			$descriptions[] = (string) $item->get_name() . ' x' . $quantity;
-
-			$product = $item->get_product();
-
-			if ( ! $product ) {
-				continue;
-			}
-
-			$item_weight = (float) $product->get_weight();
-
-			$total_weight += ( $item_weight > 0 ? $item_weight : $default_weight ) * $quantity;
-
-			if ( method_exists( $product, 'get_length' ) ) {
-				$length = (float) $product->get_length();
-				$width  = (float) $product->get_width();
-				$height = (float) $product->get_height();
-
-				$max_length = max( $max_length, $length > 0 ? $length : $default_length );
-				$max_width  = max( $max_width, $width > 0 ? $width : $default_width );
-				$max_height = max( $max_height, $height > 0 ? $height : $default_height );
-			}
 		}
 
-		if ( $total_weight <= 0 ) {
-			$total_weight = $default_weight;
-		}
+		$measured = ( new ParcelCalculator() )->for_order( $order );
 
 		return array(
-			// Store units, unrounded (6 dp only strips float-sum noise): rounding
-			// happens once, after conversion to cm/kg, in UnitConverter.
-			'weight'      => round( $total_weight, 6 ),
-			'length'      => $max_length > 0 ? $max_length : $default_length,
-			'width'       => $max_width > 0 ? $max_width : $default_width,
-			'height'      => $max_height > 0 ? $max_height : $default_height,
+			// Store units: rounding happens once, after conversion to cm/kg, in UnitConverter.
+			'weight'      => $measured['weight'],
+			'length'      => $measured['length'],
+			'width'       => $measured['width'],
+			'height'      => $measured['height'],
 			'count'       => 1,
 			'description' => implode( ', ', $descriptions ),
 		);
@@ -1299,13 +1269,20 @@ class ShipmentService {
 	 * @param array<string, mixed> $overrides Per-order overrides from the endpoint.
 	 *
 	 * @return array<string, array<string, mixed>> Carrier options keyed by carrier slug.
+	 * @throws ApiException When the carrier manifest cannot be read or is not valid.
 	 */
 	private function build_carrier_options( \WC_Order $order, string $carrier, array $overrides = array() ) {
 		$options = array();
 
-		$meta_options = $order->get_meta( '_shipbg_carrier_options' );
+		// Which keys are per-shipment handover fields decides what may travel, so an unreadable or invalid
+		// manifest refuses the create (ApiException) instead of reading as "no such fields".
+		$handover_keys = $this->handover_field_keys( $carrier );
+		$meta_options  = $order->get_meta( '_shipbg_carrier_options' );
 
 		if ( is_array( $meta_options ) && ! empty( $meta_options ) ) {
+			// A handover field (mode, point) is exactly what the request or the saved order settings chose,
+			// or absent: the legacy meta must not fill it in underneath.
+			$meta_options        = array_diff_key( $meta_options, array_flip( $handover_keys ) );
 			$options[ $carrier ] = array_merge( $options[ $carrier ] ?? array(), $meta_options );
 		}
 
@@ -1487,6 +1464,19 @@ class ShipmentService {
 		}
 
 		return $options;
+	}
+
+	/**
+	 * Keys of the carrier's per-shipment handover fields the backend declares (none while the feature is off).
+	 *
+	 * @param string $carrier Carrier slug.
+	 * @return array<int, string>
+	 * @throws ApiException When the manifest cannot be read.
+	 */
+	private function handover_field_keys( string $carrier ): array {
+		$carrier_service = $this->carrier_service ? $this->carrier_service : new CarrierService( $this->client );
+
+		return ( new CarrierOptionDefaults( $carrier_service ) )->handover_field_keys( $carrier );
 	}
 
 	/**

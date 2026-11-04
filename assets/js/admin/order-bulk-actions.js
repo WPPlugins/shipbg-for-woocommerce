@@ -21,10 +21,6 @@
 			'</div>' ).appendTo( 'body' );
 	}
 
-	function hideProgress() {
-		$( '#shipbg-bulk-progress' ).remove();
-	}
-
 	function bulkCancel( shipmentIds ) {
 		const ids = shipmentIds.split( ',' ).filter( Boolean );
 		if ( ! ids.length ) {
@@ -90,35 +86,6 @@
 		if ( printIds ) {
 			bulkPrint( printIds );
 		}
-
-		$( '#shipbg-request-pickup' ).on( 'click', function () {
-			if ( ! window.confirm( shipbgBulkActions.i18n.pickupConfirm ) ) {
-				return;
-			}
-
-			const $btn = $( this );
-			$btn.prop( 'disabled', true );
-			showProgress( shipbgBulkActions.i18n.creating.replace( 'shipments', 'pickup' ) );
-
-			$.ajax( {
-				url: shipbgBulkActions.restUrl + 'courier-pickup',
-				method: 'POST',
-				beforeSend: function ( xhr ) {
-					xhr.setRequestHeader( 'X-WP-Nonce', shipbgBulkActions.nonce );
-				},
-				contentType: 'application/json',
-			} )
-				.done( function () {
-					hideProgress();
-					alert( shipbgBulkActions.i18n.pickupRequested );
-					$btn.prop( 'disabled', false );
-				} )
-				.fail( function () {
-					hideProgress();
-					alert( shipbgBulkActions.i18n.pickupFailed );
-					$btn.prop( 'disabled', false );
-				} );
-		} );
 	} );
 
 	// The endpoint answers in two shapes: the plugin's problem ({ type, title,

@@ -1082,7 +1082,7 @@
 		};
 		if ( control.remote ) {
 			var timer;
-			$search.on( 'input', function () { clearTimeout( timer ); timer = setTimeout( function () { load().catch( function ( error ) { v1Failure( doc, ctx.question, error ); } ); }, 250 ); } );
+			$search.on( 'input', function () { clearTimeout( timer ); timer = setTimeout( function () { load().catch( function ( error ) { v1Failure( doc, error ); } ); }, 250 ); } );
 			ctx.remotes.push( { control: control, reload: function () { picked = null; selected.clear(); return load(); } } );
 		}
 		await load();
@@ -1144,7 +1144,7 @@
 				$status.text( options.length ? '' : doc.copy.no_results );
 				$popup.prop( 'hidden', false );
 				$input.attr( 'aria-expanded', 'true' );
-			} catch ( error ) { if ( request === sequence ) { close(); v1Failure( doc, ctx.question, error ); } }
+			} catch ( error ) { if ( request === sequence ) { close(); v1Failure( doc, error ); } }
 			finally { if ( request === sequence ) { $spinner.removeClass( 'is-active' ); } }
 		};
 		$input.on( 'input', function () { selected = null; validity(); clearTimeout( timer ); timer = setTimeout( search, 250 ); } );

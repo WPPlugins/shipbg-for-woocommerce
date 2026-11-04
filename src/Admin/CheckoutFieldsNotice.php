@@ -12,6 +12,7 @@ use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
+use ShipBG\WooCommerce\Services\ParcelCalculator;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -156,7 +157,7 @@ class CheckoutFieldsNotice {
 		$checkout_edit_url = '';
 		if ( $using_blocks ) {
 			/** Checkout page id. @var int $checkout_page_id */
-			$checkout_page_id  = (int) wc_get_page_id( 'checkout' ); // @phpstan-ignore function.notFound
+			$checkout_page_id  = (int) wc_get_page_id( 'checkout' );
 			$checkout_edit_url = $checkout_page_id > 0
 				? (string) get_edit_post_link( $checkout_page_id )
 				: admin_url( 'post.php' );
@@ -374,11 +375,11 @@ class CheckoutFieldsNotice {
 		$parcel_detail = sprintf(
 			/* translators: 1: weight, 2: weight unit, 3: length, 4: width, 5: height, 6: dimension unit */
 			__( '%1$s %2$s, %3$s×%4$s×%5$s %6$s', 'shipbg-for-woocommerce' ),
-			get_option( 'shipbg_default_weight', '1' ),
+			ParcelCalculator::default_option( 'shipbg_default_weight' ),
 			get_option( 'woocommerce_weight_unit', 'kg' ),
-			get_option( 'shipbg_default_length', '20' ),
-			get_option( 'shipbg_default_width', '15' ),
-			get_option( 'shipbg_default_height', '10' ),
+			ParcelCalculator::default_option( 'shipbg_default_length' ),
+			ParcelCalculator::default_option( 'shipbg_default_width' ),
+			ParcelCalculator::default_option( 'shipbg_default_height' ),
 			get_option( 'woocommerce_dimension_unit', 'cm' )
 		);
 
@@ -760,7 +761,6 @@ class CheckoutFieldsNotice {
 			return false;
 		}
 
-		/** Ignore unresolved WooCommerce helper in static analysis. @phpstan-ignore function.notFound */
 		$checkout_page_id = (int) wc_get_page_id( 'checkout' );
 
 		if ( $checkout_page_id <= 0 ) {

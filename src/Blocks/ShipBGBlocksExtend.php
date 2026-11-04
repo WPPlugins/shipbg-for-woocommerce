@@ -8,7 +8,9 @@
 
 namespace ShipBG\WooCommerce\Blocks;
 
+use ShipBG\WooCommerce\Shipping\OrderMetaWriter;
 use ShipBG\WooCommerce\Shipping\ServiceType;
+use ShipBG\WooCommerce\Shipping\ShipBGMethodId;
 use ShipBG\WooCommerce\Shipping\UnavailableRate;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -242,7 +244,7 @@ class ShipBGBlocksExtend {
 	 *
 	 * @param mixed $value Raw delivery type value.
 	 */
-	private function normalize_delivery_type( mixed $value ): string {
+	private function normalize_delivery_type( $value ): string {
 		$value = \is_scalar( $value ) ? (string) $value : '';
 
 		if ( 'pickup_point' === $value || ServiceType::is_pickup( $value ) ) {
@@ -263,6 +265,13 @@ class ShipBGBlocksExtend {
 		unset( $request );
 
 		if ( ! \is_object( $order ) || ! \method_exists( $order, 'update_meta_data' ) ) {
+			return;
+		}
+
+		// An order shipped with another method is not a ShipBG order: the ShipBG
+		// pick still in the session belongs to a card the customer left.
+		if ( ! ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
+			OrderMetaWriter::forget_on_foreign_order( $order );
 			return;
 		}
 
@@ -307,7 +316,7 @@ class ShipBGBlocksExtend {
 		}
 
 		$delivery_type   = $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' );
-		$pickup_point    = $this->get_session_value( self::PICKUP_POINT_KEY, null );
+		$pickup_point    = $this->point_of_chosen_rate( $this->get_session_value( self::PICKUP_POINT_KEY, null ) );
 		$pickup_point_id = '';
 		$pickup_carrier  = '';
 
@@ -414,41 +423,106 @@ class ShipBGBlocksExtend {
 		 *
 		 * @var \WC_Order $order
 		 */
-		$chosen      = $this->get_session_value( 'chosen_shipping_methods', array() );
-		$chosen      = \is_array( $chosen ) ? $chosen : array();
-		$chosen_rate = isset( $chosen[0] ) ? (string) $chosen[0] : '';
+		$meta = $this->chosen_rate_meta();
 
-		if ( '' === $chosen_rate ) {
+		if ( null === $meta ) {
 			return;
 		}
 
-		$rate_id = (string) \preg_replace( '/:\d+$/', '', $chosen_rate );
+		$is_fallback_rate = 'yes' === (string) ( $meta[ \ShipBG\WooCommerce\Shipping\ShipBGShippingMethod::FALLBACK_RATE_META_KEY ] ?? '' );
+		$order->update_meta_data( '_shipbg_carrier', $is_fallback_rate ? 'fallback' : (string) $meta['carrier'] );
+		$order->update_meta_data( '_shipbg_service_type', (string) $meta['service_type'] );
+		$order->update_meta_data( '_shipbg_service_code', (string) $meta['service_code'] );
+		$order->update_meta_data( '_shipbg_carrier_account_id', (string) $meta['carrier_account_id'] );
+		if ( isset( $meta['_shipbg_rate_amount'] ) && '' !== $meta['_shipbg_rate_amount'] ) {
+			$order->update_meta_data( '_shipbg_rate_amount', (string) $meta['_shipbg_rate_amount'] );
+		}
+		if ( isset( $meta['_shipbg_rate_currency'] ) && '' !== $meta['_shipbg_rate_currency'] ) {
+			$order->update_meta_data( '_shipbg_rate_currency', (string) $meta['_shipbg_rate_currency'] );
+		}
+		if ( isset( $meta['_shipbg_rate_snapshot'] ) && '' !== $meta['_shipbg_rate_snapshot'] ) {
+			$order->update_meta_data( '_shipbg_rate_snapshot', (string) $meta['_shipbg_rate_snapshot'] );
+		}
+	}
+
+	/**
+	 * Id of the shipping rate the customer chose, without the `:N` instance suffix.
+	 *
+	 * @return string Empty when no rate is chosen.
+	 */
+	private function chosen_rate_id(): string {
+		$chosen = $this->get_session_value( 'chosen_shipping_methods', array() );
+		$chosen = \is_array( $chosen ) ? $chosen : array();
+
+		return isset( $chosen[0] ) ? (string) \preg_replace( '/:\d+$/', '', (string) $chosen[0] ) : '';
+	}
+
+	/**
+	 * Meta of the shipping rate the customer chose, from the session rate map.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	private function chosen_rate_meta(): ?array {
+		$rate_id = $this->chosen_rate_id();
+
+		if ( '' === $rate_id ) {
+			return null;
+		}
 
 		$all_meta = $this->get_session_value( 'shipbg_shipping_rate_meta', array() );
-		$all_meta = \is_array( $all_meta ) ? $all_meta : array();
 
-		foreach ( $all_meta as $package_meta ) {
+		foreach ( \is_array( $all_meta ) ? $all_meta : array() as $package_meta ) {
 			if ( isset( $package_meta[ $rate_id ] ) && \is_array( $package_meta[ $rate_id ] ) ) {
-				$meta             = $package_meta[ $rate_id ];
-				$is_fallback_rate = 'yes' === (string) ( $meta[ \ShipBG\WooCommerce\Shipping\ShipBGShippingMethod::FALLBACK_RATE_META_KEY ] ?? '' );
-				$order->update_meta_data( '_shipbg_carrier', $is_fallback_rate ? 'fallback' : (string) $meta['carrier'] );
-				$order->update_meta_data( '_shipbg_service_type', (string) $meta['service_type'] );
-				$order->update_meta_data( '_shipbg_service_code', (string) $meta['service_code'] );
-				$order->update_meta_data( '_shipbg_carrier_account_id', (string) $meta['carrier_account_id'] );
-				$order->update_meta_data( '_shipbg_carrier_account_id', (string) $meta['carrier_account_id'] );
-				if ( isset( $meta['_shipbg_rate_amount'] ) && '' !== $meta['_shipbg_rate_amount'] ) {
-					$order->update_meta_data( '_shipbg_rate_amount', (string) $meta['_shipbg_rate_amount'] );
-				}
-				if ( isset( $meta['_shipbg_rate_currency'] ) && '' !== $meta['_shipbg_rate_currency'] ) {
-					$order->update_meta_data( '_shipbg_rate_currency', (string) $meta['_shipbg_rate_currency'] );
-				}
-				if ( isset( $meta['_shipbg_rate_snapshot'] ) && '' !== $meta['_shipbg_rate_snapshot'] ) {
-					$order->update_meta_data( '_shipbg_rate_snapshot', (string) $meta['_shipbg_rate_snapshot'] );
-				}
-
-				return;
+				return $package_meta[ $rate_id ];
 			}
 		}
+
+		return null;
+	}
+
+	/**
+	 * The pickup point to store on a Blocks order: the one that belongs to the chosen rate.
+	 *
+	 * The picker's session point wins when it was picked for the chosen rate
+	 * itself: the rate id names the carrier, the delivery type and the service,
+	 * so a point picked for another service of the same carrier does not count.
+	 * Otherwise (a native radio click sends no point) the rate's own point is
+	 * used, and an address rate has none.
+	 *
+	 * @param  mixed $session_point  Session point set by the picker, or null.
+	 * @return array<string, string>|null
+	 */
+	private function point_of_chosen_rate( $session_point ): ?array {
+		$meta = $this->chosen_rate_meta();
+
+		if (
+			null === $meta
+			|| 'block' !== ( $meta['_shipbg_mode'] ?? '' )
+			|| 'yes' === (string) ( $meta[ \ShipBG\WooCommerce\Shipping\ShipBGShippingMethod::FALLBACK_RATE_META_KEY ] ?? '' )
+		) {
+			return \is_array( $session_point ) ? $session_point : null;
+		}
+
+		$rate_carrier = (string) ( $meta['carrier'] ?? '' );
+		if ( ! ServiceType::is_pickup( (string) ( $meta['_shipbg_delivery_type'] ?? '' ) ) ) {
+			return null;
+		}
+
+		if ( \is_array( $session_point ) && '' !== ( $session_point['rate_id'] ?? '' ) && $session_point['rate_id'] === $this->chosen_rate_id() ) {
+			return $session_point;
+		}
+
+		$rate_point_id = (string) ( $meta['_shipbg_pickup_point_id'] ?? '' );
+		if ( '' === $rate_point_id ) {
+			return null;
+		}
+
+		return array(
+			'id'               => '',
+			'carrier_point_id' => $rate_point_id,
+			'name'             => (string) ( $meta['_shipbg_pickup_point_name'] ?? '' ),
+			'carrier'          => $rate_carrier,
+		);
 	}
 
 	/**
@@ -474,6 +548,7 @@ class ShipBGBlocksExtend {
 			'carrier_point_id' => isset( $pickup_point['carrier_point_id'] ) ? $this->sanitize_text( (string) $pickup_point['carrier_point_id'] ) : '',
 			'name'             => $name,
 			'carrier'          => isset( $pickup_point['carrier'] ) ? $this->sanitize_text( (string) $pickup_point['carrier'] ) : '',
+			'rate_id'          => isset( $pickup_point['rate_id'] ) ? $this->sanitize_text( (string) $pickup_point['rate_id'] ) : '',
 		);
 	}
 

@@ -58,12 +58,24 @@ final class CarrierFieldRenderer {
 		$key                               = (string) $field['key'];
 		$wire_key                          = (string) ( $field['wire_key'] ?? $key );
 		$id                                = sprintf( 'shipbg_%s_%s', $this->carrier, $wire_key );
-		$label                             = CarrierFieldLabels::get( $this->carrier . '.' . $key );
+		$label                             = $this->field_label( $field, $key );
 		$applies_when                      = wp_json_encode( (object) ( $field['applies_when'] ?? array() ) );
 		$attrs                             = MetaboxField::attrs( 'carrier:' . $this->carrier, $wire_key, $is_create );
 		$attrs['data-shipbg-carrier']      = $this->carrier;
 		$attrs['data-shipbg-applies-when'] = (string) $applies_when;
 		$attrs['autocomplete']             = 'off';
+
+		// A field the backend words itself (choices) or looks up (source) decides which point the
+		// quote prices: a change must lock Create at once, not only after the page's settle delay.
+		if ( array() !== $this->field_choices( $field ) || ( isset( $field['source'] ) && is_array( $field['source'] ) ) ) {
+			$attrs['data-shipbg-recalc-immediate'] = '1';
+		}
+
+		// A value shown only because it is the account's own setting: the form neither posts nor stores it until the
+		// merchant changes the field.
+		if ( ! empty( $field['inherited'] ) ) {
+			$attrs['data-shipbg-inherited'] = '1';
+		}
 
 		// Pure wire-body shapers (e.g. PostOne customs) don't affect the rate;
 		// the flag suppresses the "recalculate before create" nag in JS.
@@ -126,6 +138,38 @@ final class CarrierFieldRenderer {
 
 				return '';
 		}
+	}
+
+	/**
+	 * Resolve a field's label: the backend's own `label` when the descriptor carries one, else the label catalog.
+	 *
+	 * @param array<string, mixed> $field Field descriptor.
+	 * @param string               $key   Field key.
+	 * @return string Label.
+	 */
+	private function field_label( array $field, string $key ): string {
+		if ( isset( $field['label'] ) && is_string( $field['label'] ) && '' !== $field['label'] ) {
+			return $field['label'];
+		}
+
+		return CarrierFieldLabels::get( $this->carrier . '.' . $key );
+	}
+
+	/**
+	 * The backend's `choices` of a descriptor as a value => label map.
+	 *
+	 * @param array<string, mixed> $field Field descriptor.
+	 * @return array<string, string> Empty when the descriptor declares no choices.
+	 */
+	private function field_choices( array $field ): array {
+		$choices = array();
+		foreach ( (array) ( $field['choices'] ?? array() ) as $choice ) {
+			if ( is_array( $choice ) && isset( $choice['value'], $choice['label'] ) && is_scalar( $choice['value'] ) && is_scalar( $choice['label'] ) ) {
+				$choices[ (string) $choice['value'] ] = (string) $choice['label'];
+			}
+		}
+
+		return $choices;
 	}
 
 	/**
@@ -230,11 +274,19 @@ final class CarrierFieldRenderer {
 				: '';
 		}
 
-		foreach ( (array) ( $field['options'] ?? array() ) as $opt_value ) {
-			$opt_value             = (string) $opt_value;
-			$options[ $opt_value ] = CarrierFieldLabels::get(
-				$this->carrier . '.' . $key . '.' . $opt_value
-			);
+		$choices = $this->field_choices( $field );
+		if ( array() !== $choices ) {
+			// The backend words its own choices; the label catalog is not asked.
+			foreach ( $choices as $opt_value => $opt_label ) {
+				$options[ (string) $opt_value ] = $opt_label;
+			}
+		} else {
+			foreach ( (array) ( $field['options'] ?? array() ) as $opt_value ) {
+				$opt_value             = (string) $opt_value;
+				$options[ $opt_value ] = CarrierFieldLabels::get(
+					$this->carrier . '.' . $key . '.' . $opt_value
+				);
+			}
 		}
 
 		ob_start();
@@ -496,6 +548,14 @@ final class CarrierFieldRenderer {
 		$applies_when = wp_json_encode( (object) ( $field['applies_when'] ?? array() ) );
 		$css_class    = '' !== $extra_class ? 'short ' . $extra_class : 'short';
 
+		// A descriptor that names its own `source` is searched through the account-scoped
+		// shipment-field lookup by one generic initializer: the field key it is looked up
+		// under and the shortest query come from the descriptor, nothing else is read.
+		$source = isset( $field['source'] ) && is_array( $field['source'] ) ? $field['source'] : null;
+		if ( null !== $source ) {
+			$css_class .= ' shipbg-source-select';
+		}
+
 		// Build the data-selected-value attribute (only for cod_agreement_num style).
 		$data_selected = '';
 		if ( $has_empty ) {
@@ -509,13 +569,22 @@ final class CarrierFieldRenderer {
 		$inner = '';
 		if ( $has_empty ) {
 			$empty_label_key = (string) ( $field['empty_label_key'] ?? '' );
-			$empty_label     = '' !== $empty_label_key
-				? CarrierFieldLabels::get( $empty_label_key )
-				: '';
-			$inner          .= sprintf(
+			$choices         = $this->field_choices( $field );
+			if ( array_key_exists( '', $choices ) ) {
+				$empty_label = $choices[''];
+			} else {
+				$empty_label = '' !== $empty_label_key
+					? CarrierFieldLabels::get( $empty_label_key )
+					: '';
+			}
+			$inner .= sprintf(
 				'<option value="">%s</option>',
 				esc_html( $empty_label )
 			);
+		}
+		if ( ! $has_empty && null !== $source ) {
+			// Select2 needs an empty entry to clear to; it carries no text of its own.
+			$inner .= '<option value=""></option>';
 		}
 		if ( '' !== $value ) {
 			$inner .= sprintf(
@@ -525,11 +594,26 @@ final class CarrierFieldRenderer {
 			);
 		}
 
+		$data_source = '';
+		if ( null !== $source ) {
+			$data_source = sprintf(
+				' data-shipbg-source="%s" data-shipbg-field-key="%s" data-shipbg-min-query="%d" data-shipbg-recalc-immediate="1"%s%s',
+				esc_attr( (string) ( $source['kind'] ?? '' ) ),
+				esc_attr( (string) $field['key'] ),
+				isset( $source['min_query_length'] ) ? absint( $source['min_query_length'] ) : 0,
+				! empty( $field['point_account_id'] ) ? ' data-shipbg-account="' . esc_attr( (string) $field['point_account_id'] ) . '"' : '',
+				! empty( $field['point_saved'] ) ? ' data-shipbg-point-saved="1"' : ''
+			);
+		}
+		if ( ! empty( $field['inherited'] ) ) {
+			$data_source .= ' data-shipbg-inherited="1"';
+		}
+
 		return sprintf(
 			'<p class="form-field"><label for="%s">%s</label>'
 			. '<select id="%s" name="%s" class="%s"'
 			. ' data-shipbg-scope="%s" data-shipbg-key="%s"'
-			. ' data-shipbg-carrier="%s" data-shipbg-applies-when="%s"%s%s>'
+			. ' data-shipbg-carrier="%s" data-shipbg-applies-when="%s"%s%s%s>'
 			. '%s'
 			. '</select></p>',
 			esc_attr( $id ),
@@ -542,6 +626,7 @@ final class CarrierFieldRenderer {
 			esc_attr( $this->carrier ),
 			esc_attr( (string) $applies_when ),
 			$data_selected,
+			$data_source,
 			$disabled,
 			$inner
 		);

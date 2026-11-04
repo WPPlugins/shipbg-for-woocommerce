@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.10.1
+Stable tag: 1.10.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.10.2 =
+* Stops charging VAT twice on shipping; a cheaper rate's refund or credit keeps the paid total and includes its VAT.
+* Checkout keeps the right office, locker and price; orders with another shipping method get no ShipBG courier.
+* Shipments use the shipping phone, keep free shipping, size parcels like checkout, clear the service on courier change.
+* Fixes block checkout on PHP 7.4 and refunds with Bulgarisation. Removes Request pickup and shipbg_after_pickup_button.
+
 = 1.10.1 =
 * Fixes the block checkout on WooCommerce 11 jumping back from pickup point or locker to address delivery.
 
@@ -160,9 +166,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 * Recalculation keeps the carrier account and pricing rule behind the new price.
 * Cancelling clears tracking and label data only once ShipBG confirms the carrier accepted it.
 * Labels, cancellations and tracking use the account the shipment was created with.
-
-= 1.8.2 =
-* Fixes Connect authorization when a site cache interferes with WordPress transient storage, and shows a storage error.
 
 
 == Upgrade Notice ==

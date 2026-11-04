@@ -8,14 +8,6 @@
  * prompt, not by the width of its label.
  */
 
-.shipbg-order-toolbar-actions {
-	display: inline-flex;
-	align-items: center;
-	gap: 10px;
-	margin-bottom: 6px;
-	vertical-align: middle;
-}
-
 .shipbg-batch-history-link {
 	display: inline-block;
 	margin: 0 0 6px 10px;

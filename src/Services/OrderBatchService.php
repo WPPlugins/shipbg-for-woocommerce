@@ -610,7 +610,17 @@ class OrderBatchService {
 			return $veto->get_error_message();
 		}
 
-		$prepared = $this->order_shipments->prepare_shipment( $order, array() );
+		try {
+			$prepared = $this->order_shipments->prepare_shipment( $order, array() );
+		} catch ( ApiException $exception ) {
+			// Carrier settings that could not be loaded refuse this order only and the batch goes on; any other
+			// ShipBG failure still stops the batch.
+			if ( CarrierService::MANIFEST_UNAVAILABLE === $exception->get_type() ) {
+				return $exception->getMessage();
+			}
+
+			throw $exception;
+		}
 		if ( empty( $prepared['success'] ) ) {
 			return isset( $prepared['error'] ) ? (string) $prepared['error'] : '';
 		}

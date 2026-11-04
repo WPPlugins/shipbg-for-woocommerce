@@ -496,12 +496,17 @@
 	 * Dynamic action params
 	 * ---------------------------------------------------------------- */
 
+	// Escaped label text with the store currency symbol in place of %s.
+	function withCurrency( label ) {
+		return $( '<span>' ).text( label.replace( '%s', currencySymbol() ) ).html();
+	}
+
 	function renderActionParams( type ) {
 		var $container = $( '#rule-action-params' ).empty();
 
 		if ( type === 'flat_rate' ) {
 			$container.append(
-				'<label>' + 'Amount (' + currencySymbol() + '): ' +
+				'<label>' + withCurrency( i18n.amountInclVat ) + ' ' +
 				'<input type="text" inputmode="decimal" autocomplete="off" id="action-param-value" style="width:100px;" /></label>'
 			);		} else if ( type === 'percentage_discount' ) {
 			$container.append(
@@ -510,7 +515,7 @@
 			);
 		} else if ( type === 'fixed_discount' ) {
 			$container.append(
-				'<label>' + 'Amount off (' + currencySymbol() + '): ' +
+				'<label>' + withCurrency( i18n.amountOffInclVat ) + ' ' +
 				'<input type="text" inputmode="decimal" autocomplete="off" id="action-param-value" style="width:100px;" /></label>'
 			);		} else if ( type === 'merchant_subsidy' ) {
 			var $sel = $( '<select id="action-param-subsidy-type"><option value="value">Fixed amount (' + currencySymbol() + ')</option><option value="percent">Percentage</option></select>' );			$container.append( $sel );
@@ -527,7 +532,7 @@
 
 		if ( mode === 'value' ) {
 			$( '#rule-action-params' ).append(
-				'<label style="margin-left:8px;">Amount (' + currencySymbol() + '): <input type="text" inputmode="decimal" autocomplete="off" id="action-param-value" style="width:100px;" /></label>'
+				'<label style="margin-left:8px;">' + withCurrency( i18n.subsidyInclVat ) + ' <input type="text" inputmode="decimal" autocomplete="off" id="action-param-value" style="width:100px;" /></label>'
 			);		} else {
 			$( '#rule-action-params' ).append(
 				'<label style="margin-left:8px;">Percent: <input type="number" id="action-param-percent" min="0" max="100" step="1" style="width:80px;" /> %</label>'

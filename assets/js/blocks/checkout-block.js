@@ -3,8 +3,11 @@ import { RadioControl, Spinner } from '@woocommerce/blocks-components';
 import shipbgCartUpdate from './utils/shipbg-cart-update';
 import {
 	carrierOfRate,
+	carrierRateIn,
 	deliveryTypeOfRate,
+	isShipbgRateId,
 	normalizeDeliveryType,
+	pickupRateToReselect,
 	rateIdentity,
 	stripRateInstance,
 } from './utils/shipbg-rate';
@@ -174,9 +177,7 @@ const rateSnapshot = ( rate ) => {
 const shipbgRatesFrom = ( cartData ) =>
 	( cartData?.shippingRates || [] )
 		.flatMap( ( pkg ) => pkg?.shipping_rates || [] )
-		.filter( ( rate ) =>
-			String( rate?.rate_id || '' ).startsWith( 'shipbg_' )
-		);
+		.filter( ( rate ) => isShipbgRateId( rate?.rate_id ) );
 
 const normalizeAddressFeature = ( feature, index ) => {
 	const coords = feature?.geometry?.coordinates || [];
@@ -222,9 +223,7 @@ const selectedShipbgRateDeliveryType = ( cartData ) => {
 	for ( const pkg of packages ) {
 		const rates = pkg?.shipping_rates || [];
 		const selected = rates.find(
-			( rate ) =>
-				rate?.selected &&
-				String( rate?.rate_id || '' ).startsWith( 'shipbg_' )
+			( rate ) => rate?.selected && isShipbgRateId( rate?.rate_id )
 		);
 		const type = selected ? deliveryTypeOfRate( selected ) : '';
 		if ( type ) {
@@ -240,9 +239,7 @@ const selectedShipbgRateCarrier = ( cartData ) => {
 	for ( const pkg of packages ) {
 		const rates = pkg?.shipping_rates || [];
 		const selected = rates.find(
-			( rate ) =>
-				rate?.selected &&
-				String( rate?.rate_id || '' ).startsWith( 'shipbg_' )
+			( rate ) => rate?.selected && isShipbgRateId( rate?.rate_id )
 		);
 		const carrier = selected ? carrierOfRate( selected ) : '';
 		if ( carrier ) {
@@ -572,7 +569,7 @@ const ShipBGCheckoutBlock = () => {
 			if (
 				target?.type !== 'radio' ||
 				! target.closest?.( '.wc-block-components-shipping-rates-control' ) ||
-				! String( target.value || '' ).startsWith( 'shipbg_' )
+				! isShipbgRateId( target.value )
 			) {
 				return;
 			}
@@ -632,8 +629,12 @@ const ShipBGCheckoutBlock = () => {
 		setSelectedPoint( point );
 	};
 
-	const updatePickupPoint = ( point ) =>
-		shipbgCartUpdate( {
+	const updatePickupPoint = ( point ) => {
+		// The point is picked for the rate that is selected with it: that rate
+		// id names the carrier, delivery type and service the point belongs to.
+		const target = carrierRateFor( String( point.carrier || '' ) );
+
+		return shipbgCartUpdate( {
 			namespace: 'shipbg',
 			data: {
 				delivery_type: 'pickup_point',
@@ -642,15 +643,16 @@ const ShipBGCheckoutBlock = () => {
 					carrier_point_id: String( point.carrier_point_id || point.id ),
 					name: String( point.name ),
 					carrier: String( point.carrier || '' ),
+					rate_id: target?.rateId,
 				},
 			},
 		} ).then( () => {
 			const store = dispatch( 'wc/store/cart' );
-			const rateId = rateIdForCarrier( String( point.carrier || '' ) );
-			return store?.selectShippingRate && rateId
-				? store.selectShippingRate( rateId )
-			: undefined;
+			return store?.selectShippingRate && target
+				? store.selectShippingRate( target.rateId, target.packageId )
+				: undefined;
 		} );
+	};
 
 	const loadMapPointsNear = ( lat, lng, label = '' ) => {
 		setMapFocus( { lat, lng, label } );
@@ -783,13 +785,22 @@ const ShipBGCheckoutBlock = () => {
 			return;
 		}
 
-		const rateId = rateIdForCarrier( carrier );
-		if ( ! rateId ) {
+		// Only on the package where a ShipBG rate is chosen: another method the
+		// customer chose on any package (flat rate, local pickup, another
+		// carrier's plugin) is not taken back by the saved office.
+		const target = pickupRateToReselect(
+			dataSelect( 'wc/store/cart' )?.getCartData?.() || {},
+			carrier
+		);
+		if ( ! target ) {
 			return;
 		}
 
 		rateCarrierReapplyCount.current += 1;
-		dispatch( 'wc/store/cart' )?.selectShippingRate?.( rateId );
+		dispatch( 'wc/store/cart' )?.selectShippingRate?.(
+			target.rateId,
+			target.packageId
+		);
 	}, [
 		deliveryType,
 		savedPoint,
@@ -827,27 +838,13 @@ const ShipBGCheckoutBlock = () => {
 		track( updatePickupPoint( intendedPickupPoint ) );
 	}, [ intendedPickupPoint, deliveryType, savedPoint, updateInFlight ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// Find the native rate id (shipbg_<carrier>_<delivery_type>[_<token>]) for
-	// a carrier among the rates the server emitted, so picking an office selects
-	// the matching radio and the total updates. From contract 2026-10-28 on a
-	// carrier has one rate per service: the customer's selected rate of that
-	// carrier keeps its service; otherwise the first (backend order) is used.
-	const rateIdForCarrier = ( carrier ) => {
-		// Legacy `shipbg_to_address` / `shipbg_pickup_point` name no carrier;
-		// a point without one must not match them.
-		if ( ! carrier ) {
-			return '';
-		}
-		const cartData = dataSelect( 'wc/store/cart' )?.getCartData?.() || {};
-		const packages = cartData?.shippingRates || [];
-		const rates = ( packages[ 0 ]?.shipping_rates || [] ).filter(
-			( r ) =>
-				String( r?.rate_id || '' ).startsWith( 'shipbg_' ) &&
-				carrierOfRate( r ) === carrier
+	// The native rate (shipbg_<carrier>_<delivery_type>[_<token>]) of a carrier
+	// and its package among the rates the server emitted.
+	const carrierRateFor = ( carrier ) =>
+		carrierRateIn(
+			dataSelect( 'wc/store/cart' )?.getCartData?.() || {},
+			carrier
 		);
-		const match = rates.find( ( r ) => r?.selected ) || rates[ 0 ];
-		return match?.rate_id || '';
-	};
 
 	// ── delivery-type toggle ──────────────────────────────────────────────────
 	const pushDeliveryType = ( type ) => {
@@ -873,7 +870,7 @@ const ShipBGCheckoutBlock = () => {
 
 	// ── select a pickup point ───────────────────────────────────────────────
 	const selectOffice = ( point ) => {
-		const optionId = rateIdForCarrier( point.carrier );
+		const optionId = carrierRateFor( point.carrier )?.rateId;
 		if ( optionId ) {
 			const snapshot = rateSnapshot(
 				latestRates.current.find( ( rate ) => rate.rate_id === optionId ) || {

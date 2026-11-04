@@ -8,6 +8,8 @@
 
 namespace ShipBG\WooCommerce\Services;
 
+use ShipBG\WooCommerce\Admin\CarrierFieldRegistry;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -168,11 +170,16 @@ class CarrierOptionDefaults {
 	 * @param \WC_Order $order        The WooCommerce order.
 	 * @param string    $carrier_slug Carrier slug.
 	 * @return array<string, mixed> Field key to effective value.
+	 * @throws \ShipBG\WooCommerce\API\Exceptions\ApiException When the carrier manifest cannot be read or is not valid.
 	 */
 	public function for_order( \WC_Order $order, string $carrier_slug ): array {
 		if ( '' === $carrier_slug ) {
 			return array();
 		}
+
+		// Form-less create: which keys are handover fields decides what may travel, so an unreadable manifest
+		// refuses the create instead of reading as "feature off".
+		$handover_keys = $this->handover_field_keys( $carrier_slug );
 
 		$account = $this->account_for_order( $order, $carrier_slug );
 
@@ -191,14 +198,53 @@ class CarrierOptionDefaults {
 			return $this->expand_dotted( $this->saved_for_order( $order, $carrier_slug ) );
 		}
 
-		return $this->expand_dotted(
-			array_replace(
-				$this->schema_defaults( $carrier_slug ),
-				$this->derived_content( $order, $carrier_slug ),
-				$this->account_defaults( $account, $carrier_slug ),
-				$this->saved_for_order( $order, $carrier_slug )
-			)
+		$saved     = $this->saved_for_order( $order, $carrier_slug );
+		$effective = array_replace(
+			$this->schema_defaults( $carrier_slug ),
+			$this->derived_content( $order, $carrier_slug ),
+			$this->account_defaults( $account, $carrier_slug ),
+			$saved
 		);
+
+		// A per-shipment handover field (mode, point) is an explicit choice only when the merchant saved it on
+		// this order. An account default or a schema default must stay absent: the backend applies the account's
+		// own settings itself, and a point sent here would count as one the merchant chose.
+		foreach ( $handover_keys as $key ) {
+			if ( array_key_exists( $key, $effective ) && ! array_key_exists( $key, $saved ) ) {
+				unset( $effective[ $key ] );
+			}
+		}
+
+		return $this->expand_dotted( $effective );
+	}
+
+	/**
+	 * Keys of the metabox fields the backend words or looks up itself (it declares `choices` or a `source`).
+	 *
+	 * Always strict: an unreadable or invalid manifest is not "no such fields". Both callers sit on a create path
+	 * (this class's for_order() and ShipmentService::build_carrier_options()); rendering never calls it and reads the
+	 * lenient manifest instead.
+	 *
+	 * @param string $carrier_slug Carrier slug.
+	 * @return array<int, string> Empty while the backend declares none (feature off).
+	 * @throws \ShipBG\WooCommerce\API\Exceptions\ApiException When the manifest cannot be read or is not valid for the carrier.
+	 */
+	public function handover_field_keys( string $carrier_slug ): array {
+		$entry = $this->carrier_service->get_carrier_manifest_strict( $carrier_slug );
+
+		$keys = array();
+		foreach ( CarrierFieldRegistry::for_surface( $entry, 'metabox' ) as $field ) {
+			if ( empty( $field['choices'] ) && ! ( isset( $field['source'] ) && is_array( $field['source'] ) ) ) {
+				continue;
+			}
+			foreach ( array( 'key', 'wire_key' ) as $name ) {
+				if ( isset( $field[ $name ] ) && is_string( $field[ $name ] ) ) {
+					$keys[] = $field[ $name ];
+				}
+			}
+		}
+
+		return array_values( array_unique( $keys ) );
 	}
 
 	/**

@@ -3,7 +3,7 @@
  * Plugin Name: ShipBG for WooCommerce
  * Plugin URI: https://shipbg.com
  * Description: Shipping integration for WooCommerce with ShipBG
- * Version: 1.10.1
+ * Version: 1.10.2
  * Author: SK Software
  * Author URI: https://sk-soft.net
  * License: GPL v2 or later
@@ -23,7 +23,7 @@
 defined( 'ABSPATH' ) || exit;
 
 // Define plugin constants.
-define( 'SHIPBG_VERSION', '1.10.1' );
+define( 'SHIPBG_VERSION', '1.10.2' );
 define( 'SHIPBG_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SHIPBG_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SHIPBG_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );

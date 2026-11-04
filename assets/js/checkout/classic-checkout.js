@@ -209,6 +209,32 @@
 		return String( $( '#' + section + '_country' ).val() || '' ).trim();
 	}
 
+	function pickupPointValue() {
+		return String( $( '#shipbg_pickup_point_id' ).val() || '' );
+	}
+
+	// An office or locker belongs to the delivery locality it was chosen in:
+	// the shipping fields when "Ship to a different address" is checked,
+	// otherwise billing. The tracker (utils/pickup-locality.js) holds the rule.
+	const pickupLocality = window.ShipBGPickupLocality.create( {
+		readLocality() {
+			const section = $( '#ship-to-different-address-checkbox' ).is(
+				':checked'
+			)
+				? 'shipping'
+				: 'billing';
+
+			return {
+				city: $( '#' + section + '_city' ).val(),
+				postcode: $( '#' + section + '_postcode' ).val(),
+			};
+		},
+		readPoint: pickupPointValue,
+		clear() {
+			SelectionController.clearPickup();
+		},
+	} );
+
 	function carrierIcon( carrier ) {
 		const icons = params.carrier_icons || {};
 		return icons[ carrier ] || '';
@@ -396,6 +422,45 @@
 		},
 
 		/**
+		 * The `wcMethod` radio of the package where ShipBG is chosen. Before
+		 * ShipBG is chosen anywhere it is the only package that offers the
+		 * method. Another method the customer chose on another package of a
+		 * split cart stays chosen; with several candidate packages none is guessed.
+		 *
+		 * @param {string} wcMethod
+		 * @return {jQuery} The radio to check, or an empty set.
+		 */
+		shipbgPackageRadios( wcMethod ) {
+			const methodOf = ( el ) => ( el.value || '' ).split( ':' )[ 0 ];
+			const isShipbg = ( el ) =>
+				'shipbg' === methodOf( el ) ||
+				0 === methodOf( el ).indexOf( 'shipbg_' );
+			// A package with a single rate renders it as a hidden input.
+			const isChosen = ( el ) => el.checked || 'hidden' === el.type;
+			const packages = {};
+			$( 'input[name^="shipping_method"]' ).each( function () {
+				( packages[ this.name ] = packages[ this.name ] || [] ).push(
+					this
+				);
+			} );
+			const all = Object.values( packages );
+			const chosen = all.filter( ( radios ) =>
+				radios.some( ( el ) => isChosen( el ) && isShipbg( el ) )
+			);
+			const candidates = chosen.length
+				? chosen
+				: all.filter( ( radios ) =>
+						radios.some( ( el ) => methodOf( el ) === wcMethod )
+				  );
+			if ( 1 !== candidates.length ) {
+				return $();
+			}
+			return $(
+				candidates[ 0 ].filter( ( el ) => methodOf( el ) === wcMethod )
+			);
+		},
+
+		/**
 		 * Select a delivery option. Writes hidden inputs and triggers update_checkout.
 		 *
 		 * @param {string|number} optionId
@@ -433,15 +498,12 @@
 				$( '#shipbg_carrier_point_id' ).val( '' );
 				$( '#shipbg_pickup_point_name' ).val( '' );
 			}
+			pickupLocality.bind();
 
 			// Check the matching WC shipping method radio (if present) — .trigger('change')
 			// lets WooCommerce's own handler fire update_checkout. If the radio was already
 			// checked, the change event is a no-op, so we trigger update_checkout ourselves.
-			const $radios = $( 'input[name^="shipping_method"]' ).filter(
-				function () {
-					return ( this.value || '' ).split( ':' )[ 0 ] === wcMethod;
-				}
-			);
+			const $radios = this.shipbgPackageRadios( wcMethod );
 			if ( ! $radios.length ) {
 				$( document.body ).trigger( 'update_checkout' );
 				return;
@@ -535,15 +597,9 @@
 			$( '#shipbg_pickup_point_id' ).val( newOptionId );
 			$( '#shipbg_carrier_point_id' ).val( pointId );
 			$( '#shipbg_pickup_point_name' ).val( composedName );
+			pickupLocality.bind();
 
-			const $radios = $( 'input[name^="shipping_method"]' ).filter(
-				function () {
-					return (
-						( this.value || '' ).split( ':' )[ 0 ] ===
-						'shipbg_pickup_point'
-					);
-				}
-			);
+			const $radios = this.shipbgPackageRadios( 'shipbg_pickup_point' );
 			if ( ! $radios.length ) {
 				$( document.body ).trigger( 'update_checkout' );
 				return;
@@ -564,10 +620,41 @@
 		},
 
 		/**
+		 * Drop the office or locker and, only when it is a pickup option, the
+		 * selected option. A home or address selection is never cleared.
+		 */
+		clearPickup() {
+			const selectedId = SelectionController.getSelectedId();
+			const selected = SelectionController.findOption( selectedId );
+			if (
+				selectedId &&
+				( selectedId === pickupPointValue() ||
+					( selected && isPickupDeliveryOption( selected ) ) )
+			) {
+				emit( 'selection-cleared', { reason: 'address_changed' } );
+				$( '#shipbg_selected_option_id' ).val( '' );
+				SelectionController._lastAutoSelectedId = '';
+				SelectionController._lastConfirmedKey = '';
+			}
+			$( '#shipbg_pickup_point_id' ).val( '' );
+			$( '#shipbg_carrier_point_id' ).val( '' );
+			$( '#shipbg_pickup_point_name' ).val( '' );
+		},
+
+		/**
 		 * Called after WC swaps in the refreshed review fragment.
 		 * The fragment is authoritative — re-read the delivery options.
 		 */
 		onSynced() {
+			// The form's delivery locality changed after the request that
+			// rendered this fragment was sent: its point belongs to the old
+			// locality. Drop it, bind nothing, and let the pending refresh
+			// render the new options.
+			if ( pickupLocality.isStale() ) {
+				pickupLocality.clear();
+				return;
+			}
+			pickupLocality.bindRendered();
 			this.readOptions();
 			this.announceOptions();
 			this.retitleCards();
@@ -749,6 +836,17 @@
 					SelectionController._lastConfirmedKey = '';
 				}
 			);
+
+			// An office or locker belongs to the city it was chosen in. The
+			// check runs before WooCommerce serializes the form (its
+			// update_checkout handler waits on a timer) and before the submit
+			// (it fires checkout_place_order with triggerHandler, so the form
+			// itself is bound).
+			pickupLocality.bind();
+			$( document.body ).on( 'update_checkout', pickupLocality.drop );
+			$( 'form.checkout' ).on( 'checkout_place_order', function () {
+				pickupLocality.drop();
+			} );
 
 			$( document )
 				.on( 'click', '.shipbg-recommendation', function ( e ) {

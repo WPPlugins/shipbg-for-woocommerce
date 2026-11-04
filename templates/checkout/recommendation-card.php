@@ -37,25 +37,16 @@ if ( ! empty( $option['_shipbg_name'] ) ) {
 	$shipbg_location_name = $shipbg_carrier_label;
 }
 
-$shipbg_price       = isset( $option['price'] ) && is_array( $option['price'] ) ? $option['price'] : array();
-$shipbg_price_cents = isset( $shipbg_price['amount'] ) ? (int) $shipbg_price['amount'] : 0;
-$shipbg_price_value = $shipbg_price_cents / 100;
-
-$shipbg_wc   = function_exists( 'WC' ) ? WC() : null;
-$shipbg_cart = is_object( $shipbg_wc ) && isset( $shipbg_wc->cart ) ? $shipbg_wc->cart : null;
-if (
-	function_exists( 'wc_tax_enabled' )
-	&& wc_tax_enabled()
-	&& is_object( $shipbg_cart )
-	&& method_exists( $shipbg_cart, 'display_prices_including_tax' )
-	&& $shipbg_cart->display_prices_including_tax()
-	&& class_exists( 'WC_Tax' )
-) {
-	$shipbg_price_value += array_sum( \WC_Tax::calc_shipping_tax( $shipbg_price_value, \WC_Tax::get_shipping_tax_rates() ) );
+// A card without a price is not shown: it would read as free shipping.
+if ( ! isset( $option['price']['amount'] ) || ! is_numeric( $option['price']['amount'] ) ) {
+	return;
 }
 
-// Format the price using WC helpers so it picks up the site's currency format.
-$shipbg_price_formatted = wc_price( $shipbg_price_value );
+// The classic checkout puts on each option the price its rate shows (with or
+// without VAT, per the cart's tax display). An option without one shows none.
+$shipbg_price_formatted = isset( $option['_shipbg_display_price'] )
+	? wc_price( (float) $option['_shipbg_display_price'] )
+	: '';
 
 $shipbg_card_classes = array( 'shipbg-recommendation' );
 if ( $is_selected ) {
@@ -91,7 +82,9 @@ $shipbg_distance = isset( $option['distance_formatted'] ) ? (string) $option['di
 			<?php endif; ?>
 			<?php echo esc_html( $shipbg_location_name ); ?>
 		</span>
-		<span class="shipbg-recommendation__price"><?php echo wp_kses_post( $shipbg_price_formatted ); ?></span>
+		<?php if ( '' !== $shipbg_price_formatted ) : ?>
+			<span class="shipbg-recommendation__price"><?php echo wp_kses_post( $shipbg_price_formatted ); ?></span>
+		<?php endif; ?>
 	</div>
 	<div class="shipbg-recommendation__details">
 		<?php if ( '' !== $shipbg_distance ) : ?>

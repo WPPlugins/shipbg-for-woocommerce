@@ -6,6 +6,7 @@
 
 // Import the shared extensibility surface first: classic and block scripts read it at load.
 import '../assets/js/utils/extensibility.js';
+import '../assets/js/utils/pickup-locality.js';
 
 // Import admin scripts.
 import '../assets/js/admin/settings.js';

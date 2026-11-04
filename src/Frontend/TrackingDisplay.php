@@ -55,11 +55,11 @@ class TrackingDisplay {
 	 */
 	public function enqueue_styles() {
 		// Only load on relevant pages to improve performance.
-		if ( ! is_account_page() && ! is_order_received_page() ) { // @phpstan-ignore-line
+		if ( ! is_account_page() && ! is_order_received_page() ) {
 			return;
 		}
 
-		if ( ! is_view_order_page() && ! is_order_received_page() ) { // @phpstan-ignore-line
+		if ( ! is_view_order_page() && ! is_order_received_page() ) {
 			return;
 		}
 
@@ -150,8 +150,8 @@ class TrackingDisplay {
 				'tracking_code'    => $tracking_code,
 				'carrier'          => $carrier,
 				'events'           => $events,
-				'order_id'         => $order->get_id(), // @phpstan-ignore-line
-				'order_key'        => $order->get_order_key(), // @phpstan-ignore-line
+				'order_id'         => $order->get_id(),
+				'order_key'        => $order->get_order_key(),
 
 				'tracking_service' => $this->tracking_service,
 			),

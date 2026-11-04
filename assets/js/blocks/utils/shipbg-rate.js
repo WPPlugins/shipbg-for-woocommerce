@@ -19,7 +19,7 @@ export const normalizeDeliveryType = ( value ) =>
 
 // Rate ids ShipBGShippingMethod emits:
 // - binary emitter: `shipbg_to_address` / `shipbg_pickup_point`, no carrier in
-//   the id (standard checkout; Block Checkout on WooCommerce before 9.0);
+//   the id (standard checkout only);
 // - build_granular_rate_id(): `shipbg_<carrier>_<delivery_type>`, optionally
 //   followed by a `_<12 hex>` option/service token (always from contract
 //   2026-10-28 on). Carrier slugs hold no `_`.
@@ -79,3 +79,86 @@ export const deliveryTypeOfRate = ( rate ) => {
 };
 
 export const carrierOfRate = ( rate ) => rateIdentity( rate ).carrier;
+
+// JS counterpart of ShipBGMethodId: ShipBG Blocks rates are `shipbg_<carrier>_<type>`.
+export const isShipbgRateId = ( rateId ) =>
+	String( rateId || '' ).startsWith( 'shipbg_' );
+
+const packageRates = ( pkg ) => pkg?.shipping_rates || [];
+
+const carrierRates = ( pkg, carrier ) =>
+	packageRates( pkg ).filter(
+		( r ) => isShipbgRateId( r?.rate_id ) && carrierOfRate( r ) === carrier
+	);
+
+// The carrier's rate on a package: its selected rate keeps its service (from
+// contract 2026-10-28 on a carrier has one rate per service), otherwise the
+// first one in backend order.
+const carrierTarget = ( pkg, carrier ) => {
+	const rates = carrierRates( pkg, carrier );
+	if ( 0 === rates.length ) {
+		return null;
+	}
+	const rate = rates.find( ( r ) => r?.selected ) || rates[ 0 ];
+
+	return { packageId: pkg.package_id, rateId: rate.rate_id };
+};
+
+// The packages where the customer has chosen a ShipBG rate.
+const shipbgChosenPackages = ( cartData ) =>
+	( cartData?.shippingRates || [] ).filter( ( pkg ) =>
+		packageRates( pkg ).some(
+			( r ) => r?.selected && isShipbgRateId( r?.rate_id )
+		)
+	);
+
+/**
+ * The rate that brings the saved pickup point's carrier back on its package.
+ *
+ * The package is the one where the customer has chosen a ShipBG rate; another
+ * method chosen on any package is kept. With a ShipBG rate chosen on more than
+ * one package the pickup point belongs to none of them in particular, so
+ * nothing is re-selected.
+ *
+ * @param {Object} cartData Store API cart.
+ * @param {string} carrier  Carrier of the saved pickup point.
+ * @return {{packageId: number, rateId: string}|null} Null when nothing is to be re-selected.
+ */
+export const pickupRateToReselect = ( cartData, carrier ) => {
+	// Legacy `shipbg_to_address` / `shipbg_pickup_point` name no carrier;
+	// a point without one must not match them.
+	if ( ! carrier ) {
+		return null;
+	}
+	const chosen = shipbgChosenPackages( cartData );
+
+	return 1 === chosen.length ? carrierTarget( chosen[ 0 ], carrier ) : null;
+};
+
+/**
+ * The carrier's rate and its package for an office the customer picked, so
+ * the matching radio is selected there and the total updates.
+ *
+ * The package is the one where the customer has chosen a ShipBG rate. Before
+ * any ShipBG rate is chosen it is the only package that offers the carrier;
+ * with several such packages, or a ShipBG rate chosen on several, no package
+ * is guessed.
+ *
+ * @param {Object} cartData Store API cart.
+ * @param {string} carrier  Carrier of the pickup point.
+ * @return {{packageId: number, rateId: string}|null} Null when no single package applies.
+ */
+export const carrierRateIn = ( cartData, carrier ) => {
+	if ( ! carrier ) {
+		return null;
+	}
+	const chosen = shipbgChosenPackages( cartData );
+	if ( chosen.length > 0 ) {
+		return 1 === chosen.length ? carrierTarget( chosen[ 0 ], carrier ) : null;
+	}
+	const offering = ( cartData?.shippingRates || [] ).filter(
+		( pkg ) => carrierRates( pkg, carrier ).length > 0
+	);
+
+	return 1 === offering.length ? carrierTarget( offering[ 0 ], carrier ) : null;
+};

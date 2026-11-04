@@ -16,6 +16,37 @@
 	'use strict';
 
 	/**
+	 * Width of every select2 in the order box: the width of WooCommerce's
+	 * `.short` fields. Explicit, because select2 measures 0 on a row that is
+	 * hidden when it is set up.
+	 *
+	 * @type {string}
+	 */
+	const SELECT_WIDTH = '50%';
+
+	/**
+	 * The Service select's blank value: shown in the closed select (its text
+	 * carries a message such as "Choose the office first…"), never offered in
+	 * the list.
+	 *
+	 * @type {string}
+	 */
+	const SERVICE_PLACEHOLDER = '<option value="" selected disabled hidden></option>';
+
+	/**
+	 * How an office or locker reads in the order box's pickers: its name,
+	 * then its address after a dash. Shared by Pickup Location and the
+	 * Hand-over point.
+	 *
+	 * @param {string} name    Point name.
+	 * @param {string} address Address line ('' for none).
+	 * @return {string}
+	 */
+	function pointText( name, address ) {
+		return name + ( address ? ' — ' + address : '' );
+	}
+
+	/**
 	 * ShipBG Meta Box controller.
 	 *
 	 * @type {Object}
@@ -42,6 +73,62 @@
 		return ! wrap || window.getComputedStyle( wrap ).display !== 'none';
 	}
 
+	/**
+	 * A JSON object from a data attribute the server emits; absent or malformed reads as {}.
+	 *
+	 * @param {Element} el   Element carrying the attribute.
+	 * @param {string}  name Attribute name.
+	 * @return {Object} Parsed object.
+	 */
+	function jsonAttribute( el, name ) {
+		try {
+			return JSON.parse( el.getAttribute( name ) || '{}' );
+		} catch ( e ) {
+			return {};
+		}
+	}
+
+	/**
+	 * Whether every field a condition names holds one of the values it allows.
+	 *
+	 * @param {Object} cond  Map of data-shipbg-key → value or list of values.
+	 * @param {Object} state Map of data-shipbg-key → current value (readState).
+	 * @return {boolean} True when every named field matches.
+	 */
+	function conditionMet( cond, state ) {
+		return Object.keys( cond ).every( function ( k ) {
+			const v = cond[ k ];
+			// state[k] is always a string DOM value; v comes from JSON.parse
+			// so it may be a number/boolean. Coerce BOTH sides to String so
+			// a schema condition value of 1/true matches the "1"/"true" DOM
+			// value.
+			const sv = String( state[ k ] == null ? '' : state[ k ] );
+			return Array.isArray( v )
+				? v.map( String ).indexOf( sv ) > -1
+				: sv === String( v );
+		} );
+	}
+
+	/**
+	 * Show or hide a keyed field's row. A hidden field is disabled so it is not
+	 * posted; a shown one keeps the lock of a created shipment or a prepaid payer.
+	 *
+	 * @param {Element} el   Keyed form control.
+	 * @param {boolean} show Whether the field applies.
+	 * @return {void}
+	 */
+	function applyShown( el, show ) {
+		const wrap = el.closest( '.form-field' ) || el.parentNode;
+		if ( wrap ) {
+			wrap.style.display = show ? '' : 'none';
+		}
+		// Never re-enable a field locked by the create-state (a shipment
+		// already exists): hide => disable, show => keep the lock.
+		const locked = el.getAttribute( 'data-shipbg-locked' ) === '1';
+		const prepaidLocked = el.getAttribute( 'data-shipbg-prepaid-locked' ) === '1';
+		el.disabled = ! show || locked || prepaidLocked;
+	}
+
 	const ShipBGMetaBox = {
 		/**
 		 * Initialize the meta box controller.
@@ -64,6 +151,7 @@
 			this.$notices = this.$wrapper.find( '.shipbg-metabox-notices' );
 
 			this.selectedPickupPoint = null;
+			this.leftPickupPoint = null;
 			this.bindEvents();
 			this.defaultToShippingTab();
 			this.toggleCarrierSection( $( '#shipbg-carrier' ).val() );
@@ -88,6 +176,7 @@
 			this.loadSamedayPickupPoints();
 			this.loadTrackingOnOpen();
 			this.loadCarrierAdjustment();
+			this.loadServiceOptions( document.getElementById( 'shipbg-service' ), 0 );
 		},
 
 		/**
@@ -706,12 +795,43 @@
 			);
 
 			// Service select (contract 2026-10-28): it renders with the
-			// customer's service only; the first focus lists the others.
+			// customer's service only; the list is fetched up front (on ready
+			// and whenever carrier, delivery type, office or parcel change).
+			// Opening it after a failed answer asks again.
 			$( document ).on( 'focus', '#shipbg-service', function () {
-				self.loadServiceOptions( this );
+				self.loadServiceOptions( this, 0 );
+			} );
+			// A different office changes which services can be quoted.
+			$( document ).on( 'change', '#shipbg-pickup-point-id, #shipbg-pickup-point-name', function () {
+				self._serviceOptionsToken = ( self._serviceOptionsToken || 0 ) + 1;
+				self._serviceOptionsKey = null;
+				self.loadServiceOptions( document.getElementById( 'shipbg-service' ) );
+			} );
+			$( document ).on( 'change input', '#shipbg-shipping [data-shipbg-scope="parcel"]', function () {
+				self.loadServiceOptions( document.getElementById( 'shipbg-service' ) );
 			} );
 			$( document ).on( 'change', '#shipbg-service', function () {
 				$( '#shipbg-service-code' ).val( this.value );
+				if ( this.value ) {
+					self._serviceChoiceRequired = false;
+				}
+			} );
+
+			// A value shown only because it is the account's own setting is neither posted nor stored. The merchant
+			// changing one of the carrier's such fields makes them all an explicit choice together (a point needs the
+			// way it is handed in, and the other way round).
+			$( document ).on( 'change', '#shipbg-shipping [data-shipbg-inherited]', function () {
+				const carrier = this.getAttribute( 'data-shipbg-carrier' ) || '';
+				$( '#shipbg-shipping [data-shipbg-inherited]' ).filter( function () {
+					return ( this.getAttribute( 'data-shipbg-carrier' ) || '' ) === carrier;
+				} ).removeAttr( 'data-shipbg-inherited' );
+			} );
+
+			// Backend-described handover fields lock Create at once: they need no settle delay, since
+			// their initialization refreshes Select2 with change.select2 and never a plain change.
+			$( document ).on( 'change', '#shipbg-metabox-wrapper [data-shipbg-recalc-immediate]', function () {
+				$( '#shipbg-create-shipment' ).prop( 'disabled', true );
+				ShipBGMetaBox.showNotice( 'warning', shipbgMetabox.i18n.settingsChanged );
 			} );
 
 			// When any form field changes, disable Create Shipment until recalculation.
@@ -792,6 +912,13 @@
 						} );
 						ShipBGMetaBox.initDirexHsCodeSelect2();
 					}
+					// The legacy initializers above destroy by id; a source-described control is re-attached here.
+					$( '#shipbg-shipping select[data-shipbg-source]' ).each( function () {
+						if ( $( this ).data( 'select2' ) ) {
+							$( this ).select2( 'destroy' );
+						}
+					} );
+					ShipBGMetaBox.initSourceSelects();
 				}, 50 );
 			} );
 
@@ -802,10 +929,30 @@
 			// Show/hide pickup picker based on service type.
 			$( document ).on( 'change', '#shipbg-service-type', function () {
 				self.onServiceTypeChange();
+				self.loadServiceOptions( document.getElementById( 'shipbg-service' ) );
 			} );
 
 			// Update pickup select carrier when carrier changes.
+			// Also covers a change inside the first 1000 ms, before the generic [data-shipbg-scope] handler above is bound.
+			// A carrier not yet recalculated has no quote: Create stays off until
+			// Recalculate succeeds, which reloads the box with the new carrier.
+			const $carrierSelect = $( '#shipbg-carrier' );
+			const savedCarrier = $carrierSelect.val();
 			$( document ).on( 'change', '#shipbg-carrier', function () {
+				if ( $( this ).val() !== savedCarrier ) {
+					$( '#shipbg-create-shipment' ).prop( 'disabled', true );
+					self.showNotice( 'warning', shipbgMetabox.i18n.settingsChanged );
+				}
+				// The chosen service belongs to the old carrier: the merchant picks
+				// one of the new carrier's, listed as soon as the change settles.
+				if ( $( '#shipbg-service' ).length ) {
+					$( '#shipbg-service' ).empty().append( SERVICE_PLACEHOLDER );
+					$( '#shipbg-service-code' ).val( '' );
+					self._serviceOptionsKey = null;
+					self._serviceOptionsToken = ( self._serviceOptionsToken || 0 ) + 1;
+					self._serviceChoiceRequired = true;
+					self.loadServiceOptions( document.getElementById( 'shipbg-service' ) );
+				}
 				const $select = $( '#shipbg-pickup-point-select' );
 				$select.data( 'carrier', $( this ).val() );
 				$select.attr( 'data-carrier', $( this ).val() );
@@ -960,9 +1107,260 @@
 			$sec.show();
 			$( '[data-carrier-sidecar="' + carrier + '"]' ).show();
 			ShipBGCarrierHooks.run( carrier, 'onReveal', $sec.get( 0 ) );
+			this.initSourceSelects();
 			if ( root ) {
 				this.applyVisibility( root );
 			}
+		},
+
+		/**
+		 * Attach the lookup search to every field the backend describes with a `source`.
+		 *
+		 * One generic initializer: the field key, the carrier and the shortest query come
+		 * from the control's data attributes (the descriptor), the account from the order's
+		 * carrier account. Controls without a source are left to their own initializers.
+		 *
+		 * @return {void}
+		 */
+		initSourceSelects() {
+			if ( ! $.fn.select2 ) {
+				return;
+			}
+			$( '#shipbg-shipping select[data-shipbg-source]' ).each( function () {
+				const select = this;
+				const $select = $( select );
+				// One initialization per control: a second call (tab switch, section reveal) while the
+				// label is still resolving joins the one in flight instead of starting another request.
+				if ( $select.data( 'select2' ) || select.shipbgSourceInit ) {
+					return;
+				}
+				const attach = function () {
+					select.shipbgSourceInit = null;
+					ShipBGMetaBox.attachSourceSelect2( $select );
+				};
+				select.shipbgSourceInit = ShipBGMetaBox.resolveSourceLabel( select ).then( attach, attach );
+			} );
+		},
+
+		/**
+		 * Show (or clear) the backend's reason for refusing a lookup next to a source-described control.
+		 *
+		 * @param {Element} select  Source-described select.
+		 * @param {string}  message Backend message ('' clears it).
+		 * @return {void}
+		 */
+		showSourceError( select, message ) {
+			const holder = select.closest( '.form-field' );
+			if ( ! holder ) {
+				return;
+			}
+			let note = holder.querySelector( '.shipbg-source-error' );
+			if ( ! message ) {
+				if ( note ) {
+					note.remove();
+				}
+				return;
+			}
+			if ( ! note ) {
+				note = document.createElement( 'span' );
+				note.className = 'description shipbg-source-error';
+				note.setAttribute( 'role', 'alert' );
+				holder.appendChild( note );
+			}
+			note.textContent = message;
+		},
+
+		/**
+		 * The `language` option of a source-described Select2: WooCommerce's translated "Loading failed" for the
+		 * library's own load-error message, or nothing (the library's default) when the page does not carry it.
+		 *
+		 * @return {Object}
+		 */
+		sourceSelectLanguage() {
+			const params = window.wc_enhanced_select_params;
+			if ( ! params || ! params.i18n_ajax_error ) {
+				return {};
+			}
+			return {
+				errorLoading() {
+					return params.i18n_ajax_error;
+				},
+			};
+		},
+
+		/**
+		 * The account searches run in: the carrier's first active account.
+		 *
+		 * @param {Element} select Source-described select.
+		 * @return {string}
+		 */
+		lookupAccountId( select ) {
+			const carrier = select.getAttribute( 'data-shipbg-carrier' ) || '';
+			return ( shipbgMetabox.carrierAccountIds && shipbgMetabox.carrierAccountIds[ carrier ] ) || '';
+		},
+
+		/**
+		 * URL of the account-scoped lookup behind a source-described control.
+		 *
+		 * @param {Element} select    Source-described select.
+		 * @param {string}  accountId Account the lookup runs in.
+		 * @return {string} URL without query ('' when there is no account).
+		 */
+		sourceUrl( select, accountId ) {
+			const fieldKey = select.getAttribute( 'data-shipbg-field-key' ) || '';
+			if ( ! accountId || ! fieldKey ) {
+				return '';
+			}
+			return shipbgMetabox.restUrl + 'carrier-accounts/' + encodeURIComponent( accountId )
+				+ '/shipment-fields/' + encodeURIComponent( fieldKey ) + '/options';
+		},
+
+		/**
+		 * Show the backend's label for the saved value of a source-described control.
+		 *
+		 * The saved value stays selected throughout: a failed, empty or mismatched answer leaves
+		 * the seeded option exactly as it is.
+		 *
+		 * @param {Element} select Source-described select.
+		 * @return {Promise<void>}
+		 */
+		resolveSourceLabel( select ) {
+			const saved = select.value;
+			const url = ShipBGMetaBox.sourceUrl( select, select.getAttribute( 'data-shipbg-account' ) || '' );
+			if ( ! saved || ! url || select.getAttribute( 'data-shipbg-label-resolved' ) === '1' ) {
+				return Promise.resolve();
+			}
+			return fetch( url + '?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ) + '&value=' + encodeURIComponent( saved ), { credentials: 'same-origin' } )
+				.then( function ( r ) { return r.json(); } )
+				.then( function ( json ) {
+					// The saved point belongs to an account that no longer prices this carrier (409 mismatch, or
+					// 404 account not found): it is dropped and a recalculation must repin the order before Create.
+					const problemType = ( json && json.type ) || '';
+					if ( /shipment_field_account_(mismatch|not_found)$/.test( problemType ) ) {
+						ShipBGMetaBox.dropRefusedPoint( select, json.message || json.detail || json.title || '' );
+						return;
+					}
+					// A refused lookup (a second active account, no sender country) is a problem body, not an
+					// options list: it says why on the field, and the saved selection stays exactly as it is.
+					if ( json && ! ( json.data && Array.isArray( json.data.options ) ) && ( json.message || json.detail ) ) {
+						ShipBGMetaBox.showSourceError( select, json.message || json.detail );
+						return;
+					}
+					ShipBGMetaBox.showSourceError( select, '' );
+					const options = ( json && json.data && json.data.options ) || [];
+					// An exact resolution names one point; its label belongs to the saved selection even
+					// when the backend answers with its canonical value (a legacy Econt ID resolves to
+					// its office code). The selected value itself stays as saved: the backend normalizes
+					// it on submit.
+					if ( 1 !== options.length || ! options[ 0 ].label ) {
+						return;
+					}
+					const opt = select.querySelector( 'option[value="' + CSS.escape( saved ) + '"]' );
+					if ( opt && select.value === saved ) {
+						opt.textContent = pointText( options[ 0 ].label, ( options[ 0 ].details || [] ).join( ', ' ) );
+						select.setAttribute( 'data-shipbg-label-resolved', '1' );
+						if ( $( select ).data( 'select2' ) ) {
+							$( select ).trigger( 'change.select2' );
+						}
+					}
+				} )
+				.catch( function () {} );
+		},
+
+		/**
+		 * Clear a saved point the backend refuses to look up, say why, and keep Create locked until a recalculation.
+		 *
+		 * @param {Element} select  Source-described select.
+		 * @param {string}  message Backend message.
+		 * @return {void}
+		 */
+		dropRefusedPoint( select, message ) {
+			$( select ).find( 'option[value!=""]' ).remove();
+			select.value = '';
+			select.setAttribute( 'data-shipbg-account', ShipBGMetaBox.lookupAccountId( select ) );
+			select.removeAttribute( 'data-shipbg-label-resolved' );
+			if ( $( select ).data( 'select2' ) ) {
+				$( select ).trigger( 'change.select2' );
+			}
+			ShipBGMetaBox.showSourceError( select, message );
+			// Only a point the merchant saved on this order waits for a recalculation; an account default is
+			// applied by the backend and is no choice that could cross catalogues.
+			if ( select.hasAttribute( 'data-shipbg-point-saved' ) ) {
+				$( '#shipbg-create-shipment' ).prop( 'disabled', true );
+			}
+			select.removeAttribute( 'data-shipbg-point-saved' );
+		},
+
+		/**
+		 * Select2 over the account-scoped lookup, for one source-described control.
+		 *
+		 * Sends `q` (and the page's offset); shows each returned `label` with its `details`
+		 * the way Pickup Location shows a point (name — address).
+		 * An empty or failed answer only reports itself in the list: it never touches the selection.
+		 *
+		 * @param {jQuery} $select Source-described select.
+		 * @return {void}
+		 */
+		attachSourceSelect2( $select ) {
+			if ( $select.data( 'select2' ) ) {
+				return;
+			}
+			const select = $select.get( 0 );
+			const pageSize = 50;
+			// A point picked from a search was chosen in the lookup account's catalogue.
+			$select.on( 'select2:select', function () {
+				select.setAttribute( 'data-shipbg-account', ShipBGMetaBox.lookupAccountId( select ) );
+			} );
+			$select.select2( {
+				placeholder: $select.find( 'option[value=""]' ).first().text(),
+				allowClear: true,
+				minimumInputLength: parseInt( select.getAttribute( 'data-shipbg-min-query' ), 10 ) || 0,
+				// The library words a failed load itself (its failure path); the translation WooCommerce
+				// ships for it is used when the page has one. The backend's reason sits beside the field.
+				language: ShipBGMetaBox.sourceSelectLanguage(),
+				width: SELECT_WIDTH,
+				ajax: {
+					delay: 300,
+					transport( params, success, failure ) {
+						const url = ShipBGMetaBox.sourceUrl( select, ShipBGMetaBox.lookupAccountId( select ) );
+						if ( ! url ) {
+							setTimeout( failure, 0 );
+							return {};
+						}
+						const request = $.ajax( {
+							url: url,
+							type: 'GET',
+							dataType: 'json',
+							data: Object.assign( params.data, { _wpnonce: shipbgMetabox.nonce } ),
+						} );
+						ShipBGMetaBox.showSourceError( select, '' );
+						request.done( success ).fail( function ( xhr ) {
+							// The backend words why it will not search (a second active account, no sender
+							// country); that text, not a generic one, is what the merchant sees in the list.
+							const body = xhr && xhr.responseJSON;
+							ShipBGMetaBox.showSourceError( select, ( body && ( body.message || body.detail || body.title ) ) || '' );
+							failure();
+						} );
+						return request;
+					},
+					data( params ) {
+						return {
+							q: params.term || '',
+							limit: pageSize,
+							offset: ( ( params.page || 1 ) - 1 ) * pageSize,
+						};
+					},
+					processResults( response ) {
+						const options = ( response && response.data && response.data.options ) || [];
+						return {
+							results: options.map( function ( o ) {
+								return { id: String( o.value ), text: pointText( o.label, ( o.details || [] ).join( ', ' ) ) };
+							} ),
+							pagination: { more: !! ( response && response.data && response.data.has_more ) },
+						};
+					},
+				},
+			} );
 		},
 
 		/**
@@ -997,7 +1395,7 @@
 		attachSpeedyOfficeSelect2() {
 			const $speedyOffice = $( '#shipbg_speedy_sender_office_id' );
 
-			if ( ! $.fn.select2 || ! $speedyOffice.length || $speedyOffice.data( 'select2' ) ) {
+			if ( ! $.fn.select2 || ! $speedyOffice.length || $speedyOffice.data( 'select2' ) || $speedyOffice.is( '[data-shipbg-source]' ) ) {
 				return;
 			}
 
@@ -1009,8 +1407,7 @@
 				placeholder: shipbgMetabox.i18n.speedyOfficePlaceholder || '— Use default sender office —',
 				allowClear: true,
 				minimumInputLength: 2,
-				// Explicit width — select2 measures 0 on rows hidden at init time.
-				width: '100%',
+				width: SELECT_WIDTH,
 				ajax: {
 					url: shipbgMetabox.restUrl + 'pickup-points?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
 					type: 'GET',
@@ -1063,6 +1460,7 @@
 					allowClear: true,
 					tags: true,
 					minimumInputLength: 2,
+					width: SELECT_WIDTH,
 					ajax: {
 						url: shipbgMetabox.restUrl + 'carriers/lookup/hs-codes?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
 						type: 'GET',
@@ -1118,6 +1516,7 @@
 					allowClear: true,
 					tags: true,
 					minimumInputLength: 2,
+					width: SELECT_WIDTH,
 					ajax: {
 						url: shipbgMetabox.restUrl + 'carriers/lookup/hs-codes?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
 						type: 'GET',
@@ -1169,7 +1568,7 @@
 		 */
 		resolveOfficeLabel( select ) {
 			const code = select.value;
-			if ( ! code ) {
+			if ( ! code || select.hasAttribute( 'data-shipbg-source' ) ) {
 				return Promise.resolve();
 			}
 			const opt = select.querySelector( 'option[value="' + CSS.escape( code ) + '"]' );
@@ -1212,7 +1611,7 @@
 		 */
 		initEcontSelect2() {
 			const initSelect2 = function () {
-				if ( ! $.fn.select2 || $( '#shipbg_econt_sender_office_code' ).data( 'select2' ) ) {
+				if ( ! $.fn.select2 || $( '#shipbg_econt_sender_office_code' ).data( 'select2' ) || $( '#shipbg_econt_sender_office_code' ).is( '[data-shipbg-source]' ) ) {
 					return;
 				}
 				ShipBGMetaBox.attachEcontOfficeSelect2();
@@ -1237,15 +1636,12 @@
 		 * @return {void}
 		 */
 		attachEcontOfficeSelect2() {
-			if ( $.fn.select2 && ! $( '#shipbg_econt_sender_office_code' ).data( 'select2' ) ) {
+			if ( $.fn.select2 && ! $( '#shipbg_econt_sender_office_code' ).data( 'select2' ) && ! $( '#shipbg_econt_sender_office_code' ).is( '[data-shipbg-source]' ) ) {
 				$( '#shipbg_econt_sender_office_code' ).select2( {
 					minimumInputLength: 2,
 					placeholder: 'Search Econt office...',
 					allowClear: true,
-					// Explicit width: select2's default 'resolve' measures the
-					// element, which is 0 when the row is hidden at init time
-					// (conditional send_from=office rows) — widget vanishes.
-					width: '100%',
+					width: SELECT_WIDTH,
 					ajax: {
 						url: shipbgMetabox.restUrl + 'pickup-points?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
 						type: 'GET',
@@ -2040,6 +2436,8 @@
 		},
 
 		onServiceTypeChange() {
+			this._serviceOptionsToken = ( this._serviceOptionsToken || 0 ) + 1;
+			this._serviceOptionsKey = null;
 			const serviceType = $( '#shipbg-service-type' ).val() || '';
 			const isRecipientOffice = serviceType === 'door_to_office' || serviceType === 'office_to_office';
 			const isSenderOffice = serviceType === 'office_to_door' || serviceType === 'office_to_office';
@@ -2050,8 +2448,19 @@
 				$select.data( 'carrier', carrier ).attr( 'data-carrier', carrier );
 				$( '#shipbg-pickup-selector-wrap' ).show();
 				this.initPickupPointSelect2( $select );
+				this.restoreLeftPickupPoint( $select, carrier );
 			} else {
 				$( '#shipbg-pickup-selector-wrap' ).hide();
+				// Keep the point the merchant is leaving so coming back to an
+				// office service in this page view shows it again.
+				const leftId = String( $( '#shipbg-pickup-point-id' ).val() || '' );
+				if ( leftId ) {
+					this.leftPickupPoint = {
+						id: leftId,
+						name: String( $( '#shipbg-pickup-point-name' ).val() || '' ),
+						carrier: String( $select.data( 'carrier' ) || '' ),
+					};
+				}
 				$( '#shipbg-pickup-point-id' ).val( '' );
 				$( '#shipbg-pickup-point-name' ).val( '' );
 				if ( $select.data( 'select2' ) ) {
@@ -2102,8 +2511,18 @@
 			$spinner.addClass( 'is-active' );
 			this.clearNotices();
 
+			if ( this._serviceChoiceRequired && ! $( '#shipbg-service-code' ).val() ) {
+				this.showNotice(
+					'error',
+					shipbgMetabox.i18n.serviceRequired.replace( '%s', $( '#shipbg-carrier option:selected' ).text().trim() )
+				);
+				$btn.prop( 'disabled', false );
+				$spinner.removeClass( 'is-active' );
+				return;
+			}
+
 			const formData = this.collectFormData();
-			this._serviceOptionsParcel = null;
+			this._serviceOptionsKey = null;
 
 			ShipBGRestClient.post(
 				'orders/' + this.orderId + '/shipments/recalculate',
@@ -2144,6 +2563,7 @@
 			const oldPrice = window.ShipBGMoney.format( data.old_price );
 			const newPrice = window.ShipBGMoney.format( data.new_price );
 			const deltaAbs = window.ShipBGMoney.format( Math.abs( data.delta ) );
+			const compensationAbs = window.ShipBGMoney.format( data.compensation );
 			const deltaSign = data.delta > 0 ? '+' : '-';
 			const isPaid = ! [ 'pending', 'on-hold', 'checkout-draft' ].includes( data.order_status ) &&
 				! data.is_cod &&
@@ -2154,12 +2574,13 @@
 				new_price_display: currencySymbol + newPrice,
 				delta_display: deltaSign + currencySymbol + deltaAbs,
 				delta: data.delta,
+				compensation: data.compensation,
 				show_actions: isPaid,
 				simple_message: data.is_cod
 					? shipbgMetabox.i18n.codPriceChange || 'COD order — the courier will collect the updated amount.'
 					: shipbgMetabox.i18n.unpaidPriceChange || 'The order total will be updated.',
-				refund_label: ( shipbgMetabox.i18n.refundTo || 'Refund %s to customer' ).replace( '%s', currencySymbol + deltaAbs ),
-				credit_label: ( shipbgMetabox.i18n.issueCredit || 'Issue %s store credit' ).replace( '%s', currencySymbol + deltaAbs ),
+				refund_label: ( shipbgMetabox.i18n.refundTo || 'Refund %s to customer' ).replace( '%s', currencySymbol + compensationAbs ),
+				credit_label: ( shipbgMetabox.i18n.issueCredit || 'Issue %s store credit' ).replace( '%s', currencySymbol + compensationAbs ),
 			};
 
 			$( document.body ).WCBackboneModal( {
@@ -2196,11 +2617,17 @@
 				const parcel = {};
 				const carrierOptions = {};
 				const raw = {};
+				let pointAccountId = '';
 				const activeCarrier = String( $( '#shipbg-carrier, [name="shipbg_carrier"]' ).first().val() || '' );
 
 				$( '#shipbg-shipping [data-shipbg-scope]' ).each( function () {
 					const $el = $( this );
 					if ( ! isSubmittable( this ) ) {
+					return;
+				}
+
+				// Shown only because it is the account's own setting: the backend applies that itself.
+				if ( this.hasAttribute( 'data-shipbg-inherited' ) ) {
 					return;
 				}
 
@@ -2222,6 +2649,10 @@
 					const intVal = parseInt( val.replace( ':', '' ), 10 );
 					val = isNaN( intVal ) || intVal <= 0 ? null : intVal;
 				}
+
+					if ( val && $el.is( '[data-shipbg-source][data-shipbg-account]' ) && scope === 'carrier:' + activeCarrier ) {
+						pointAccountId = $el.attr( 'data-shipbg-account' );
+					}
 
 					if ( 'root' === scope ) {
 						root[ key ] = val;
@@ -2267,13 +2698,18 @@
 					}
 				} );
 
-			return {
+			const formData = {
 				root: root,
 				options: options,
 				parcel: parcel,
 				carrier_options: carrierOptions,
 				raw: raw,
 			};
+			// The account the handover point was chosen in; the quote refuses a point without it.
+			if ( pointAccountId ) {
+				formData.point_account_id = pointAccountId;
+			}
+			return formData;
 		},
 
 		initPickupPointSelect2( $select ) {
@@ -2291,16 +2727,23 @@
 				placeholder: $select.data( 'placeholder' ) || 'Search pickup points…',
 				allowClear: true,
 				minimumInputLength: 2,
+				width: SELECT_WIDTH,
 				ajax: {
 					url: shipbgMetabox.restUrl + 'pickup-points?_wpnonce=' + encodeURIComponent( shipbgMetabox.nonce ),
 					type: 'GET',
 					dataType: 'json',
 					delay: 300,
 					data( params ) {
-						return {
+						const query = {
 							query: params.term || '',
 							carrier: $select.data( 'carrier' ) || carrier,
 						};
+						// The order recipient's country: the backend then leaves
+						// out points in another country, as checkout does.
+						if ( shipbgMetabox.recipientCountry ) {
+							query.recipient_country_code = shipbgMetabox.recipientCountry;
+						}
+						return query;
 					},
 					processResults( response ) {
 						const items = ( response && response.success && response.data && response.data.items ) || [];
@@ -2310,7 +2753,7 @@
 								const addr = ( item.city ? item.city + ', ' : '' ) + ( item.address || '' );
 								return {
 									id: id,
-									text: item.name + ( addr ? ' — ' + addr : '' ),
+									text: pointText( item.name, addr ),
 									name: item.name,
 									address: addr,
 									carrier: item.carrier || '',
@@ -2321,6 +2764,30 @@
 					cache: true,
 				},
 			} );
+		},
+
+		/**
+		 * Put back the point the merchant left when switching away from an
+		 * office service, if the picker is empty and the carrier is the same.
+		 *
+		 * @param {jQuery} $select Pickup point select.
+		 * @param {string} carrier Selected carrier slug.
+		 * @return {void}
+		 */
+		restoreLeftPickupPoint( $select, carrier ) {
+			const left = this.leftPickupPoint;
+			if ( ! left || left.carrier !== carrier || $( '#shipbg-pickup-point-id' ).val() ) {
+				return;
+			}
+
+			this.leftPickupPoint = null;
+			$select.find( 'option' ).filter( function () {
+				return this.value === left.id;
+			} ).remove();
+			$select.append( new Option( left.name, left.id, true, true ) );
+			$( '#shipbg-pickup-point-id' ).val( left.id );
+			$( '#shipbg-pickup-point-name' ).val( left.name ).trigger( 'change' );
+			$select.trigger( 'change' );
 		},
 
 		onPickupPointSelected( $select ) {
@@ -2403,46 +2870,66 @@
 
 		/**
 		 * Fill the Service select with every service of the order's carrier:
-		 * one admin-ajax quote of the order's parcel. The selected service
-		 * stays; services the carrier refused are disabled with its reason. A
-		 * failed lookup leaves the select as it was, shows the error and is
-		 * tried again on the next focus.
+		 * one admin-ajax quote of the order's parcel, requested up front (box
+		 * ready) and again, 250 ms after the last change, when carrier, delivery
+		 * type, office or parcel changed. While it runs the select is disabled,
+		 * reads "Loading services…" and the box's spinner turns; the saved
+		 * service keeps its value, so a failed lookup leaves it as it was, shows
+		 * the error and is tried again when the field is focused. A delivery to
+		 * an office with no office chosen is not quoted. A response that arrives
+		 * after a newer request started, or after the carrier, delivery type or
+		 * office changed, is dropped.
 		 *
 		 * @param {HTMLSelectElement} select The Service select.
+		 * @param {number}            [delay] Milliseconds to wait, 250 by default.
 		 * @return {void}
 		 */
-		loadServiceOptions( select ) {
-			// The list is quoted for the parcel the metabox would ship (the
-			// form data Recalculate posts); it is fetched again only when that
-			// parcel changed since the last fetch, or after a Recalculate.
-			const formData = this.collectFormData();
-			const parcelKey = JSON.stringify( formData.parcel || {} );
-			if ( this._serviceOptionsParcel === parcelKey ) {
+		loadServiceOptions( select, delay ) {
+			if ( ! select ) {
 				return;
 			}
-			this._serviceOptionsParcel = parcelKey;
-
-			const notifyFailure = ( data ) => {
-				this._serviceOptionsParcel = null;
-				this.showNotice(
-					'error',
-					( data && data.message ) || shipbgMetabox.i18n.error
-				);
+			const $select = $( select );
+			const i18n = shipbgMetabox.i18n;
+			const locked = $select.is( '[data-shipbg-locked]' );
+			let $spinner = $select.siblings( '.shipbg-spinner' );
+			if ( ! $spinner.length ) {
+				$spinner = $( '<span class="spinner shipbg-spinner"></span>' ).insertAfter( $select );
+			}
+			const chosen = () => $select.find( 'option:selected' );
+			const busy = ( loading ) => {
+				$select.prop( 'disabled', loading || locked );
+				$spinner.toggleClass( 'is-active', loading );
 			};
-			$.post( shipbgMetabox.ajaxUrl, {
-				action: 'shipbg_order_service_options',
-				_wpnonce: shipbgMetabox.serviceOptionsNonce,
-				order_id: String( this.orderId ),
-				form_data: formData,
-			} )
-				.done( function ( response ) {
-					if ( ! response || ! response.success ) {
-						notifyFailure( response && response.data );
-						return;
-					}
+
+			if ( locked ) {
+				chosen().filter( function () {
+					return $( this ).text() === i18n.servicesLoading;
+				} ).text( '' );
+				busy( false );
+				return;
+			}
+
+			clearTimeout( this._serviceTimer );
+			this._serviceTimer = setTimeout( () => {
+				// The list is quoted for the carrier, service type and parcel the
+				// metabox would ship (the form data Recalculate posts); it is
+				// fetched again only when one of them changed since the last
+				// fetch, or after a Recalculate.
+				const formData = this.collectFormData();
+				const root = formData.root || {};
+				const optionsKey = JSON.stringify( [ root.courier, root.service_type, root.pickup_point_id, formData.parcel || {} ] );
+				if ( this._serviceOptionsKey === optionsKey ) {
+					return;
+				}
+				this._serviceOptionsKey = optionsKey;
+				this._serviceOptionsToken = ( this._serviceOptionsToken || 0 ) + 1;
+				const token = this._serviceOptionsToken;
+				const isStale = () => token !== this._serviceOptionsToken;
+
+				const fill = ( options, message ) => {
 					const selected = select.value;
-					const $select = $( select ).empty();
-					response.data.options.forEach( function ( option ) {
+					$select.empty().append( $( SERVICE_PLACEHOLDER ).text( message ) );
+					options.forEach( function ( option ) {
 						const $option = $( '<option>', {
 							value: option.value,
 							text: option.label,
@@ -2453,10 +2940,69 @@
 						$select.append( $option );
 					} );
 					$select.val( selected );
+					if ( select.selectedIndex < 0 ) {
+						select.selectedIndex = 0;
+					}
+					busy( false );
+					// The only service on offer is picked as if the merchant had chosen it.
+					const offered = options.filter( ( option ) => ! option.disabled );
+					if ( ! select.value && offered.length === 1 ) {
+						$select.val( offered[ 0 ].value ).trigger( 'change' );
+					}
+				};
+
+				// No carrier chosen yet (e.g. an order placed on a fallback rate):
+				// there is nothing to quote services for.
+				if ( ! root.courier ) {
+					fill( [], '' );
+					return;
+				}
+
+				if ( ( root.service_type === 'door_to_office' || root.service_type === 'office_to_office' ) && ! root.pickup_point_id ) {
+					fill( [], i18n.serviceOfficeFirst );
+					return;
+				}
+
+				const notifyFailure = ( data ) => {
+					this._serviceOptionsKey = null;
+					const $chosen = chosen();
+					const label = $chosen.data( 'label' );
+					$chosen.text( label && label !== i18n.servicesLoading ? label : i18n.servicesFailed ).removeData( 'label' );
+					busy( false );
+					this.showNotice(
+						'error',
+						( data && data.message ) || i18n.error
+					);
+				};
+				const $loading = chosen();
+				if ( $loading.data( 'label' ) === undefined ) {
+					$loading.data( 'label', $loading.text() );
+				}
+				$loading.text( i18n.servicesLoading );
+				busy( true );
+				$.post( shipbgMetabox.ajaxUrl, {
+					action: 'shipbg_order_service_options',
+					_wpnonce: shipbgMetabox.serviceOptionsNonce,
+					order_id: String( this.orderId ),
+					form_data: formData,
 				} )
-				.fail( function ( xhr ) {
-					notifyFailure( xhr.responseJSON && xhr.responseJSON.data );
-				} );
+					.done( ( response ) => {
+						if ( isStale() ) {
+							return;
+						}
+						if ( ! response || ! response.success || ! response.data || ! Array.isArray( response.data.options ) ) {
+							notifyFailure( response && response.data );
+							return;
+						}
+						fill( response.data.options, response.data.options.length ? '' : i18n.servicesNone );
+					} )
+					.fail( ( xhr ) => {
+						if ( isStale() ) {
+							return;
+						}
+						notifyFailure( xhr.responseJSON && xhr.responseJSON.data );
+					} );
+			}, typeof delay === 'number' ? delay : 250 );
 		},
 
 		/**
@@ -2787,7 +3333,10 @@
 
 		/**
 		 * Show or hide every field that carries data-shipbg-applies-when based on
-		 * the current carrier selection and sibling field values.
+		 * the current carrier selection and sibling field values, then every field
+		 * that carries data-shipbg-applies-by-carrier (a rule per carrier: true,
+		 * false, or a condition on the fields; a carrier the map does not name
+		 * shows the field).
 		 *
 		 * Reads conditions from data- attributes the server emits — no field or
 		 * carrier names are hard-coded here.
@@ -2801,34 +3350,15 @@
 			const state = this.readState( root );
 			root.querySelectorAll( '[data-shipbg-applies-when]' ).forEach( function ( el ) {
 				const fieldCarrier = el.getAttribute( 'data-shipbg-carrier' ) || '';
-				let cond = {};
-				try {
-					cond = JSON.parse( el.getAttribute( 'data-shipbg-applies-when' ) || '{}' );
-				} catch ( e ) {
-					cond = {};
-				}
 				const carrierOk = ! fieldCarrier || ! carrier || fieldCarrier === carrier;
-				const condOk = Object.keys( cond ).every( function ( k ) {
-					const v = cond[ k ];
-					// state[k] is always a string DOM value; v comes from JSON.parse
-					// so it may be a number/boolean. Coerce BOTH sides to String so
-					// a schema condition value of 1/true matches the "1"/"true" DOM
-					// value.
-					const sv = String( state[ k ] == null ? '' : state[ k ] );
-					return Array.isArray( v )
-						? v.map( String ).indexOf( sv ) > -1
-						: sv === String( v );
-				} );
-				const show = carrierOk && condOk;
-				const wrap = el.closest( '.form-field' ) || el.parentNode;
-				if ( wrap ) {
-					wrap.style.display = show ? '' : 'none';
-				}
-				// Never re-enable a field locked by the create-state (a shipment
-				// already exists): hide => disable, show => keep the lock.
-				const locked = el.getAttribute( 'data-shipbg-locked' ) === '1';
-				const prepaidLocked = el.getAttribute( 'data-shipbg-prepaid-locked' ) === '1';
-				el.disabled = ! show || locked || prepaidLocked;
+				applyShown( el, carrierOk && conditionMet( jsonAttribute( el, 'data-shipbg-applies-when' ), state ) );
+			} );
+			// Read again: the pass above has just enabled the selected carrier's own fields.
+			const settled = this.readState( root );
+			root.querySelectorAll( '[data-shipbg-applies-by-carrier]' ).forEach( function ( el ) {
+				const byCarrier = jsonAttribute( el, 'data-shipbg-applies-by-carrier' );
+				const rule = Object.prototype.hasOwnProperty.call( byCarrier, carrier ) ? byCarrier[ carrier ] : true;
+				applyShown( el, rule !== null && typeof rule === 'object' ? conditionMet( rule, settled ) : rule === true );
 			} );
 		},
 	};

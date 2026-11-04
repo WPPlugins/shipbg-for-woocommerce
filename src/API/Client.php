@@ -30,6 +30,14 @@ defined( 'ABSPATH' ) || exit;
 class Client {
 
 	/**
+	 * Longest Retry-After delay this client waits before retrying a 429.
+	 *
+	 * Longer delays surface as RateLimitException so a shop request never
+	 * hangs (#723, option A).
+	 */
+	public const MAX_RETRY_WAIT_SECONDS = 5;
+
+	/**
 	 * Ecommerce platform identifier advertised to the backend.
 	 */
 	private const CLIENT_PLATFORM = 'woocommerce';
@@ -42,7 +50,7 @@ class Client {
 	/**
 	 * Backend-controlled features this plugin can render.
 	 */
-	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review,order_batches,checkout_address_rejection,speedy_fiscal_receipt';
+	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review,order_batches,checkout_address_rejection,speedy_fiscal_receipt,shipment_sender_handover,declared_value_usage';
 
 	/**
 	 * Option holding the `ShipBG-API-Version` of the last backend response.
@@ -159,7 +167,7 @@ class Client {
 	 *
 	 * @return never
 	 */
-	private static function fail_transport(): never {
+	private static function fail_transport(): void {
 		throw self::transport_exception();
 	}
 
@@ -467,27 +475,35 @@ class Client {
 			if ( 429 === $status_code && ! $has_retried ) {
 				$retry_after = $this->get_retry_after_seconds( $response );
 
-				/**
-				 * Filters whether the client retries once on HTTP 429.
-				 *
-				 * @param bool                 $should_retry Whether retry should happen.
-				 * @param int                  $retry_after Retry delay in seconds.
-				 * @param string               $method HTTP method.
-				 * @param string               $endpoint Relative endpoint.
-				 * @param array<string, mixed> $response Raw WP HTTP response.
-				 * @return bool
-				 */
-				$should_retry = (bool) $this->call_wp_function(
-					'apply_filters',
-					array( 'shipbg_rate_limit_retry', true, $retry_after, $method, $endpoint, $response )
-				);
+				// Longer delays bypass automatic retry and surface the server's 429.
+				if ( $retry_after <= self::MAX_RETRY_WAIT_SECONDS ) {
+					/**
+					 * Filters whether the client retries once on HTTP 429.
+					 *
+					 * @param bool                 $should_retry Whether retry should happen.
+					 * @param int                  $retry_after Retry delay in seconds.
+					 * @param string               $method HTTP method.
+					 * @param string               $endpoint Relative endpoint.
+					 * @param array<string, mixed> $response Raw WP HTTP response.
+					 * @return bool
+					 */
+					$should_retry = (bool) $this->call_wp_function(
+						'apply_filters',
+						array( 'shipbg_rate_limit_retry', true, $retry_after, $method, $endpoint, $response )
+					);
 
-				if ( $should_retry ) {
-					if ( $retry_after > 0 ) {
-						sleep( $retry_after );
+					if ( $should_retry ) {
+						if ( $retry_after > 0 ) {
+							$this->wait_before_retry( $retry_after );
+						}
+
+						$retry_args = $args;
+						if ( isset( $headers['Idempotency-Key'] ) ) {
+							$retry_args['headers']['Idempotency-Key'] = $headers['Idempotency-Key'];
+						}
+
+						return $this->request( $method, $endpoint, $body, $query, $retry_args, $include_meta, true );
 					}
-
-					return $this->request( $method, $endpoint, $body, $query, $args, $include_meta, true );
 				}
 			}
 
@@ -527,6 +543,17 @@ class Client {
 
 			throw $exception;
 		}
+	}
+
+	/**
+	 * Wait before the single automatic 429 retry.
+	 *
+	 * Overridable so tests can record the delay without sleeping.
+	 *
+	 * @param int $seconds Number of seconds to wait.
+	 */
+	protected function wait_before_retry( int $seconds ): void {
+		sleep( $seconds );
 	}
 
 	/**

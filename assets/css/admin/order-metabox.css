@@ -444,6 +444,7 @@
 #shipbg-shipping .shipbg-notice--error {
 	border-color: #d63638;
 	background: #fcf0f1;
+	white-space: pre-line;
 }
 
 #shipbg-shipping .shipbg-notice--info {

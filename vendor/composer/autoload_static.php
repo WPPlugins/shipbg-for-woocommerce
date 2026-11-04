@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
+class ComposerStaticInit7c0bd25888199f24a1a83ccaf19cb31c
 {
     public static $prefixLengthsPsr4 = array (
         'S' =>
@@ -43,6 +43,7 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
         'ShipBG\\WooCommerce\\API\\Endpoints\\ProvisionEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/ProvisionEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\RatesEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/RatesEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\ReturnEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/ReturnEndpoint.php',
+        'ShipBG\\WooCommerce\\API\\Endpoints\\ShipmentFieldOptionsEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/ShipmentFieldOptionsEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\ShipmentsEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/ShipmentsEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\ShippingZoneEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/ShippingZoneEndpoint.php',
         'ShipBG\\WooCommerce\\API\\Endpoints\\TrackingEndpoint' => __DIR__ . '/../..' . '/src/API/Endpoints/TrackingEndpoint.php',
@@ -118,6 +119,7 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
         'ShipBG\\WooCommerce\\Services\\OrderBatchService' => __DIR__ . '/../..' . '/src/Services/OrderBatchService.php',
         'ShipBG\\WooCommerce\\Services\\OrderShipmentHooks' => __DIR__ . '/../..' . '/src/Services/OrderShipmentHooks.php',
         'ShipBG\\WooCommerce\\Services\\OrderShipmentService' => __DIR__ . '/../..' . '/src/Services/OrderShipmentService.php',
+        'ShipBG\\WooCommerce\\Services\\ParcelCalculator' => __DIR__ . '/../..' . '/src/Services/ParcelCalculator.php',
         'ShipBG\\WooCommerce\\Services\\PickupPointService' => __DIR__ . '/../..' . '/src/Services/PickupPointService.php',
         'ShipBG\\WooCommerce\\Services\\PostedNumbers' => __DIR__ . '/../..' . '/src/Services/PostedNumbers.php',
         'ShipBG\\WooCommerce\\Services\\RateService' => __DIR__ . '/../..' . '/src/Services/RateService.php',
@@ -134,6 +136,7 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
         'ShipBG\\WooCommerce\\Shipping\\ClassicCheckoutHandler' => __DIR__ . '/../..' . '/src/Shipping/ClassicCheckoutHandler.php',
         'ShipBG\\WooCommerce\\Shipping\\DeliveryLabel' => __DIR__ . '/../..' . '/src/Shipping/DeliveryLabel.php',
         'ShipBG\\WooCommerce\\Shipping\\FallbackRateCarriers' => __DIR__ . '/../..' . '/src/Shipping/FallbackRateCarriers.php',
+        'ShipBG\\WooCommerce\\Shipping\\InclusiveShippingTax' => __DIR__ . '/../..' . '/src/Shipping/InclusiveShippingTax.php',
         'ShipBG\\WooCommerce\\Shipping\\OptimizedAssetsLoader' => __DIR__ . '/../..' . '/src/Shipping/OptimizedAssetsLoader.php',
         'ShipBG\\WooCommerce\\Shipping\\OptimizedCheckoutPresentation' => __DIR__ . '/../..' . '/src/Shipping/OptimizedCheckoutPresentation.php',
         'ShipBG\\WooCommerce\\Shipping\\OptimizedFieldsMutator' => __DIR__ . '/../..' . '/src/Shipping/OptimizedFieldsMutator.php',
@@ -144,6 +147,7 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
         'ShipBG\\WooCommerce\\Shipping\\SelectionSyncService' => __DIR__ . '/../..' . '/src/Shipping/SelectionSyncService.php',
         'ShipBG\\WooCommerce\\Shipping\\ServiceSelectionContract' => __DIR__ . '/../..' . '/src/Shipping/ServiceSelectionContract.php',
         'ShipBG\\WooCommerce\\Shipping\\ServiceType' => __DIR__ . '/../..' . '/src/Shipping/ServiceType.php',
+        'ShipBG\\WooCommerce\\Shipping\\ShipBGMethodId' => __DIR__ . '/../..' . '/src/Shipping/ShipBGMethodId.php',
         'ShipBG\\WooCommerce\\Shipping\\ShipBGShippingMethod' => __DIR__ . '/../..' . '/src/Shipping/ShipBGShippingMethod.php',
         'ShipBG\\WooCommerce\\Shipping\\UnavailableRate' => __DIR__ . '/../..' . '/src/Shipping/UnavailableRate.php',
         'ShipBG\\WooCommerce\\Webhooks\\Handlers\\LabelHandler' => __DIR__ . '/../..' . '/src/Webhooks/Handlers/LabelHandler.php',
@@ -157,9 +161,9 @@ class ComposerStaticInitf1276c6aff57dd7fcef11e491da58998
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInitf1276c6aff57dd7fcef11e491da58998::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInitf1276c6aff57dd7fcef11e491da58998::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInitf1276c6aff57dd7fcef11e491da58998::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit7c0bd25888199f24a1a83ccaf19cb31c::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit7c0bd25888199f24a1a83ccaf19cb31c::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit7c0bd25888199f24a1a83ccaf19cb31c::$classMap;
 
         }, null, ClassLoader::class);
     }

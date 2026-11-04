@@ -30,7 +30,9 @@ class CarrierFieldRegistry {
 	 *
 	 * Merges 'option_fields' (per-shipment wire options) and 'setting_fields'
 	 * (account-level settings) — both share the same descriptor shape. Order is
-	 * preserved: option_fields first, then setting_fields.
+	 * preserved: option_fields first, then setting_fields. A field that declares an
+	 * integer `position` is listed before the others, in ascending position; the rest
+	 * keep their order.
 	 *
 	 * @param array<string, mixed> $entry   A carrier manifest entry (has 'option_fields' and/or 'setting_fields').
 	 * @param string               $surface 'settings' or 'metabox'.
@@ -40,14 +42,31 @@ class CarrierFieldRegistry {
 		$option_fields  = isset( $entry['option_fields'] ) && is_array( $entry['option_fields'] ) ? $entry['option_fields'] : array();
 		$setting_fields = isset( $entry['setting_fields'] ) && is_array( $entry['setting_fields'] ) ? $entry['setting_fields'] : array();
 		$fields         = array_merge( $option_fields, $setting_fields );
-		$out            = array();
+		$positioned     = array();
+		$rest           = array();
 		foreach ( $fields as $field ) {
 			$surfaces = isset( $field['surfaces'] ) && is_array( $field['surfaces'] ) ? $field['surfaces'] : array();
-			if ( in_array( $surface, $surfaces, true ) ) {
-				$out[] = $field;
+			if ( ! in_array( $surface, $surfaces, true ) ) {
+				continue;
+			}
+			if ( isset( $field['position'] ) && is_int( $field['position'] ) ) {
+				$positioned[] = array(
+					'at'    => count( $positioned ),
+					'field' => $field,
+				);
+			} else {
+				$rest[] = $field;
 			}
 		}
 
-		return $out;
+		// usort() is not stable before PHP 8: equal positions keep their original order through 'at'.
+		usort(
+			$positioned,
+			static function ( $a, $b ) {
+				return array( $a['field']['position'], $a['at'] ) <=> array( $b['field']['position'], $b['at'] );
+			}
+		);
+
+		return array_merge( array_column( $positioned, 'field' ), $rest );
 	}
 }

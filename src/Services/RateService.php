@@ -393,6 +393,13 @@ class RateService {
 				continue;
 			}
 
+			// A rate without a price, or with a negative or fractional one in
+			// minor units, is not a quote: it is left out, never priced as 0.
+			$raw_amount = isset( $rate['rate_amount'] ) ? $rate['rate_amount'] : ( isset( $rate['amount'] ) ? $rate['amount'] : null );
+			if ( ! is_numeric( $raw_amount ) || (float) $raw_amount < 0 || floor( (float) $raw_amount ) !== (float) $raw_amount ) {
+				continue;
+			}
+
 			$applied_rules = isset( $rate['applied_rules'] ) && is_array( $rate['applied_rules'] )
 				? array_values( $rate['applied_rules'] )
 				: array();
@@ -410,7 +417,7 @@ class RateService {
 				'delivery_type'      => isset( $rate['delivery_type'] ) ? (string) $rate['delivery_type'] : '',
 				'service_type'       => isset( $rate['service_type'] ) ? (string) $rate['service_type'] : ( isset( $rate['service_code'] ) ? (string) $rate['service_code'] : '' ),
 				'service_code'       => isset( $rate['service_code'] ) ? (string) $rate['service_code'] : '',
-				'rate_amount'        => isset( $rate['rate_amount'] ) ? (float) $rate['rate_amount'] / 100 : ( isset( $rate['amount'] ) ? (float) $rate['amount'] / 100 : 0.0 ),
+				'rate_amount'        => (float) $raw_amount / 100,
 				'rate_currency'      => isset( $rate['rate_currency'] ) ? (string) $rate['rate_currency'] : ( isset( $rate['currency'] ) ? (string) $rate['currency'] : '' ),
 				'estimated_days'     => $estimated_days,
 				'name'               => isset( $rate['name'] ) ? (string) $rate['name'] : ( isset( $rate['service_name'] ) ? (string) $rate['service_name'] : '' ),
@@ -423,6 +430,11 @@ class RateService {
 					? (string) $rate['rate_source']
 					: RateSnapshot::derive_rate_source( $applied_rules ),
 			);
+			// The delivery classification the backend itself computed for this quote (sender and recipient
+			// side), kept only when it sends one. `service_type` above also stands in for a service code.
+			if ( isset( $rate['service_type'] ) && is_string( $rate['service_type'] ) && '' !== $rate['service_type'] ) {
+				$normalized[ count( $normalized ) - 1 ]['quoted_service_type'] = $rate['service_type'];
+			}
 			// The service's checkout name (contract 2026-10-28), kept only when the backend sends it.
 			if ( isset( $rate['service_label'] ) && is_string( $rate['service_label'] ) ) {
 				$normalized[ count( $normalized ) - 1 ]['service_label'] = $rate['service_label'];

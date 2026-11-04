@@ -24,6 +24,7 @@ use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
 use ShipBG\WooCommerce\Services\InvalidMoneyException;
 use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\ParcelCalculator;
 use ShipBG\WooCommerce\Services\RateService;
 use ShipBG\WooCommerce\Services\RecipientAddressMapper;
 use ShipBG\WooCommerce\Services\UnitConverter;
@@ -182,26 +183,57 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 
 		$sender    = $this->build_sender_payload();
 		$recipient = $this->build_recipient_payload( $destination );
-		$weight    = $this->calculate_package_weight( $package );
-		$parcel    = $this->build_parcel_payload( $package, $weight );
+		$parcel    = $this->build_parcel_payload( ( new ParcelCalculator() )->for_package( $package ) );
 		$carriers  = $this->get_enabled_carrier_slugs();
 
 		$delivery_options = $this->fetch_live_delivery_options( $sender, $recipient, $parcel, $carriers, $package );
 
-		if ( null !== $delivery_options ) {
-			$this->log_backend_rate_errors( $delivery_options );
-		}
-
 		// Fallback safety net: only when no usable API payload exists. A valid
 		// empty 200 response means "ShipBG has no rates", so we must let
-		// WooCommerce behave natively and register no ShipBG rates.
-		if ( null === $delivery_options ) {
+		// WooCommerce behave natively and register no ShipBG rates. An answer
+		// without a currency, or that offered options of which none carries a
+		// price, is not usable: like an amount that is not minor units, it gets
+		// the fallback rates, or else is handled as an empty answer.
+		if ( null !== $delivery_options ) {
+			$this->log_backend_rate_errors( $delivery_options );
+			$has_currency = self::has_currency( $delivery_options );
+			if ( ! $has_currency ) {
+				Logger::error( 'Delivery options came without a currency and were not offered.' );
+			}
+			$priced           = $this->without_unpriced_options( $delivery_options );
+			$delivery_options = ! $has_currency || ( self::offers_options( $delivery_options ) && ! self::offers_options( $priced ) )
+				? ( $this->build_fallback_delivery_options( null ) ?? $priced )
+				: $priced;
+		} else {
 			$delivery_options = $this->build_fallback_delivery_options( null );
 		}
 
 		if ( null !== $delivery_options ) {
 			$this->process_delivery_options( $delivery_options, $package, $destination );
+			return;
 		}
+
+		$this->forget_delivery_options();
+	}
+
+	/**
+	 * Drop the stored delivery options and the selection made from them.
+	 *
+	 * Runs when the quote for the current destination failed and no fallback
+	 * rate is configured. The session otherwise keeps the previous
+	 * destination's options, and the checkout fragment, the chosen-method sync
+	 * and the order meta writer keep acting on a quote that no longer applies.
+	 *
+	 * @return void
+	 */
+	private function forget_delivery_options(): void {
+		$wc = self::wc();
+		if ( null === $wc || ! isset( $wc->session ) ) {
+			return;
+		}
+
+		$wc->session->set( 'shipbg_delivery_options', null );
+		$wc->session->set( 'shipbg_selected_option_id', '' );
 	}
 	/**
 	 * Ask the backend for live delivery options.
@@ -464,6 +496,8 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function process_delivery_options( array $delivery_options, array $package, array $destination ): void {
 
+		$delivery_options = $this->without_unpriced_options( $delivery_options );
+
 		// Block (Gutenberg) checkout uses Option A: native per-carrier rate radios,
 		// filtered to the single delivery type the customer toggled (address vs
 		// pickup_point). This is a separate emission path so the binary/optimized
@@ -480,14 +514,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			return;
 		}
 
-		$meta_map          = array();
-		$home_min          = isset( $delivery_options['home_min'] ) && is_array( $delivery_options['home_min'] ) ? $delivery_options['home_min'] : null;
-		$pickup_min        = isset( $delivery_options['pickup_min'] ) && is_array( $delivery_options['pickup_min'] ) ? $delivery_options['pickup_min'] : null;
-		$home_min_amount   = isset( $home_min['amount'] ) ? (int) $home_min['amount'] : null;
-		$pickup_min_amount = isset( $pickup_min['amount'] ) ? (int) $pickup_min['amount'] : null;
-		$currency          = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
-		$home_options      = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
-		$pickup_options    = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
+		$meta_map       = array();
+		$home_options   = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
+		$pickup_options = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
+		// A minimum is offered only while a priced option stands behind it.
+		$home_min_amount   = array() === $home_options ? null : self::min_amount( $delivery_options, 'home_min' );
+		$pickup_min_amount = array() === $pickup_options ? null : self::min_amount( $delivery_options, 'pickup_min' );
+		$currency          = (string) $delivery_options['currency'];
 
 		$selected_id       = '';
 		$pickup_point_id   = '';
@@ -551,10 +584,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$rate = array(
 				'id'        => 'shipbg_to_address',
 				'label'     => $home_label,
-				'cost'      => Money::to_decimal( (int) $home_min_amount ),
 				'package'   => $package,
 				'meta_data' => $home_meta,
-			);
+			) + InclusiveShippingTax::split( (int) $home_min_amount, $this->is_taxable() );
 
 			$this->add_rate( $rate );
 			$meta_map[ $rate['id'] ] = $home_meta;
@@ -601,10 +633,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			$rate = array(
 				'id'        => 'shipbg_pickup_point',
 				'label'     => $pickup_label,
-				'cost'      => Money::to_decimal( (int) $pickup_min_amount ),
 				'package'   => $package,
 				'meta_data' => $pickup_meta,
-			);
+			) + InclusiveShippingTax::split( (int) $pickup_min_amount, $this->is_taxable() );
 
 			$this->add_rate( $rate );
 			$meta_map[ $rate['id'] ] = $pickup_meta;
@@ -775,7 +806,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function emit_granular_rates( array $delivery_options, array $package, array $destination ): void {
 
-		$currency       = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
+		$currency       = (string) $delivery_options['currency'];
 		$home_options   = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
 		$pickup_options = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
 		$meta_map       = array();
@@ -884,7 +915,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	 */
 	private function emit_block_rates( array $delivery_options, array $package, array $destination ): void {
 
-		$currency       = isset( $delivery_options['currency'] ) ? (string) $delivery_options['currency'] : 'BGN';
+		$currency       = (string) $delivery_options['currency'];
 		$home_options   = isset( $delivery_options['home_options'] ) && is_array( $delivery_options['home_options'] ) ? $delivery_options['home_options'] : array();
 		$pickup_options = isset( $delivery_options['pickup_options'] ) && is_array( $delivery_options['pickup_options'] ) ? $delivery_options['pickup_options'] : array();
 			$meta_map   = array();
@@ -999,6 +1030,10 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			return null;
 		}
 
+		if ( ! self::is_priced( $option ) ) {
+			return null;
+		}
+
 		$service_type = ServiceType::from_option(
 			isset( $option['service_type'] ) ? (string) $option['service_type'] : '',
 			ServiceType::is_pickup( $delivery_type )
@@ -1007,8 +1042,8 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$service_code       = isset( $option['service_code'] ) ? (string) $option['service_code'] : '';
 		$carrier_account_id = isset( $option['carrier_account_id'] ) ? (string) $option['carrier_account_id'] : '';
 		$option_id          = isset( $option['id'] ) ? (string) $option['id'] : '';
-		$price              = isset( $option['price'] ) && is_array( $option['price'] ) ? $option['price'] : array();
-		$rate_amount_cents  = isset( $price['amount'] ) && is_numeric( $price['amount'] ) ? (int) $price['amount'] : 0;
+		$price              = $option['price'];
+		$rate_amount_cents  = (int) $price['amount'];
 		$rate_currency      = isset( $price['currency'] ) ? (string) $price['currency'] : $currency;
 		$pickup_point_id    = isset( $option['pickup_point_id'] ) ? (string) $option['pickup_point_id'] : '';
 		$location_name      = isset( $option['location_name'] ) ? (string) $option['location_name'] : '';
@@ -1035,8 +1070,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		} else {
 			$label = DeliveryLabel::for_delivery_type( $carrier, $delivery_type );
 		}
-		$cost = Money::to_decimal( $rate_amount_cents );
-
 		$meta = array(
 			'carrier'                    => $carrier,
 			'service_type'               => $service_type,
@@ -1086,10 +1119,9 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		return array(
 			'id'        => $this->build_granular_rate_id( $option, $carrier, $delivery_type, $mode, $per_service ),
 			'label'     => $label,
-			'cost'      => $cost,
 			'package'   => $package,
 			'meta_data' => $meta,
-		);
+		) + InclusiveShippingTax::split( $rate_amount_cents, $this->is_taxable() );
 	}
 
 	/**
@@ -1240,65 +1272,16 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		return '';
 	}
 	/**
-	 * Sum package weight.
+	 * Build parcel payload from the measured parcel.
 	 *
-	 * @param  array<string, mixed> $package  Shipping package.
-	 */
-	private function calculate_package_weight( array $package ): float {
-		$default_weight = (float) self::wp_get_option( 'shipbg_default_weight', '1' );
-		$total_weight   = 0.0;
-		$contents       = isset( $package['contents'] ) && is_array( $package['contents'] ) ? $package['contents'] : array();
-
-		foreach ( $contents as $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
-			$product = isset( $item['data'] ) && is_object( $item['data'] ) ? $item['data'] : null;
-			if ( ! $product || ! method_exists( $product, 'get_weight' ) ) {
-				continue;
-			}
-
-			$quantity = isset( $item['quantity'] ) ? max( 1, self::wp_absint( (int) $item['quantity'] ) ) : 1;
-			$weight   = (float) $product->get_weight();
-
-			if ( $weight <= 0 ) {
-				$weight = $default_weight;
-			}
-
-			$total_weight += $weight * $quantity;
-		}
-
-		if ( $total_weight <= 0 ) {
-			$total_weight = $default_weight;
-		}
-
-		$total_weight = (float) self::wp_apply_filters( 'shipbg_package_weight', $total_weight, $package );
-
-		return $total_weight;
-	}
-
-	/**
-	 * Build parcel payload.
-	 *
-	 * @param  array<string, mixed> $package  Shipping package.
-	 * @param  float                $weight  Weight.
+	 * @param  array{weight: float, length: float, width: float, height: float} $measured  Parcel in store units, from ParcelCalculator.
 	 * @return array<string, float>
 	 * @throws \RuntimeException When the converted weight is not positive.
 	 */
-	private function build_parcel_payload( array $package, float $weight ): array {
-		$dimensions = $this->calculate_package_dimensions( $package );
-
+	private function build_parcel_payload( array $measured ): array {
 		// Raw store-unit values are converted first; the converter rounds in the
 		// base units (cm / kg). No minimum is invented in store units.
-		$parcel = ( new UnitConverter() )->convert_parcel(
-			array(
-				'weight' => $weight,
-				'length' => $dimensions['length'],
-				'width'  => $dimensions['width'],
-				'height' => $dimensions['height'],
-			)
-		);
+		$parcel = ( new UnitConverter() )->convert_parcel( $measured );
 
 		if ( (float) $parcel['weight'] <= 0 ) {
 			// Only reachable via the shipbg_package_weight filter or a sub-gram
@@ -1307,120 +1290,6 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		return $parcel;
-	}
-
-	/**
-	 * Compute package dimensions.
-	 *
-	 * @param  array<string, mixed> $package  Shipping package.
-	 * @return array{length: float, width: float, height: float}
-	 */
-	private function calculate_package_dimensions( array $package ): array {
-		$default_length = (float) self::wp_get_option( 'shipbg_default_length', '20' );
-		$default_width  = (float) self::wp_get_option( 'shipbg_default_width', '15' );
-		$default_height = (float) self::wp_get_option( 'shipbg_default_height', '10' );
-
-		$contents = isset( $package['contents'] ) && is_array( $package['contents'] ) ? $package['contents'] : array();
-
-		$largest = array(
-			'length' => 0.0,
-			'width'  => 0.0,
-			'height' => 0.0,
-		);
-		$sum     = array(
-			'length' => 0.0,
-			'width'  => 0.0,
-			'height' => 0.0,
-		);
-
-		foreach ( $contents as $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
-			$product = isset( $item['data'] ) && is_object( $item['data'] ) ? $item['data'] : null;
-			if ( ! $product || ! method_exists( $product, 'get_length' ) || ! method_exists( $product, 'get_width' ) || ! method_exists( $product, 'get_height' ) ) {
-				continue;
-			}
-
-			$quantity = isset( $item['quantity'] ) ? max( 1, self::wp_absint( (int) $item['quantity'] ) ) : 1;
-			$length   = max( 0.0, (float) $product->get_length() );
-			$width    = max( 0.0, (float) $product->get_width() );
-			$height   = max( 0.0, (float) $product->get_height() );
-
-			if ( $length <= 0 ) {
-				$length = $default_length;
-			}
-			if ( $width <= 0 ) {
-				$width = $default_width;
-			}
-			if ( $height <= 0 ) {
-				$height = $default_height;
-			}
-
-			$largest['length'] = max( $largest['length'], $length );
-			$largest['width']  = max( $largest['width'], $width );
-			$largest['height'] = max( $largest['height'], $height );
-
-			$sum['length'] += $length * $quantity;
-			$sum['width']  += $width * $quantity;
-			$sum['height'] += $height * $quantity;
-		}
-
-		$strategy   = (string) self::wp_apply_filters( 'shipbg_package_dimensions_strategy', 'largest', $package );
-		$dimensions = 'sum' === $strategy ? $sum : $largest;
-
-		if ( $dimensions['length'] <= 0 && $dimensions['width'] <= 0 && $dimensions['height'] <= 0 ) {
-			$dimensions = array(
-				'length' => $default_length,
-				'width'  => $default_width,
-				'height' => $default_height,
-			);
-		}
-
-		/**
-		 * Filters the computed package dimensions before the rate request is built.
-		 *
-		 * Runs before the parcel payload (and therefore the quote request and its
-		 * cache key) is built, so the quote reflects the filtered value. Values are
-		 * in the store's dimension unit, like the computed ones.
-		 *
-		 * Affects the checkout quote only. Shipment creation builds its parcel in
-		 * `ShipmentService::build_parcel`, which this filter does not reach, so
-		 * the dimensions sent to the carrier at shipment time are not changed.
-		 *
-		 * Invariants: the result must be an array with exactly the numeric keys
-		 * `length`, `width` and `height`, each greater than zero. An invalid
-		 * result is logged and the computed dimensions are kept.
-		 *
-		 * @since 1.10.0
-		 *
-		 * @param array{length: float, width: float, height: float} $dimensions Computed dimensions.
-		 * @param array<string, mixed>                              $package     WooCommerce shipping package.
-		 * @param string                                            $strategy    Strategy that produced them (`largest` or `sum`).
-		 */
-		$filtered = self::wp_apply_filters( 'shipbg_package_dimensions', $dimensions, $package, $strategy );
-
-		$valid = is_array( $filtered ) && 3 === count( $filtered );
-		if ( $valid ) {
-			foreach ( array( 'length', 'width', 'height' ) as $key ) {
-				if ( ! isset( $filtered[ $key ] ) || ! is_numeric( $filtered[ $key ] ) || (float) $filtered[ $key ] <= 0 ) {
-					$valid = false;
-					break;
-				}
-			}
-		}
-
-		if ( ! $valid ) {
-			Logger::error( 'shipbg_package_dimensions returned invalid dimensions; keeping the computed ones.' );
-			return $dimensions;
-		}
-
-		return array(
-			'length' => (float) $filtered['length'],
-			'width'  => (float) $filtered['width'],
-			'height' => (float) $filtered['height'],
-		);
 	}
 
 	/**
@@ -2117,6 +1986,119 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		return 'BGN';
+	}
+
+	/**
+	 * Whether a backend option carries a price; logs the one that does not.
+	 *
+	 * An option without a numeric amount is never offered: shown, it would read
+	 * as free shipping. A numeric 0 (a pricing rule) is a price.
+	 *
+	 * @param  array<string, mixed> $option Backend option.
+	 * @return bool
+	 */
+	private static function is_priced( array $option ): bool {
+		if ( isset( $option['price']['amount'] ) && is_numeric( $option['price']['amount'] ) ) {
+			return true;
+		}
+
+		Logger::error(
+			sprintf(
+				'Delivery option %s from %s has no price and was skipped.',
+				isset( $option['id'] ) ? (string) $option['id'] : '',
+				isset( $option['carrier'] ) ? (string) $option['carrier'] : ''
+			)
+		);
+
+		return false;
+	}
+
+	/**
+	 * Delivery options without the options that carry no price or currency.
+	 *
+	 * Every checkout path (classic cards, optimized, block, fallback) reads the
+	 * options from here, so an unpriced option is never offered or stored. When a
+	 * list loses an option, its `home_min` / `pickup_min` is taken again over the
+	 * options that stay, so no rate keeps the price of an option it no longer offers.
+	 *
+	 * @param  array<string, mixed> $delivery_options Delivery options payload.
+	 * @return array<string, mixed>
+	 */
+	private function without_unpriced_options( array $delivery_options ): array {
+		// A response without a currency cannot be priced: no currency is assumed,
+		// nothing is offered, and the stored options are replaced like an empty answer.
+		if ( ! self::has_currency( $delivery_options ) ) {
+			return array(
+				'currency'       => '',
+				'home_options'   => array(),
+				'pickup_options' => array(),
+				'home_min'       => null,
+				'pickup_min'     => null,
+			) + $delivery_options;
+		}
+
+		foreach ( array( 'home', 'pickup' ) as $kind ) {
+			$key = $kind . '_options';
+			if ( ! isset( $delivery_options[ $key ] ) || ! is_array( $delivery_options[ $key ] ) ) {
+				continue;
+			}
+
+			$priced = array_values(
+				array_filter( $delivery_options[ $key ], static fn ( $option ): bool => is_array( $option ) && self::is_priced( $option ) )
+			);
+			if ( count( $priced ) !== count( $delivery_options[ $key ] ) ) {
+				$cheapest                           = $this->find_cheapest_option( $priced );
+				$delivery_options[ $kind . '_min' ] = null === $cheapest ? null : array(
+					'amount'   => (int) $cheapest['price']['amount'],
+					'currency' => isset( $cheapest['price']['currency'] ) ? (string) $cheapest['price']['currency'] : (string) $delivery_options['currency'],
+				);
+			}
+			$delivery_options[ $key ] = $priced;
+		}
+
+		return $delivery_options;
+	}
+
+	/**
+	 * Whether a delivery options payload names its currency.
+	 *
+	 * @param  array<string, mixed> $delivery_options Delivery options payload.
+	 * @return bool
+	 */
+	private static function has_currency( array $delivery_options ): bool {
+		return isset( $delivery_options['currency'] ) && is_string( $delivery_options['currency'] ) && '' !== trim( $delivery_options['currency'] );
+	}
+
+	/**
+	 * Whether a delivery options payload offers any home or pickup option.
+	 *
+	 * @param  array<string, mixed> $delivery_options Delivery options payload.
+	 * @return bool
+	 */
+	private static function offers_options( array $delivery_options ): bool {
+		return ! empty( $delivery_options['home_options'] ) || ! empty( $delivery_options['pickup_options'] );
+	}
+
+	/**
+	 * Amount of the payload's `home_min` / `pickup_min`, null when it has none.
+	 *
+	 * A minimum without a numeric amount is logged and offers no rate.
+	 *
+	 * @param  array<string, mixed> $delivery_options Delivery options payload.
+	 * @param  string               $key              `home_min` or `pickup_min`.
+	 * @return int|null
+	 */
+	private static function min_amount( array $delivery_options, string $key ): ?int {
+		if ( ! isset( $delivery_options[ $key ] ) ) {
+			return null;
+		}
+		if ( isset( $delivery_options[ $key ]['amount'] ) && is_numeric( $delivery_options[ $key ]['amount'] ) ) {
+			return (int) $delivery_options[ $key ]['amount'];
+		}
+
+		Logger::error( sprintf( 'Delivery options %s has no price and its rate was not offered.', $key ) );
+
+		return null;
 	}
 
 	/**
