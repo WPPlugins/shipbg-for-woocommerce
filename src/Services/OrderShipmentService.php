@@ -110,6 +110,67 @@ class OrderShipmentService {
 	}
 
 	/**
+	 * Make the shipping lines of an order shipped with another method ShipBG lines.
+	 *
+	 * Only the method of each line changes, to `shipbg` (the id checkout writes
+	 * and WooCommerce lists as ShipBG Shipping), as editing the line in
+	 * WooCommerce's order items would: its name, amount, taxes, method instance
+	 * and item ID stay, and so do the order total and status. From then on the
+	 * order is a ShipBG order: Recalculate prices it and Create Shipment ships it.
+	 *
+	 * @since 1.10.3
+	 *
+	 * @param int $order_id Order ID.
+	 * @return array<string, mixed>
+	 */
+	public function use_shipbg_shipping_method( int $order_id ): array {
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof \WC_Order ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_not_found',
+			);
+		}
+
+		$lines = $order->get_shipping_methods();
+		if ( array() === $lines ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'This order has no shipping line.', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_has_no_shipping_line',
+			);
+		}
+
+		if ( ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'This order already uses a ShipBG shipping method. Reload the page.', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_ships_with_shipbg',
+			);
+		}
+
+		$notes = array();
+		foreach ( $lines as $line ) {
+			$notes[] = sprintf(
+				/* translators: 1: shipping line name. 2: its previous shipping method id. 3: its price with currency. */
+				__( 'ShipBG: Shipping line "%1$s" (%2$s, %3$s) is now a ShipBG line with the same name and price.', 'shipbg-for-woocommerce' ),
+				$line->get_method_title(),
+				$line->get_method_id(),
+				Money::format( Money::from_store_sum( $line->get_total(), $line->get_total_tax() ), $order->get_currency() )
+			);
+			$line->set_method_id( 'shipbg' );
+		}
+		$order->save();
+
+		foreach ( $notes as $note ) {
+			$order->add_order_note( $note );
+		}
+
+		return array( 'success' => true );
+	}
+
+	/**
 	 * Quote the order and either apply the matching rate (recalculation) or list the carrier's services.
 	 *
 	 * @param int   $order_id      Order ID.

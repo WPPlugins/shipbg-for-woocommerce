@@ -1,4 +1,4 @@
-/* global jQuery, shipbgBulkActions */
+/* global jQuery, shipbgBulkActions, ShipBGShipmentIds */
 ( function ( $ ) {
 	'use strict';
 
@@ -22,7 +22,7 @@
 	}
 
 	function bulkCancel( shipmentIds ) {
-		const ids = shipmentIds.split( ',' ).filter( Boolean );
+		const ids = ShipBGShipmentIds.parse( shipmentIds );
 		if ( ! ids.length ) {
 			return;
 		}
@@ -56,7 +56,7 @@
 	}
 
 	function bulkPrint( shipmentIds ) {
-		const ids = shipmentIds.split( ',' ).filter( Boolean );
+		const ids = ShipBGShipmentIds.parse( shipmentIds );
 		if ( ! ids.length ) {
 			return;
 		}
@@ -64,7 +64,7 @@
 		ids.forEach( function ( sid ) {
 			window.open(
 				shipbgBulkActions.restUrl +
-					'shipments/' + sid +
+					'shipments/' + encodeURIComponent( sid ) +
 					'/label?download=1&inline=1&_wpnonce=' +
 					encodeURIComponent( shipbgBulkActions.nonce ),
 				'_blank'

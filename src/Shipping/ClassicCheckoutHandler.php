@@ -392,6 +392,26 @@ class ClassicCheckoutHandler {
 			return;
 		}
 
+		// The rate is priced from the selected offer and the order takes its
+		// carrier and service from it, so the selection must be an offer of
+		// this session for the chosen delivery type (#732). An id the session
+		// does not know (forged, or left over from an earlier quote) is refused,
+		// never matched to another offer. The selection is dropped and the
+		// checkout refreshed, so the cards are drawn again from the session's
+		// offers and the customer picks one. The id must be an offer exactly:
+		// the carrier + pickup point match that turns the JS synthetic id into
+		// a real one belongs to the redraw (render_pickup_point_selector), which
+		// runs before placement, never to this check.
+		$session_options = $this->get_session_value( 'shipbg_delivery_options', null );
+		$selected_option = is_array( $session_options ) ? $this->find_option_by_id( $session_options, $selected_option_id ) : null;
+		$selected_pickup = is_array( $selected_option ) && isset( $selected_option['delivery_type'] ) && $this->is_pickup_delivery_option_type( (string) $selected_option['delivery_type'] );
+		if ( null === $selected_option || ( 'shipbg_pickup_point' === $chosen ) !== $selected_pickup ) {
+			$this->set_session_value( 'shipbg_selected_option_id', '' );
+			$this->set_session_value( 'refresh_totals', true );
+			$errors->add( 'shipbg_option_unavailable', __( 'The selected shipping option is no longer available. Please choose a shipping option again.', 'shipbg-for-woocommerce' ) );
+			return;
+		}
+
 		if ( 'shipbg_pickup_point' !== $chosen ) {
 			return;
 		}

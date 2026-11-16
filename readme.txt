@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.10.2
+Stable tag: 1.10.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,11 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.10.3 =
+* Orders with another shipping method can move to ShipBG in the order box, keeping their status, once ShipBG enables it.
+* Checkout accepts only the delivery options it offered; bulk label print and cancel accept only ShipBG shipment IDs.
+* The connection check no longer contacts addresses sent with the request.
+
 = 1.10.2 =
 * Stops charging VAT twice on shipping; a cheaper rate's refund or credit keeps the paid total and includes its VAT.
 * Checkout keeps the right office, locker and price; orders with another shipping method get no ShipBG courier.
@@ -160,12 +165,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 * Fixes delivery recalculation, carrier-account defaults, declared values and COD handling.
 * Improves tracking timelines and compact status badges, and warns when store webhooks are blocked.
 * Improves checkout theme compatibility and adds per-carrier shipment-description customization.
-
-= 1.8.3 =
-* Fixes office delivery when recalculating an order: the chosen office now reaches the carrier.
-* Recalculation keeps the carrier account and pricing rule behind the new price.
-* Cancelling clears tracking and label data only once ShipBG confirms the carrier accepted it.
-* Labels, cancellations and tracking use the account the shipment was created with.
 
 
 == Upgrade Notice ==

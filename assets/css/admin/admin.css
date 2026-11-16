@@ -211,31 +211,6 @@
 .shipbg-usage__fill--critical { background: #ef4444; }
 .shipbg-usage__text { font-size: 13px; color: #6b7280; }
 
-/* API URL test button and status */
-
-.shipbg-test-status {
-	font-size: 13px;
-	padding: 4px 8px;
-	border-radius: 3px;
-}
-
-.shipbg-test-status--testing {
-	color: #666;
-	font-style: italic;
-}
-
-.shipbg-test-status--success {
-	color: #00a32a;
-	background: #edfaef;
-	border: 1px solid #00a32a;
-}
-
-.shipbg-test-status--error {
-	color: #d63638;
-	background: #fcf0f1;
-	border: 1px solid #d63638;
-}
-
 .shipbg-concierge-dialog { width: min(560px, calc(100% - 32px)); }
 .shipbg-concierge-dialog__field { margin: 0 0 16px; }
 .shipbg-concierge-dialog__field label { display: block; margin: 0 0 6px; font-weight: 600; }

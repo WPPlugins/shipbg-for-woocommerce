@@ -229,10 +229,18 @@ class OrderBulkActions {
 			SHIPBG_VERSION
 		);
 
+		wp_register_script(
+			'shipbg-shipment-ids',
+			SHIPBG_PLUGIN_URL . 'assets/js/utils/shipment-ids.js',
+			array(),
+			SHIPBG_VERSION,
+			true
+		);
+
 		wp_enqueue_script(
 			'shipbg-order-bulk-actions',
 			SHIPBG_PLUGIN_URL . 'assets/js/admin/order-bulk-actions.js',
-			array( 'jquery', 'wc-backbone-modal' ),
+			array( 'jquery', 'wc-backbone-modal', 'shipbg-shipment-ids' ),
 			SHIPBG_VERSION,
 			true
 		);

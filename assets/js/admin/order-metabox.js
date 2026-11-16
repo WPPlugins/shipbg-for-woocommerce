@@ -3406,6 +3406,24 @@
 	} );
 	// sameday, pigeon: no bespoke init — no registration needed.
 
+	// An order shipped with another method has no ShipBG box, only "Use ShipBG":
+	// it makes the shipping line a ShipBG line, and the reloaded page shows the box.
+	$( document ).on( 'click', '#shipbg-use-shipbg', function () {
+		const $button = $( this );
+		const $error = $( '#shipbg-use-shipbg-error' );
+		$button.prop( 'disabled', true );
+		$error.hide();
+		ShipBGRestClient.post( 'orders/' + $button.data( 'order-id' ) + '/shipping-method' )
+			.then( function () {
+				window.location.reload();
+			} )
+			.catch( function ( error ) {
+				$error.find( 'p' ).text( error.message );
+				$error.show();
+				$button.prop( 'disabled', false );
+			} );
+	} );
+
 	// Initialize when DOM is ready.
 	$( document ).ready( function () {
 		ShipBGMetaBox.init();

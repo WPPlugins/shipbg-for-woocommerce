@@ -24,6 +24,8 @@ final class IntegrationFeatures {
 
 	public const ORDER_BATCHES = 'order_batches';
 
+	public const FOREIGN_SHIPPING_METHOD_SWITCH = 'foreign_shipping_method_switch';
+
 	/**
 	 * How long a verified answer is reused for admin chrome (menus, bulk actions).
 	 */

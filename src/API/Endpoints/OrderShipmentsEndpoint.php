@@ -109,6 +109,25 @@ class OrderShipmentsEndpoint extends RestController {
 
 		register_rest_route(
 			$this->namespace,
+			'/' . $this->rest_base . '/(?P<order_id>\d+)/shipping-method',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'use_shipbg_shipping_method' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
+					'args'                => array(
+						'order_id' => array(
+							'required'          => true,
+							'type'              => 'integer',
+							'sanitize_callback' => array( $this, 'sanitize_integer' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
 			'/' . $this->rest_base . '/(?P<order_id>\d+)/shipments/recalculate',
 			array(
 				array(
@@ -411,6 +430,33 @@ class OrderShipmentsEndpoint extends RestController {
 			__( 'Editable cash on delivery amounts are not enabled for this integration.', 'shipbg-for-woocommerce' ),
 			403
 		);
+	}
+
+	/**
+	 * Make the shipping lines of an order shipped with another method ShipBG lines.
+	 *
+	 * Only while the backend enables `foreign_shipping_method_switch` for this
+	 * integration; it is asked now, not from a cached answer, because this
+	 * changes the order.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function use_shipbg_shipping_method( \WP_REST_Request $request ) {
+		$feature_status = IntegrationFeatures::resolve( IntegrationFeatures::FOREIGN_SHIPPING_METHOD_SWITCH );
+		if ( is_wp_error( $feature_status ) ) {
+			return $feature_status;
+		}
+
+		if ( true !== $feature_status ) {
+			return $this->error_response(
+				'shipbg_feature_disabled',
+				__( 'Switching an order to ShipBG is not enabled for this integration.', 'shipbg-for-woocommerce' ),
+				403
+			);
+		}
+
+		return $this->result_response( $this->order_shipment_service->use_shipbg_shipping_method( (int) $request->get_param( 'order_id' ) ) );
 	}
 
 	/**

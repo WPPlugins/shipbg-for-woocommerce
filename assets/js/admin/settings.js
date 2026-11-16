@@ -192,76 +192,11 @@
 	}
 
 	/**
-	 * Handle the Test Connection button click.
-	 */
-	function handleTestConnection() {
-		var button = document.getElementById( 'shipbg-test-connection' );
-		var statusEl = document.getElementById( 'shipbg-test-status' );
-		var apiUrlInput = document.getElementById( 'shipbg_api_url' );
-
-		if ( ! button || ! apiUrlInput ) {
-			return;
-		}
-
-		var apiUrl = apiUrlInput.value.trim();
-		if ( ! apiUrl ) {
-			if ( statusEl ) {
-				statusEl.textContent = 'Please enter an API URL first.';
-				statusEl.className = 'shipbg-test-status shipbg-test-status--error';
-			}
-			return;
-		}
-
-		button.disabled = true;
-		if ( statusEl ) {
-			statusEl.textContent = 'Testing...';
-			statusEl.className = 'shipbg-test-status shipbg-test-status--testing';
-		}
-
-		fetch( config.restUrl + 'health?api_url=' + encodeURIComponent( apiUrl ), {
-			method: 'GET',
-			headers: {
-				'X-WP-Nonce': config.nonce,
-			},
-			credentials: 'same-origin',
-		} )
-			.then( function ( response ) {
-				return response.json().then( function ( data ) {
-					return { ok: response.ok, data: data };
-				} );
-			} )
-			.then( function ( result ) {
-				button.disabled = false;
-
-				if ( result.ok && result.data.success && result.data.data.reachable ) {
-					if ( statusEl ) {
-						statusEl.textContent = 'Connection successful!';
-						statusEl.className = 'shipbg-test-status shipbg-test-status--success';
-					}
-				} else {
-					var msg = ( result.data && result.data.message ) ? result.data.message : 'Could not reach API.';
-					if ( statusEl ) {
-						statusEl.textContent = msg;
-						statusEl.className = 'shipbg-test-status shipbg-test-status--error';
-					}
-				}
-			} )
-			.catch( function () {
-				button.disabled = false;
-				if ( statusEl ) {
-					statusEl.textContent = 'Connection failed.';
-					statusEl.className = 'shipbg-test-status shipbg-test-status--error';
-				}
-			} );
-	}
-
-	/**
 	 * Initialize event listeners.
 	 */
 	function init() {
 		var connectBtn = document.getElementById( 'shipbg-connect' );
 		var disconnectBtn = document.getElementById( 'shipbg-disconnect' );
-		var testBtn = document.getElementById( 'shipbg-test-connection' );
 
 		if ( connectBtn ) {
 			connectBtn.addEventListener( 'click', handleConnect );
@@ -281,12 +216,6 @@
 			dialog.addEventListener( 'cancel', function ( event ) { if ( confirm.disabled ) { event.preventDefault(); } } );
 			dialog.addEventListener( 'close', function () { disconnectBtn.focus(); } );
 		}
-
-		if ( testBtn ) {
-			testBtn.addEventListener( 'click', handleTestConnection );
-		}
-
-
 	}
 
 	if ( document.readyState === 'loading' ) {

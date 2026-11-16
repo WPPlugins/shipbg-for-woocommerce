@@ -600,6 +600,45 @@ class OrderMetaBox {
 	}
 
 	/**
+	 * The box of an order shipped with another shipping method.
+	 *
+	 * It says why the order has no ShipBG controls. When the backend enables
+	 * `foreign_shipping_method_switch` and the order has a shipping line, it
+	 * offers "Use ShipBG" instead, which makes that line a ShipBG line.
+	 *
+	 * @param \WC_Order $order The WooCommerce order.
+	 * @return void
+	 */
+	private function render_foreign_shipping_method( \WC_Order $order ): void {
+		$names = array();
+		foreach ( $order->get_shipping_methods() as $line ) {
+			$names[] = $line->get_method_title();
+		}
+
+		if ( array() === $names || true !== IntegrationFeatures::status_cached( IntegrationFeatures::FOREIGN_SHIPPING_METHOD_SWITCH ) ) {
+			echo '<p style="padding:10px 12px;color:#646970;font-size:12px;">' .
+				esc_html__( 'Add a ShipBG shipping method to this order to manage shipments.', 'shipbg-for-woocommerce' ) .
+				'</p>';
+			return;
+		}
+		?>
+		<div class="shipbg-foreign-method" style="padding:10px 12px;">
+			<p>
+				<?php
+				/* translators: %s: name of the order's shipping method, e.g. Free shipping. */
+				echo esc_html( sprintf( __( 'This order uses "%s", not a ShipBG shipping method.', 'shipbg-for-woocommerce' ), implode( ', ', $names ) ) );
+				?>
+			</p>
+			<p class="description"><?php esc_html_e( '"Use ShipBG" turns the shipping line into a ShipBG line with the same name and price. It does not change the order status or email the customer. Then choose the carrier and press "Recalculate". A shipping line that costs 0 gets the ShipBG price, and the order total grows by it. If the line has a price and the ShipBG price differs, you choose what happens to the total.', 'shipbg-for-woocommerce' ); ?></p>
+			<p>
+				<button type="button" class="button button-primary" id="shipbg-use-shipbg" data-order-id="<?php echo esc_attr( (string) $order->get_id() ); ?>"><?php esc_html_e( 'Use ShipBG', 'shipbg-for-woocommerce' ); ?></button>
+			</p>
+			<div id="shipbg-use-shipbg-error" class="notice notice-error inline" role="alert" style="display:none;"><p></p></div>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Register the meta box on order edit screens.
 	 *
 	 * Registers on both legacy (shop_order CPT) and HPOS
@@ -649,9 +688,7 @@ class OrderMetaBox {
 		}
 
 		if ( ! ShipBGMethodId::order_ships_with_shipbg( $order ) ) {
-			echo '<p style="padding:10px 12px;color:#646970;font-size:12px;">' .
-				esc_html__( 'Add a ShipBG shipping method to this order to manage shipments.', 'shipbg-for-woocommerce' ) .
-				'</p>';
+			$this->render_foreign_shipping_method( $order );
 			return;
 		}
 
