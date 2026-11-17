@@ -398,7 +398,7 @@ class OrderShipmentService {
 
 			$context = array(
 				'calculation_source'       => 'order',
-				'order_total'              => Money::from_store_amount( $order->get_subtotal() ),
+				'order_total'              => PricingRuleOrderTotal::for_order( $order ),
 				'product_categories'       => array_values( array_unique( $categories ) ),
 				'product_shipping_classes' => array_values( array_unique( $shipping_classes ) ),
 				'carrier_options'          => $carrier_options,

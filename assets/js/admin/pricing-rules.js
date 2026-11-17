@@ -60,7 +60,7 @@
 	 * Condition display helpers
 	 * ---------------------------------------------------------------- */
 	var fieldLabels = {
-		order_total:   'Order total',
+		order_total:   config.orderTotalLabel,
 		order_weight:  'Order weight',
 		product_shipping_class: 'Product shipping class',
 		carrier:       'Carrier',

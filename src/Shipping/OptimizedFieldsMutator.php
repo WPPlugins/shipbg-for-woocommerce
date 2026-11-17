@@ -56,6 +56,14 @@ class OptimizedFieldsMutator {
 		'billing_phone'      => 4,
 	);
 
+	/**
+	 * Field key ShipBG sets on each address field it made optional for an
+	 * office/locker rate. CheckoutFieldsNotice reads it to tell this relaxation
+	 * from a theme or plugin that makes the field optional; it is removed at the
+	 * end of the filter chain, before WooCommerce renders or validates.
+	 */
+	public const PICKUP_RELAXED_MARKER = 'shipbg_pickup_relaxed';
+
 	private const RELAXED_ADDRESS_FIELDS = array(
 		'billing_address_1',
 		'billing_address_2',
@@ -77,6 +85,38 @@ class OptimizedFieldsMutator {
 	public function init_hooks(): void {
 		\add_filter( 'woocommerce_checkout_fields', array( $this, 'reorder_and_relax' ), 20 );
 		\add_filter( 'woocommerce_checkout_fields', array( $this, 'relax_econt_postcode' ), PHP_INT_MAX );
+		\add_filter( 'woocommerce_checkout_fields', array( $this, 'remove_pickup_marker' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * Whether ShipBG made a checkout field optional for an office/locker rate.
+	 *
+	 * @param mixed $field One checkout field definition.
+	 * @return bool
+	 */
+	public static function is_relaxed_for_pickup( $field ): bool {
+		return is_array( $field ) && ! empty( $field[ self::PICKUP_RELAXED_MARKER ] );
+	}
+
+	/**
+	 * Remove the pickup-relaxation marker once every other filter has run.
+	 *
+	 * @param array<string, array<string, array<string, mixed>>> $fields Checkout fields.
+	 * @return array<string, array<string, array<string, mixed>>>
+	 */
+	public function remove_pickup_marker( array $fields ): array {
+		foreach ( array( 'billing', 'shipping' ) as $section ) {
+			if ( empty( $fields[ $section ] ) || ! is_array( $fields[ $section ] ) ) {
+				continue;
+			}
+			foreach ( $fields[ $section ] as $key => $field ) {
+				if ( is_array( $field ) ) {
+					unset( $fields[ $section ][ $key ][ self::PICKUP_RELAXED_MARKER ] );
+				}
+			}
+		}
+
+		return $fields;
 	}
 
 	/**
@@ -97,7 +137,7 @@ class OptimizedFieldsMutator {
 		$fields = $this->reorder_identity_fields( $fields );
 
 		if ( $this->chosen_rate_is_pickup_kind() ) {
-			$fields = $this->relax_address_fields( $fields );
+			$fields = $this->relax_address_fields( $fields, self::RELAXED_ADDRESS_FIELDS, true );
 		}
 
 		return $this->relax_econt_postcode( $fields );
@@ -162,9 +202,10 @@ class OptimizedFieldsMutator {
 	 *
 	 * @param  array<string, array<string, array<string, mixed>>> $fields  Fields keyed by section.
 	 * @param  string[]                                           $field_keys Address fields to relax.
+	 * @param  bool                                               $for_pickup Mark the fields as relaxed for an office/locker rate.
 	 * @return array<string, array<string, array<string, mixed>>>
 	 */
-	private function relax_address_fields( array $fields, array $field_keys = self::RELAXED_ADDRESS_FIELDS ): array {
+	private function relax_address_fields( array $fields, array $field_keys = self::RELAXED_ADDRESS_FIELDS, bool $for_pickup = false ): array {
 		foreach ( $field_keys as $field_key ) {
 			$section = 0 === strpos( $field_key, 'shipping_' ) ? 'shipping' : 'billing';
 			if ( isset( $fields[ $section ][ $field_key ] ) && is_array( $fields[ $section ][ $field_key ] ) ) {
@@ -174,6 +215,9 @@ class OptimizedFieldsMutator {
 					$fields[ $section ][ $field_key ]['custom_attributes'] = $custom_attributes;
 				}
 				$fields[ $section ][ $field_key ]['required'] = false;
+				if ( $for_pickup ) {
+					$fields[ $section ][ $field_key ][ self::PICKUP_RELAXED_MARKER ] = true;
+				}
 			}
 		}
 

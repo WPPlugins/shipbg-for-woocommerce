@@ -13,6 +13,7 @@ use ShipBG\WooCommerce\Core\Logger;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
 use ShipBG\WooCommerce\Services\ParcelCalculator;
+use ShipBG\WooCommerce\Shipping\OptimizedFieldsMutator;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -30,12 +31,13 @@ class CheckoutFieldsNotice {
 	/**
 	 * Transient key for cached field-state snapshot.
 	 * Expires after 1 hour; cleared when WC settings are saved.
-	 * The suffix changes with the cached issue format, so an update never
-	 * shows issues computed by older checks.
+	 * The suffix changes with the cached issue format or the checks, so an
+	 * update never shows issues computed by older checks (v3: office/locker
+	 * renders no longer store City and Street address issues).
 	 *
 	 * @var string
 	 */
-	const TRANSIENT_KEY = 'shipbg_checkout_field_issues_v2';
+	const TRANSIENT_KEY = 'shipbg_checkout_field_issues_v3';
 
 	/**
 	 * Stable identifier for the persistent-dismiss mechanism.
@@ -115,10 +117,38 @@ class CheckoutFieldsNotice {
 			return $fields;
 		}
 
+		// With an office/locker rate chosen ShipBG itself makes the address
+		// optional, so this render does not show what address delivery
+		// requires. Keep the issues of the last address render.
+		if ( $this->has_pickup_relaxed_fields( $fields ) ) {
+			return $fields;
+		}
+
 		$issues = $this->analyse_classic_fields( $fields );
 		set_transient( self::TRANSIENT_KEY, $issues, self::TRANSIENT_TTL );
 
 		return $fields;
+	}
+
+	/**
+	 * Whether ShipBG relaxed any address field for an office/locker rate.
+	 *
+	 * @param  array<string, array<string, mixed>> $fields WooCommerce checkout fields.
+	 * @return bool
+	 */
+	private function has_pickup_relaxed_fields( array $fields ): bool {
+		foreach ( array( 'billing', 'shipping' ) as $section ) {
+			if ( empty( $fields[ $section ] ) || ! is_array( $fields[ $section ] ) ) {
+				continue;
+			}
+			foreach ( $fields[ $section ] as $field ) {
+				if ( OptimizedFieldsMutator::is_relaxed_for_pickup( $field ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	// -------------------------------------------------------------------------

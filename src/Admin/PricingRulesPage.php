@@ -20,6 +20,7 @@ use ShipBG\WooCommerce\API\Client;
 use ShipBG\WooCommerce\API\Exceptions\ApiException;
 use ShipBG\WooCommerce\API\Exceptions\ValidationException;
 use ShipBG\WooCommerce\Services\CarrierService;
+use ShipBG\WooCommerce\Services\PricingRuleOrderTotal;
 use ShipBG\WooCommerce\Internal\TrackingDateFormatter;
 use ShipBG\WooCommerce\Shipping\ServiceSelectionContract;
 
@@ -89,10 +90,45 @@ class PricingRulesPage {
 
 		wc_get_template(
 			'admin/pricing-rules.php',
-			array(),
+			array( 'order_total_hint' => $this->order_total_hint() ),
 			'',
 			SHIPBG_PLUGIN_DIR . 'templates/'
 		);
+	}
+
+	/**
+	 * Name of the "Order total" condition: it says whether the amount is with
+	 * or without VAT in this shop.
+	 *
+	 * @since 1.10.4
+	 *
+	 * @return string
+	 */
+	private function order_total_label(): string {
+		if ( ! wc_tax_enabled() ) {
+			return __( 'Order total', 'shipbg-for-woocommerce' );
+		}
+
+		return PricingRuleOrderTotal::includes_tax()
+			? __( 'Order total (incl. VAT)', 'shipbg-for-woocommerce' )
+			: __( 'Order total (excl. VAT)', 'shipbg-for-woocommerce' );
+	}
+
+	/**
+	 * What the "Order total" condition is compared with, for the rule editor.
+	 *
+	 * @since 1.10.4
+	 *
+	 * @return string
+	 */
+	private function order_total_hint(): string {
+		if ( ! wc_tax_enabled() ) {
+			return __( 'Order total is the goods in the cart after discounts, without shipping.', 'shipbg-for-woocommerce' );
+		}
+
+		return PricingRuleOrderTotal::includes_tax()
+			? __( 'Order total is the goods in the cart after discounts, without shipping. It includes VAT, the way the customer sees the cart.', 'shipbg-for-woocommerce' )
+			: __( 'Order total is the goods in the cart after discounts, without shipping. It excludes VAT, because the shop shows cart prices without VAT.', 'shipbg-for-woocommerce' );
 	}
 
 	/**
@@ -142,6 +178,7 @@ class PricingRulesPage {
 			'currency'         => get_woocommerce_currency(),
 			'currencySymbol'   => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES, 'UTF-8' ),
 			'decimalSeparator' => wc_get_price_decimal_separator(),
+			'orderTotalLabel'  => $this->order_total_label(),
 		);
 
 		// The Service condition and the start/end dates exist from contract

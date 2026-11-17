@@ -107,6 +107,7 @@ return array(
     'ShipBG\\WooCommerce\\Services\\ParcelCalculator' => $baseDir . '/src/Services/ParcelCalculator.php',
     'ShipBG\\WooCommerce\\Services\\PickupPointService' => $baseDir . '/src/Services/PickupPointService.php',
     'ShipBG\\WooCommerce\\Services\\PostedNumbers' => $baseDir . '/src/Services/PostedNumbers.php',
+    'ShipBG\\WooCommerce\\Services\\PricingRuleOrderTotal' => $baseDir . '/src/Services/PricingRuleOrderTotal.php',
     'ShipBG\\WooCommerce\\Services\\RateService' => $baseDir . '/src/Services/RateService.php',
     'ShipBG\\WooCommerce\\Services\\RateSnapshot' => $baseDir . '/src/Services/RateSnapshot.php',
     'ShipBG\\WooCommerce\\Services\\RecipientAddressMapper' => $baseDir . '/src/Services/RecipientAddressMapper.php',

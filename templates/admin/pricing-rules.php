@@ -7,6 +7,8 @@
  *
  * @package ShipBG\WooCommerce\Templates
  * @since   1.0.0
+ *
+ * @var string $order_total_hint What the "Order total" condition is compared with in this shop.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -95,6 +97,7 @@ defined( 'ABSPATH' ) || exit;
 							<?php esc_html_e( '+ Add Condition', 'shipbg-for-woocommerce' ); ?>
 						</button>
 						<p class="description"><?php esc_html_e( 'All conditions must match (AND logic). Leave empty to match all rates.', 'shipbg-for-woocommerce' ); ?></p>
+						<p class="description" data-testid="shipbg-order-total-hint"><?php echo esc_html( $order_total_hint ); ?></p>
 					</td>
 				</tr>
 				<tr>

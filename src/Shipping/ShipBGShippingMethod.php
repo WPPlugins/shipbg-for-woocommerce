@@ -25,6 +25,7 @@ use ShipBG\WooCommerce\Services\DefaultCustomerLocation;
 use ShipBG\WooCommerce\Services\InvalidMoneyException;
 use ShipBG\WooCommerce\Services\Money;
 use ShipBG\WooCommerce\Services\ParcelCalculator;
+use ShipBG\WooCommerce\Services\PricingRuleOrderTotal;
 use ShipBG\WooCommerce\Services\RateService;
 use ShipBG\WooCommerce\Services\RecipientAddressMapper;
 use ShipBG\WooCommerce\Services\UnitConverter;
@@ -1470,23 +1471,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	private function build_order_context( array $package ): array {
 		$contents = isset( $package['contents'] ) && is_array( $package['contents'] ) ? $package['contents'] : array();
 
-		// contents_cost is the subtotal of the package excluding tax, in the store currency.
-		// Fall back to summing line totals when contents_cost is unavailable.
-		if ( isset( $package['contents_cost'] ) && is_numeric( $package['contents_cost'] ) ) {
-			$total_float = (float) $package['contents_cost'];
-		} else {
-			$total_float = 0.0;
-			foreach ( $contents as $item ) {
-				if ( ! is_array( $item ) ) {
-					continue;
-				}
-				$total_float += isset( $item['line_total'] ) && is_numeric( $item['line_total'] )
-					? (float) $item['line_total']
-					: 0.0;
-			}
-		}
-
-		$order_total_cents = Money::from_store_amount( $total_float );
+		$order_total_cents = PricingRuleOrderTotal::for_package( $package );
 
 		// Collect unique product category slugs from the package contents.
 		// Batched into a single wp_get_object_terms() call so the cart-wide

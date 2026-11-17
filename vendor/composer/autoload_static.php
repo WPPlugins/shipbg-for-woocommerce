@@ -122,6 +122,7 @@ class ComposerStaticInit7c0bd25888199f24a1a83ccaf19cb31c
         'ShipBG\\WooCommerce\\Services\\ParcelCalculator' => __DIR__ . '/../..' . '/src/Services/ParcelCalculator.php',
         'ShipBG\\WooCommerce\\Services\\PickupPointService' => __DIR__ . '/../..' . '/src/Services/PickupPointService.php',
         'ShipBG\\WooCommerce\\Services\\PostedNumbers' => __DIR__ . '/../..' . '/src/Services/PostedNumbers.php',
+        'ShipBG\\WooCommerce\\Services\\PricingRuleOrderTotal' => __DIR__ . '/../..' . '/src/Services/PricingRuleOrderTotal.php',
         'ShipBG\\WooCommerce\\Services\\RateService' => __DIR__ . '/../..' . '/src/Services/RateService.php',
         'ShipBG\\WooCommerce\\Services\\RateSnapshot' => __DIR__ . '/../..' . '/src/Services/RateSnapshot.php',
         'ShipBG\\WooCommerce\\Services\\RecipientAddressMapper' => __DIR__ . '/../..' . '/src/Services/RecipientAddressMapper.php',
