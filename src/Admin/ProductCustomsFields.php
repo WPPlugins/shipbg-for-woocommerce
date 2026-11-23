@@ -8,6 +8,7 @@
 
 namespace ShipBG\WooCommerce\Admin;
 
+use ShipBG\WooCommerce\Services\ParcelCalculator;
 use ShipBG\WooCommerce\Services\UnitConverter;
 
 defined( 'ABSPATH' ) || exit;
@@ -49,6 +50,7 @@ class ProductCustomsFields {
 		add_action( 'woocommerce_product_after_variable_attributes', array( $this, 'render_variation_fields' ), 10, 3 );
 		add_action( 'woocommerce_save_product_variation', array( $this, 'save_variation_fields' ), 10, 2 );
 		add_action( 'woocommerce_checkout_create_order_line_item', array( $this, 'handle_woocommerce_checkout_create_order_line_item' ), 10, 4 );
+		add_action( 'woocommerce_checkout_create_order_line_item', array( ParcelCalculator::class, 'record_needs_shipping' ), 10, 3 );
 	}
 
 	/**

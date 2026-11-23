@@ -28,6 +28,20 @@ use ShipBG\WooCommerce\Core\Logger;
 final class ParcelCalculator {
 
 	/**
+	 * Order line meta: 'yes' | 'no', whether the line needed shipping when it was ordered.
+	 *
+	 * @var string
+	 */
+	public const META_NEEDS_SHIPPING = '_shipbg_needs_shipping';
+
+	/**
+	 * Key of a package content entry carrying the recorded needs-shipping answer of an order line.
+	 *
+	 * @var string
+	 */
+	private const LINE_NEEDS_SHIPPING_KEY = 'shipbg_needs_shipping';
+
+	/**
 	 * Default parcel values, used for products without a weight or dimension.
 	 *
 	 * The only source of these defaults; the settings page shows them.
@@ -77,8 +91,8 @@ final class ParcelCalculator {
 	/**
 	 * Compute the parcel of a WooCommerce shipping package.
 	 *
-	 * Items with a quantity below 1 are skipped. Weight is the sum of product
-	 * weights times quantity; dimensions are the largest value per side (or the
+	 * Items with a quantity below 1, and items whose product does not need
+	 * shipping, are skipped. Weight is the sum of product weights times quantity; dimensions are the largest value per side (or the
 	 * per-side sum under the `sum` strategy). Missing product values take the
 	 * defaults. Dimensions are returned unrounded; the weight is rounded to
 	 * 6 decimals only to strip float-sum noise.
@@ -113,6 +127,18 @@ final class ParcelCalculator {
 
 			$quantity = isset( $item['quantity'] ) ? (int) $item['quantity'] : 1;
 			if ( $quantity < 1 ) {
+				continue;
+			}
+
+			// A cart item (no order) is judged by its live product. An order line
+			// counts unless the checkout recorded that it needed no shipping, so an
+			// order from before that record is not reclassified by today's catalogue.
+			if ( null === $order ) {
+				$needs_shipping = self::product_needs_shipping( $product );
+			} else {
+				$needs_shipping = ! isset( $item[ self::LINE_NEEDS_SHIPPING_KEY ] ) || (bool) $item[ self::LINE_NEEDS_SHIPPING_KEY ];
+			}
+			if ( ! $needs_shipping ) {
 				continue;
 			}
 
@@ -230,7 +256,11 @@ final class ParcelCalculator {
 				'line_total'        => (float) $item->get_total(),
 				'line_tax'          => (float) $item->get_total_tax(),
 			);
-			$contents_cost       += (float) $item->get_total();
+			// Only a line the checkout recorded as not shipped carries the key.
+			if ( false === self::recorded_needs_shipping( $item ) ) {
+				$contents[ $item_id ][ self::LINE_NEEDS_SHIPPING_KEY ] = false;
+			}
+			$contents_cost += (float) $item->get_total();
 		}
 
 		$package = array(
@@ -247,6 +277,72 @@ final class ParcelCalculator {
 		);
 
 		return $this->for_package( $package, $order );
+	}
+
+	/**
+	 * Whether an order line was shipped, as the order was placed.
+	 *
+	 * The checkout records it on the line (META_NEEDS_SHIPPING), so a later
+	 * change of the catalogue (a product made virtual, a bundle changed) does
+	 * not reclassify a placed order. An order from before that record has no
+	 * value and its lines all count, as they did before the record existed;
+	 * only a recorded 'no' leaves a line out.
+	 *
+	 * @param \WC_Order_Item $item Order line item.
+	 * @return bool
+	 */
+	public static function line_needs_shipping( $item ): bool {
+		$recorded = self::recorded_needs_shipping( $item );
+
+		return null === $recorded || $recorded;
+	}
+
+	/**
+	 * What the checkout recorded on an order line, or null for an order from before the record.
+	 *
+	 * @param \WC_Order_Item $item Order line item.
+	 * @return bool|null
+	 */
+	private static function recorded_needs_shipping( $item ): ?bool {
+		$recorded = method_exists( $item, 'get_meta' ) ? (string) $item->get_meta( self::META_NEEDS_SHIPPING, true ) : '';
+
+		return in_array( $recorded, array( 'yes', 'no' ), true ) ? 'yes' === $recorded : null;
+	}
+
+	/**
+	 * Record on a new order line whether its product needs shipping.
+	 *
+	 * Hooked to `woocommerce_checkout_create_order_line_item`, which classic
+	 * and Store API checkout both fire for each line.
+	 *
+	 * @param \WC_Order_Item_Product $item          Order line item.
+	 * @param string                 $cart_item_key Cart item key.
+	 * @param array<string, mixed>   $values        Cart item values.
+	 * @return void
+	 */
+	public static function record_needs_shipping( $item, $cart_item_key, $values ): void {
+		unset( $cart_item_key );
+
+		$product = is_array( $values ) && isset( $values['data'] ) && is_object( $values['data'] ) ? $values['data'] : null;
+		if ( null === $product || ! method_exists( $item, 'add_meta_data' ) ) {
+			return;
+		}
+
+		$item->add_meta_data( self::META_NEEDS_SHIPPING, self::product_needs_shipping( $product ) ? 'yes' : 'no', true );
+	}
+
+	/**
+	 * Whether a line's product is shipped in the parcel.
+	 *
+	 * WC_Product::needs_shipping() is false for virtual and downloadable products and
+	 * for whatever a product-bundle plugin does not ship on its own, for a cart item
+	 * and for an order line alike. Counting those lines would inflate the parcel.
+	 *
+	 * @param object $product The line's product.
+	 * @return bool
+	 */
+	public static function product_needs_shipping( $product ): bool {
+		return ! method_exists( $product, 'needs_shipping' ) || (bool) $product->needs_shipping();
 	}
 
 	/**

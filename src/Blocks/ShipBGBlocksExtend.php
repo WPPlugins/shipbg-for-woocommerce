@@ -303,6 +303,8 @@ class ShipBGBlocksExtend {
 			);
 		}
 
+		$this->assert_chosen_pickup_rate_has_matching_point();
+
 		if ( $is_fallback && 'pickup_point' === $this->get_session_value( self::DELIVERY_TYPE_KEY, 'address' ) ) {
 			$point = $this->get_session_value( self::PICKUP_POINT_KEY, null );
 			$name  = \is_array( $point ) && isset( $point['name'] ) ? \trim( (string) $point['name'] ) : '';
@@ -405,6 +407,62 @@ class ShipBGBlocksExtend {
 			'pickup_point' === $delivery_type
 		);
 		$order->update_meta_data( '_shipbg_service_type', $service_type );
+	}
+
+	/**
+	 * Refuse an order whose chosen pickup rate has no pickup point, or whose point is not the point the rate was quoted to.
+	 *
+	 * Applies to the live (non-fallback) Blocks pickup rates only: the merchant's
+	 * outage fallback takes a free-text office, checked separately. The point
+	 * that would be stored is the picker's session point when it was picked for
+	 * the chosen rate, else the rate's own nearest point
+	 * ({@see self::point_of_chosen_rate()}).
+	 *
+	 * @throws \Automattic\WooCommerce\StoreApi\Exceptions\RouteException When the point is missing or does not fit the rate.
+	 */
+	private function assert_chosen_pickup_rate_has_matching_point(): void {
+		$meta = $this->chosen_rate_meta();
+
+		if (
+			null === $meta
+			|| 'block' !== ( $meta['_shipbg_mode'] ?? '' )
+			|| 'yes' === (string) ( $meta[ \ShipBG\WooCommerce\Shipping\ShipBGShippingMethod::FALLBACK_RATE_META_KEY ] ?? '' )
+		) {
+			return;
+		}
+
+		$rate_type = (string) ( $meta['_shipbg_delivery_type'] ?? '' );
+		if ( ! ServiceType::is_pickup( $rate_type ) ) {
+			return;
+		}
+
+		$point = $this->point_of_chosen_rate( $this->get_session_value( self::PICKUP_POINT_KEY, null ) );
+		if ( ! \is_array( $point ) || ( '' === ( $point['carrier_point_id'] ?? '' ) && '' === ( $point['id'] ?? '' ) ) ) {
+			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+				'shipbg_pickup_point_required',
+				\esc_html__( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ),
+				400
+			);
+		}
+
+		// The rate is quoted to its own point (the picked one replaces the
+		// nearest in the quote): the point that is stored must be that point.
+		$point_carrier = (string) ( $point['carrier'] ?? '' );
+		$point_type    = (string) ( $point['type'] ?? '' );
+		$stored_id     = '' !== (string) ( $point['carrier_point_id'] ?? '' ) ? (string) $point['carrier_point_id'] : (string) ( $point['id'] ?? '' );
+		$quoted_id     = (string) ( $meta['_shipbg_pickup_point_id'] ?? '' );
+		if (
+			( '' !== $point_carrier && (string) ( $meta['carrier'] ?? '' ) !== $point_carrier )
+			|| ( '' !== $point_type && $rate_type !== $point_type )
+			|| '' === $quoted_id
+			|| $stored_id !== $quoted_id
+		) {
+			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+				'shipbg_pickup_point_carrier_mismatch',
+				\esc_html__( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ),
+				400
+			);
+		}
 	}
 
 	/**
@@ -548,6 +606,7 @@ class ShipBGBlocksExtend {
 			'carrier_point_id' => isset( $pickup_point['carrier_point_id'] ) ? $this->sanitize_text( (string) $pickup_point['carrier_point_id'] ) : '',
 			'name'             => $name,
 			'carrier'          => isset( $pickup_point['carrier'] ) ? $this->sanitize_text( (string) $pickup_point['carrier'] ) : '',
+			'type'             => isset( $pickup_point['type'] ) ? $this->sanitize_text( (string) $pickup_point['type'] ) : '',
 			'rate_id'          => isset( $pickup_point['rate_id'] ) ? $this->sanitize_text( (string) $pickup_point['rate_id'] ) : '',
 		);
 	}

@@ -378,6 +378,8 @@ class ClassicCheckoutHandler {
 
 		$chosen = $this->get_selected_shipping_method();
 		if ( '' === $chosen || false === strpos( $chosen, 'shipbg' ) ) {
+			// A checkout with another method ends any dropped ShipBG selection.
+			$this->set_session_value( ShipBGShippingMethod::SELECTION_DROPPED_SESSION_KEY, false );
 			return;
 		}
 
@@ -388,9 +390,18 @@ class ClassicCheckoutHandler {
 
 		$selected_option_id = (string) $this->get_session_value( 'shipbg_selected_option_id', '' );
 		if ( '' === $selected_option_id ) {
+			// The rate calculation dropped a selection that left the quote: that is
+			// the unavailable-option case (redraw), not a selection never made.
+			if ( true === $this->get_session_value( ShipBGShippingMethod::SELECTION_DROPPED_SESSION_KEY, false ) ) {
+				$this->set_session_value( ShipBGShippingMethod::SELECTION_DROPPED_SESSION_KEY, false );
+				$this->set_session_value( 'refresh_totals', true );
+				$errors->add( 'shipbg_option_unavailable', __( 'The selected shipping option is no longer available. Please choose a shipping option again.', 'shipbg-for-woocommerce' ) );
+				return;
+			}
 			$errors->add( 'shipbg_option_required', __( 'Please select a shipping option.', 'shipbg-for-woocommerce' ) );
 			return;
 		}
+		$this->set_session_value( ShipBGShippingMethod::SELECTION_DROPPED_SESSION_KEY, false );
 
 		// The rate is priced from the selected offer and the order takes its
 		// carrier and service from it, so the selection must be an offer of
@@ -435,9 +446,47 @@ class ClassicCheckoutHandler {
 			return;
 		}
 
+		if ( ! $this->pickup_id_fits_option( $pickup_id, (string) $this->get_session_value( 'shipbg_carrier_point_id', '' ), $selected_option ) ) {
+			$this->set_session_value( 'shipbg_pickup_point_id', '' );
+			$this->set_session_value( 'shipbg_carrier_point_id', '' );
+			$this->set_session_value( 'shipbg_pickup_point_name', '' );
+			$errors->add( 'shipbg_pickup_point_carrier_mismatch', __( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ) );
+			return;
+		}
+
 		if ( '' === $pickup_name ) {
 			$errors->add( 'shipbg_pickup_point_name', __( 'Pickup point details are incomplete. Please choose a pickup point again.', 'shipbg-for-woocommerce' ) );
 		}
+	}
+
+	/**
+	 * Whether the stored pickup point is the point the chosen option was quoted to.
+	 *
+	 * The id is the composite `carrier:service:type:pointid`; its carrier, type
+	 * and point are compared with the chosen option, and the bare carrier point
+	 * id of the session with the option's `pickup_point_id`.
+	 *
+	 * @param  string               $pickup_id        Stored composite pickup point id.
+	 * @param  string               $carrier_point_id Stored bare carrier point id.
+	 * @param  array<string, mixed> $option           Chosen backend option.
+	 * @return bool
+	 */
+	private function pickup_id_fits_option( string $pickup_id, string $carrier_point_id, array $option ): bool {
+		$quoted_point = (string) ( $option['pickup_point_id'] ?? '' );
+		if ( '' === $quoted_point ) {
+			return false;
+		}
+
+		$parts = explode( ':', $pickup_id );
+		if ( count( $parts ) >= 4 ) {
+			$carrier = (string) ( $option['carrier'] ?? '' );
+			$type    = (string) ( $option['delivery_type'] ?? '' );
+			if ( ( '' !== $parts[0] && $parts[0] !== $carrier ) || ( '' !== $parts[2] && $parts[2] !== $type ) || (string) end( $parts ) !== $quoted_point ) {
+				return false;
+			}
+		}
+
+		return '' === $carrier_point_id || $carrier_point_id === $quoted_point;
 	}
 
 	/**
@@ -485,6 +534,15 @@ class ClassicCheckoutHandler {
 		$carrier_point_id = (string) $this->get_session_value( 'shipbg_carrier_point_id', '' );
 		if ( '' === $carrier_point_id ) {
 			$errors->add( 'shipbg_pickup_point_required', __( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ) );
+			return;
+		}
+
+		// The rate is quoted to its own point; the point stored with the order
+		// must be that point, never another one from the session.
+		$rate_meta    = $this->optimized_rate_meta_for_method( $chosen );
+		$quoted_point = (string) ( $rate_meta['_shipbg_pickup_point_id'] ?? '' );
+		if ( '' === $quoted_point || $quoted_point !== $carrier_point_id ) {
+			$errors->add( 'shipbg_pickup_point_carrier_mismatch', __( 'Please select a pickup point to continue.', 'shipbg-for-woocommerce' ) );
 			return;
 		}
 
@@ -1067,17 +1125,14 @@ class ClassicCheckoutHandler {
 
 		// Show the user's custom selection when it isn't already represented
 		// (e.g. they picked a Speedy office that isn't the cheapest Speedy
-		// option we surfaced): pinned at the top as an extra card, or from
-		// contract 2026-10-28 on in place of its service's card.
+		// option we surfaced): it takes the place of the card of its own
+		// carrier and delivery type (and from contract 2026-10-28 on service).
 		if ( '' !== $selected_option_id && ! isset( $picked_ids[ $selected_option_id ] ) ) {
 			foreach ( $pool as $option ) {
 				if ( is_array( $option ) && isset( $option['id'] ) && (string) $option['id'] === $selected_option_id ) {
 					$option['_shipbg_tag'] = 'selected';
-					if ( $per_service ) {
-						$picks[ $this->recommendation_slot( $option, true ) ] = $this->name_service_card( $option, true, $delivery_type, $pool );
-					} else {
-						$picks = array( 'selected' => $option ) + $picks;
-					}
+					// It replaces the card of its own carrier and type (and service).
+					$picks[ $this->recommendation_slot( $option, $per_service ) ] = $this->name_service_card( $option, $per_service, $delivery_type, $pool );
 					break;
 				}
 			}
@@ -1087,7 +1142,7 @@ class ClassicCheckoutHandler {
 	}
 
 	/**
-	 * Recommendation slot of an option: its carrier, from contract 2026-10-28 on its carrier service.
+	 * Recommendation slot of an option: its carrier and delivery type (office and locker are separate), from contract 2026-10-28 on also its carrier service.
 	 *
 	 * @param  array<string, mixed> $option      Backend option.
 	 * @param  bool                 $per_service Whether every carrier service gets its own card.
@@ -1095,8 +1150,10 @@ class ClassicCheckoutHandler {
 	 */
 	private function recommendation_slot( array $option, bool $per_service ): string {
 		$carrier = isset( $option['carrier'] ) ? (string) $option['carrier'] : '';
+		$type    = isset( $option['delivery_type'] ) ? (string) $option['delivery_type'] : '';
+		$slot    = $carrier . ':' . $type;
 
-		return $per_service ? $carrier . ':' . (string) ( $option['service_code'] ?? '' ) : $carrier;
+		return $per_service ? $slot . ':' . (string) ( $option['service_code'] ?? '' ) : $slot;
 	}
 
 	/**

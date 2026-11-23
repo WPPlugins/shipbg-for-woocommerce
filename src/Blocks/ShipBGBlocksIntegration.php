@@ -120,7 +120,7 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 
 		$this->register_map_assets();
 
-		$dependencies = array( 'wc-blocks-checkout', 'wc-blocks-components', 'wp-element', 'wp-hooks', 'leaflet' );
+		$dependencies = array( 'wc-blocks-checkout', 'wc-blocks-components', 'wc-settings', 'wp-element', 'wp-hooks', 'leaflet' );
 		$version      = $this->plugin_version();
 
 		if ( is_array( $asset_data ) ) {

@@ -86,16 +86,27 @@ export const isShipbgRateId = ( rateId ) =>
 
 const packageRates = ( pkg ) => pkg?.shipping_rates || [];
 
-const carrierRates = ( pkg, carrier ) =>
-	packageRates( pkg ).filter(
-		( r ) => isShipbgRateId( r?.rate_id ) && carrierOfRate( r ) === carrier
-	);
+// A pickup point belongs to the rate of its own carrier AND pickup type
+// (office, locker): a carrier has one rate per type. An empty type matches
+// any type of the carrier.
+const carrierRates = ( pkg, carrier, type = '' ) =>
+	packageRates( pkg ).filter( ( r ) => {
+		if ( ! isShipbgRateId( r?.rate_id ) ) {
+			return false;
+		}
+		const identity = rateIdentity( r );
 
-// The carrier's rate on a package: its selected rate keeps its service (from
-// contract 2026-10-28 on a carrier has one rate per service), otherwise the
-// first one in backend order.
-const carrierTarget = ( pkg, carrier ) => {
-	const rates = carrierRates( pkg, carrier );
+		return (
+			identity.carrier === carrier &&
+			( ! type || identity.delivery_type === type )
+		);
+	} );
+
+// The carrier's rate of the type on a package: its selected rate keeps its
+// service (from contract 2026-10-28 on a carrier has one rate per service),
+// otherwise the first one in backend order.
+const carrierTarget = ( pkg, carrier, type = '' ) => {
+	const rates = carrierRates( pkg, carrier, type );
 	if ( 0 === rates.length ) {
 		return null;
 	}
@@ -122,9 +133,10 @@ const shipbgChosenPackages = ( cartData ) =>
  *
  * @param {Object} cartData Store API cart.
  * @param {string} carrier  Carrier of the saved pickup point.
+ * @param {string} type     Pickup type of the saved point (`office`, `locker`); empty matches any type.
  * @return {{packageId: number, rateId: string}|null} Null when nothing is to be re-selected.
  */
-export const pickupRateToReselect = ( cartData, carrier ) => {
+export const pickupRateToReselect = ( cartData, carrier, type = '' ) => {
 	// Legacy `shipbg_to_address` / `shipbg_pickup_point` name no carrier;
 	// a point without one must not match them.
 	if ( ! carrier ) {
@@ -132,7 +144,9 @@ export const pickupRateToReselect = ( cartData, carrier ) => {
 	}
 	const chosen = shipbgChosenPackages( cartData );
 
-	return 1 === chosen.length ? carrierTarget( chosen[ 0 ], carrier ) : null;
+	return 1 === chosen.length
+		? carrierTarget( chosen[ 0 ], carrier, type )
+		: null;
 };
 
 /**
@@ -146,19 +160,58 @@ export const pickupRateToReselect = ( cartData, carrier ) => {
  *
  * @param {Object} cartData Store API cart.
  * @param {string} carrier  Carrier of the pickup point.
+ * @param {string} type     Pickup type of the point (`office`, `locker`); empty matches any type.
  * @return {{packageId: number, rateId: string}|null} Null when no single package applies.
  */
-export const carrierRateIn = ( cartData, carrier ) => {
+export const carrierRateIn = ( cartData, carrier, type = '' ) => {
 	if ( ! carrier ) {
 		return null;
 	}
 	const chosen = shipbgChosenPackages( cartData );
 	if ( chosen.length > 0 ) {
-		return 1 === chosen.length ? carrierTarget( chosen[ 0 ], carrier ) : null;
+		return 1 === chosen.length
+			? carrierTarget( chosen[ 0 ], carrier, type )
+			: null;
 	}
 	const offering = ( cartData?.shippingRates || [] ).filter(
-		( pkg ) => carrierRates( pkg, carrier ).length > 0
+		( pkg ) => carrierRates( pkg, carrier, type ).length > 0
 	);
 
-	return 1 === offering.length ? carrierTarget( offering[ 0 ], carrier ) : null;
+	return 1 === offering.length
+		? carrierTarget( offering[ 0 ], carrier, type )
+		: null;
+};
+
+/**
+ * The rate to select for a point the customer has just picked in the finder.
+ *
+ * Only while that pick is pending: once the matching rate is selected (or the
+ * customer clicks a rate radio themselves) the pick no longer overrides the
+ * rate, so a later native choice of another office/locker rate stays.
+ *
+ * @param {Object}  cartData Store API cart.
+ * @param {Object}  point    Picked point ({ carrier, type }).
+ * @param {boolean} pending  Whether the pick is still waiting for its rate.
+ * @return {{packageId: number, rateId: string}|null} Null when nothing is to be selected.
+ */
+export const pickerReselectTarget = ( cartData, point, pending ) => {
+	const carrier = String( point?.carrier || '' );
+	const type = String( point?.type || '' );
+	if ( ! pending || ! carrier ) {
+		return null;
+	}
+	const selected = shipbgChosenPackages( cartData )
+		.flatMap( packageRates )
+		.find( ( r ) => r?.selected && isShipbgRateId( r?.rate_id ) );
+	if ( selected ) {
+		const identity = rateIdentity( selected );
+		if (
+			identity.carrier === carrier &&
+			( ! type || identity.delivery_type === type )
+		) {
+			return null;
+		}
+	}
+
+	return pickupRateToReselect( cartData, carrier, type );
 };

@@ -2,12 +2,16 @@ import { ExperimentalOrderShippingPackages } from '@woocommerce/blocks-checkout'
 import { RadioControl, Spinner } from '@woocommerce/blocks-components';
 import shipbgCartUpdate from './utils/shipbg-cart-update';
 import {
+	RESERVED_HEIGHT_PROPERTY,
+	trackReservedHeight,
+} from './utils/shipbg-reserved-height';
+import {
 	carrierOfRate,
 	carrierRateIn,
 	deliveryTypeOfRate,
 	isShipbgRateId,
 	normalizeDeliveryType,
-	pickupRateToReselect,
+	pickerReselectTarget,
 	rateIdentity,
 	stripRateInstance,
 } from './utils/shipbg-rate';
@@ -234,6 +238,7 @@ const selectedShipbgRateDeliveryType = ( cartData ) => {
 	return '';
 };
 
+// Carrier and pickup type of the selected ShipBG rate, joined as `carrier|type`.
 const selectedShipbgRateCarrier = ( cartData ) => {
 	const packages = cartData?.shippingRates || [];
 	for ( const pkg of packages ) {
@@ -243,7 +248,7 @@ const selectedShipbgRateCarrier = ( cartData ) => {
 		);
 		const carrier = selected ? carrierOfRate( selected ) : '';
 		if ( carrier ) {
-			return carrier;
+			return carrier + '|' + rateIdentity( selected ).delivery_type;
 		}
 	}
 
@@ -368,7 +373,8 @@ const LAYOUT_CSS =
 	'.shipbg-rate-unavailable{order:1;margin-top:12px;}' +
 	'.wc-block-components-shipping-rates-control__package{order:0;}' +
 	'.shipbg-toggle .wc-block-components-radio-control{display:flex;flex-direction:row;gap:12px;}' +
-	'.shipbg-toggle .wc-block-components-radio-control__option{flex:1;margin:0;}';
+	'.shipbg-toggle .wc-block-components-radio-control__option{flex:1;margin:0;}' +
+	`.wc-block-components-skeleton--checkout-shipping{min-height:var(${ RESERVED_HEIGHT_PROPERTY },0);}`;
 
 // ---------------------------------------------------------------------------
 // Main block component
@@ -484,6 +490,7 @@ const ShipBGCheckoutBlock = () => {
 	const intentReapplyCount = useRef( 0 );
 	const pickupPointReapplyCount = useRef( 0 );
 	const rateCarrierReapplyCount = useRef( 0 );
+	const pickerPickPending = useRef( false );
 	const deliveryType = intendedDeliveryType || serverDeliveryType;
 	const deliveryIntentPending =
 		Boolean( intendedDeliveryType ) &&
@@ -573,6 +580,7 @@ const ShipBGCheckoutBlock = () => {
 			) {
 				return;
 			}
+			pickerPickPending.current = false;
 			const rate = latestRates.current.find(
 				( candidate ) => candidate.rate_id === target.value
 			);
@@ -605,6 +613,19 @@ const ShipBGCheckoutBlock = () => {
 		document.head.appendChild( style );
 	}, [] );
 
+	// Woo replaces this whole subtree with a skeleton while rates reload; keep
+	// the skeleton as tall as the control so the page below does not jump.
+	const toggleNode = useRef( null );
+	useEffect(
+		() =>
+			trackReservedHeight(
+				toggleNode.current,
+				document.documentElement,
+				window.ResizeObserver
+			),
+		[]
+	);
+
 	// Loader: extensionCartUpdate has no native "busy" selector, so we track the
 	// promise locally and OR it with the native rate-select flag.
 	const track = ( promise ) => {
@@ -632,7 +653,10 @@ const ShipBGCheckoutBlock = () => {
 	const updatePickupPoint = ( point ) => {
 		// The point is picked for the rate that is selected with it: that rate
 		// id names the carrier, delivery type and service the point belongs to.
-		const target = carrierRateFor( String( point.carrier || '' ) );
+		const target = carrierRateFor(
+			String( point.carrier || '' ),
+			String( point.type || '' )
+		);
 
 		return shipbgCartUpdate( {
 			namespace: 'shipbg',
@@ -643,6 +667,7 @@ const ShipBGCheckoutBlock = () => {
 					carrier_point_id: String( point.carrier_point_id || point.id ),
 					name: String( point.name ),
 					carrier: String( point.carrier || '' ),
+					type: String( point.type || '' ),
 					rate_id: target?.rateId,
 				},
 			},
@@ -768,31 +793,39 @@ const ShipBGCheckoutBlock = () => {
 		syncDeliveryType( selectedRateDeliveryType );
 	}, [ selectedRateDeliveryType, serverDeliveryType, intendedDeliveryType, updateInFlight ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// A point picked in the finder selects the rate of its own carrier and type
+	// once; after that, the customer's own radio choice is never taken back.
 	useEffect( () => {
 		const point = intendedPickupPoint || savedPoint;
-		const carrier = String( point?.carrier || '' );
 
-		if ( 'pickup_point' !== deliveryType || ! carrier || updateInFlight ) {
+		if (
+			'pickup_point' !== deliveryType ||
+			! point?.carrier ||
+			updateInFlight
+		) {
 			return;
 		}
 
-		if ( selectedRateCarrier === carrier ) {
-			rateCarrierReapplyCount.current = 0;
+		if ( ! pickerPickPending.current ) {
 			return;
 		}
 
 		if ( rateCarrierReapplyCount.current >= 2 ) {
+			pickerPickPending.current = false;
 			return;
 		}
 
 		// Only on the package where a ShipBG rate is chosen: another method the
 		// customer chose on any package (flat rate, local pickup, another
-		// carrier's plugin) is not taken back by the saved office.
-		const target = pickupRateToReselect(
+		// carrier's plugin) is not taken back by the picked point.
+		const target = pickerReselectTarget(
 			dataSelect( 'wc/store/cart' )?.getCartData?.() || {},
-			carrier
+			point,
+			true
 		);
 		if ( ! target ) {
+			pickerPickPending.current = false;
+			rateCarrierReapplyCount.current = 0;
 			return;
 		}
 
@@ -839,11 +872,12 @@ const ShipBGCheckoutBlock = () => {
 	}, [ intendedPickupPoint, deliveryType, savedPoint, updateInFlight ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// The native rate (shipbg_<carrier>_<delivery_type>[_<token>]) of a carrier
-	// and its package among the rates the server emitted.
-	const carrierRateFor = ( carrier ) =>
+	// and pickup type and its package among the rates the server emitted.
+	const carrierRateFor = ( carrier, type ) =>
 		carrierRateIn(
 			dataSelect( 'wc/store/cart' )?.getCartData?.() || {},
-			carrier
+			carrier,
+			type
 		);
 
 	// ── delivery-type toggle ──────────────────────────────────────────────────
@@ -870,7 +904,7 @@ const ShipBGCheckoutBlock = () => {
 
 	// ── select a pickup point ───────────────────────────────────────────────
 	const selectOffice = ( point ) => {
-		const optionId = carrierRateFor( point.carrier )?.rateId;
+		const optionId = carrierRateFor( point.carrier, point.type )?.rateId;
 		if ( optionId ) {
 			const snapshot = rateSnapshot(
 				latestRates.current.find( ( rate ) => rate.rate_id === optionId ) || {
@@ -890,6 +924,7 @@ const ShipBGCheckoutBlock = () => {
 		shipbgDeliveryTypeIntent = 'pickup_point';
 		intentReapplyCount.current = 0;
 		rateCarrierReapplyCount.current = 0;
+		pickerPickPending.current = true;
 		setIntendedDeliveryType( 'pickup_point' );
 		rememberPickupPoint( point );
 		shipbgFinderQueryIntent = '';
@@ -1303,7 +1338,11 @@ const ShipBGCheckoutBlock = () => {
 			) }
 
 			{ /* Delivery-type toggle — native RadioControl, side by side. */ }
-			<div className="shipbg-toggle" data-testid="shipbg-delivery-toggle">
+			<div
+				className="shipbg-toggle"
+				data-testid="shipbg-delivery-toggle"
+				ref={ toggleNode }
+			>
 				<RadioControl
 					selected={ deliveryType }
 					disabled={ isUpdating }

@@ -100,17 +100,16 @@ class OrderMetaWriter {
 		$pickup_id   = (string) $item->get_meta( '_shipbg_pickup_point_id', true );
 		$pickup_name = (string) $item->get_meta( '_shipbg_pickup_point_name', true );
 
-		// Optimized mode: the rate's pickup_point_id is the DEFAULT (first nearby
-		// option from the backend). If the customer changed it via the optimized
-		// sub-form (map modal or search), the override lives in WC session under
-		// `shipbg_carrier_point_id` (bare id) + `shipbg_pickup_point_name`.
+		// Optimized mode: the rate is quoted to its own pickup point, so the order
+		// keeps that point. The session's point name (with the address) is only
+		// taken for the same point; checkout validation refuses any other point,
+		// and it is never substituted here.
 		if ( 'optimized' === (string) $item->get_meta( '_shipbg_mode', true ) && function_exists( 'WC' ) && is_object( \WC() ) && isset( \WC()->session ) ) {
 			$session_pickup_id   = (string) \WC()->session->get( 'shipbg_carrier_point_id', '' );
 			$session_pickup_name = (string) \WC()->session->get( 'shipbg_pickup_point_name', '' );
-			if ( '' !== $session_pickup_id ) {
-				$pickup_id = $session_pickup_id;
-			}
-			if ( '' !== $session_pickup_name ) {
+			$is_fallback_rate    = 'yes' === (string) $item->get_meta( ShipBGShippingMethod::FALLBACK_RATE_META_KEY, true );
+			// The outage fallback rate has no point: the buyer's free-text office is kept.
+			if ( '' !== $session_pickup_name && ( $is_fallback_rate || ( '' !== $pickup_id && $session_pickup_id === $pickup_id ) ) ) {
 				$pickup_name = $session_pickup_name;
 			}
 		}

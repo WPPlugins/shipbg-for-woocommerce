@@ -1199,6 +1199,10 @@ class ShipmentService {
 				continue;
 			}
 
+			if ( ! ParcelCalculator::line_needs_shipping( $item ) ) {
+				continue;
+			}
+
 			$goods_item = array(
 				'description' => (string) $item->get_name(),
 			);

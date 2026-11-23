@@ -64,6 +64,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 	const FALLBACK_RATE_META_KEY = '_shipbg_fallback_rate';
 
 	/**
+	 * Session flag: the selected option left the quote and was dropped (see process_delivery_options()).
+	 *
+	 * @var string
+	 */
+	const SELECTION_DROPPED_SESSION_KEY = 'shipbg_selection_dropped';
+
+	/**
 	 * Rate service dependency.
 	 *
 	 * @var RateService
@@ -544,9 +551,48 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			? ServiceSelectionContract::service_code_from_option_id( $selected_id )
 			: null;
 
+		// The selected card is one exact backend option: the rate's price, meta and
+		// snapshot all come from it, never from another option of the carrier. A
+		// selection the current quote no longer has is dropped with its stored
+		// point, and the checkout behaves as if nothing was selected yet: the
+		// customer picks again (validation requires a selection and a point).
+		$exact_home   = self::selected_option_in( $home_options, $selected_id, $selected_service_code );
+		$exact_pickup = self::selected_option_in( $pickup_options, $selected_id, $selected_service_code );
+		if ( '' !== $selected_id && null === $exact_home && null === $exact_pickup ) {
+			if ( null !== $session_holder && isset( $session_holder->session ) ) {
+				foreach ( array( 'shipbg_selected_option_id', 'shipbg_pickup_point_id', 'shipbg_carrier_point_id', 'shipbg_pickup_point_name' ) as $stale_key ) {
+					$session_holder->session->set( $stale_key, '' );
+				}
+				// Placement then answers "no longer available" and redraws, not
+				// "select an option": the dropped id and point are not kept.
+				$session_holder->session->set( self::SELECTION_DROPPED_SESSION_KEY, true );
+			}
+			$selected_id             = '';
+			$pickup_point_id         = '';
+			$pickup_point_name       = '';
+			$selected_carrier_prefix = '';
+			$selected_service_code   = null;
+		} elseif ( '' !== $selected_id && null !== $session_holder && isset( $session_holder->session ) ) {
+			// A selection the quote has replaces any earlier dropped one.
+			$session_holder->session->set( self::SELECTION_DROPPED_SESSION_KEY, false );
+		}
+		if ( null !== $exact_home ) {
+			$home_min_amount = self::option_amount( $exact_home );
+		}
+		if ( null !== $exact_pickup ) {
+			$pickup_min_amount = self::option_amount( $exact_pickup );
+			// The selected option identifies its point: the order stores that
+			// quoted point, whatever the bare id of the session holds (validation
+			// refuses a different one), so a live order is never point-less.
+			$quoted_point = (string) ( $exact_pickup['pickup_point_id'] ?? '' );
+			if ( '' !== $quoted_point ) {
+				$pickup_point_id = $quoted_point;
+			}
+		}
+
 		if ( null !== $home_min_amount ) {
-			$home_pick = null;
-			if ( '' !== $selected_carrier_prefix ) {
+			$home_pick = $exact_home;
+			if ( null === $home_pick && '' !== $selected_carrier_prefix ) {
 				$home_pick = self::first_option_of( $home_options, $selected_carrier_prefix, $selected_service_code );
 			}
 			if ( null === $home_pick ) {
@@ -594,8 +640,8 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		if ( null !== $pickup_min_amount ) {
-			$pickup_template = null;
-			if ( '' !== $selected_carrier_prefix ) {
+			$pickup_template = $exact_pickup;
+			if ( null === $pickup_template && '' !== $selected_carrier_prefix ) {
 				$pickup_template = self::first_option_of( $pickup_options, $selected_carrier_prefix, $selected_service_code );
 			}
 			if ( null === $pickup_template ) {
@@ -932,12 +978,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$per_service = ServiceSelectionContract::lists_every_service( $delivery_options );
 
 		if ( 'pickup_point' === $delivery_type ) {
-			// One pickup rate per carrier (per carrier service from 2026-10-28).
-			// The backend pre-sorts pickup options by distance, so the first
-			// option per slot is the nearest. When the customer has explicitly
-			// picked an office (via the finder / map), that office wins its slot
-			// so the label (office name) and the priced rate are the SAME office
-			// — mirrors classic build_recommendations.
+			// One pickup rate per carrier and pickup type (office / locker), per
+			// carrier service from 2026-10-28. The backend pre-sorts pickup
+			// options by distance, so the first option per slot is the nearest.
+			// When the customer has explicitly picked a point (via the finder /
+			// map), that point wins the slot of its own carrier and type so the
+			// label (point name) and the priced rate are the SAME point —
+			// mirrors classic build_recommendations.
 			$picked_carrier = '';
 			$picked_point   = $this->resolve_carrier_point_id();
 			$selected       = ( null !== $wc && isset( $wc->session ) )
@@ -952,11 +999,14 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				if ( ! is_array( $option ) ) {
 					continue;
 				}
-				$carrier = (string) ( $option['carrier'] ?? '' );
-				if ( '' === $carrier ) {
+				$carrier     = (string) ( $option['carrier'] ?? '' );
+				$option_type = (string) ( $option['delivery_type'] ?? '' );
+				if ( '' === $carrier || '' === $option_type ) {
 					continue;
 				}
-				$slot             = $per_service ? $carrier . ':' . (string) ( $option['service_code'] ?? '' ) : $carrier;
+				$slot             = $per_service
+					? $carrier . ':' . $option_type . ':' . (string) ( $option['service_code'] ?? '' )
+					: $carrier . ':' . $option_type;
 				$is_picked_office = (
 					$carrier === $picked_carrier
 					&& '' !== $picked_point
@@ -1671,6 +1721,57 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		}
 
 		return $head;
+	}
+
+	/**
+	 * The exact backend option a classic selection names.
+	 *
+	 * By option id, else by carrier + point (+ service) for the JS composite
+	 * of a point that was not in the quote yet; the same lookup the classic
+	 * checkout prices the rate with.
+	 *
+	 * @param  array<int, mixed> $options       Backend options.
+	 * @param  string            $selected_id   Selected option id.
+	 * @param  string|null       $service_code  Carrier service code from contract 2026-10-28 on.
+	 * @return array<string, mixed>|null
+	 */
+	private static function selected_option_in( array $options, string $selected_id, ?string $service_code ): ?array {
+		if ( '' === $selected_id ) {
+			return null;
+		}
+		foreach ( $options as $option ) {
+			if ( is_array( $option ) && isset( $option['id'] ) && (string) $option['id'] === $selected_id ) {
+				return $option;
+			}
+		}
+
+		$parts = explode( ':', $selected_id );
+		if ( count( $parts ) < 4 ) {
+			return null;
+		}
+		foreach ( $options as $option ) {
+			if (
+				is_array( $option )
+				&& (string) ( $option['carrier'] ?? '' ) === $parts[0]
+				&& '' !== (string) ( $option['pickup_point_id'] ?? '' )
+				&& (string) end( $parts ) === (string) $option['pickup_point_id']
+				&& ( null === $service_code || '' === $service_code || (string) ( $option['service_code'] ?? '' ) === $service_code )
+			) {
+				return $option;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Price of a backend option in minor units, or null when it carries none.
+	 *
+	 * @param  array<string, mixed> $option Backend option.
+	 * @return int|null
+	 */
+	private static function option_amount( array $option ): ?int {
+		return isset( $option['price']['amount'] ) && is_numeric( $option['price']['amount'] ) ? (int) $option['price']['amount'] : null;
 	}
 
 	/**

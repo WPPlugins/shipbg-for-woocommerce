@@ -33,13 +33,24 @@ class OrderBulkActions {
 	const ROW_ERROR_MODAL_ID = 'shipbg-row-error-modal';
 
 	/**
+	 * Screen ids of the two WooCommerce orders lists: HPOS reports
+	 * `woocommerce_page_wc-orders`, the legacy post table `edit-shop_order`.
+	 *
+	 * @since 1.10.5
+	 * @var string[]
+	 */
+	const LIST_SCREENS = array( 'woocommerce_page_wc-orders', 'edit-shop_order' );
+
+	/**
 	 * Initialize hooks.
 	 *
 	 * @return void
 	 */
 	public function init_hooks(): void {
-		add_filter( 'bulk_actions-woocommerce_page_wc-orders', array( $this, 'register_bulk_actions' ) );
-		add_filter( 'handle_bulk_actions-woocommerce_page_wc-orders', array( $this, 'handle_bulk_action' ), 10, 3 );
+		foreach ( self::LIST_SCREENS as $screen ) {
+			add_filter( 'bulk_actions-' . $screen, array( $this, 'register_bulk_actions' ) );
+			add_filter( 'handle_bulk_actions-' . $screen, array( $this, 'handle_bulk_action' ), 10, 3 );
+		}
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
 		add_action( 'admin_notices', array( $this, 'render_bulk_notices' ) );
 		add_action( 'admin_footer', array( $this, 'render_row_error_modal_template' ) );
@@ -59,9 +70,7 @@ class OrderBulkActions {
 			return;
 		}
 
-		// HPOS reports `woocommerce_page_wc-orders`, the legacy post table
-		// reports `edit-shop_order`.
-		if ( 'woocommerce_page_wc-orders' !== $screen->id && 'edit-shop_order' !== $screen->id ) {
+		if ( ! in_array( $screen->id, self::LIST_SCREENS, true ) ) {
 			return;
 		}
 
@@ -166,7 +175,7 @@ class OrderBulkActions {
 	 */
 	public function render_bulk_notices(): void {
 		$screen = get_current_screen();
-		if ( ! $screen || 'woocommerce_page_wc-orders' !== $screen->id ) {
+		if ( ! $screen || ! in_array( $screen->id, self::LIST_SCREENS, true ) ) {
 			return;
 		}
 
