@@ -112,6 +112,11 @@ class ClassicCheckoutHandler {
 		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
 			return;
 		}
+		// The block checkout bundles its own map loader and styles; the classic
+		// bundle, Leaflet and OMS would only add weight to that page.
+		if ( self::checkout_uses_blocks() ) {
+			return;
+		}
 
 		$plugin_dir = plugin_dir_path( SHIPBG_PLUGIN_FILE );
 		$plugin_url = plugin_dir_url( SHIPBG_PLUGIN_FILE );
@@ -315,6 +320,16 @@ class ClassicCheckoutHandler {
 	}
 
 	/**
+	 * Whether the shop's checkout page holds the WooCommerce Checkout block.
+	 *
+	 * @return bool
+	 */
+	private static function checkout_uses_blocks() {
+		return class_exists( '\\WC_Blocks_Utils' )
+			&& \WC_Blocks_Utils::has_block_in_page( wc_get_page_id( 'checkout' ), 'woocommerce/checkout' );
+	}
+
+	/**
 	 * Render the map modal once in the page footer.
 	 *
 	 * Kept outside the review-order fragment so Leaflet state (tiles, markers)
@@ -327,6 +342,11 @@ class ClassicCheckoutHandler {
 			return;
 		}
 		if ( \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ) {
+			return;
+		}
+		// The block checkout renders its own finder modal; this one would only
+		// duplicate its ids with markup nothing opens.
+		if ( self::checkout_uses_blocks() ) {
 			return;
 		}
 
@@ -585,7 +605,7 @@ class ClassicCheckoutHandler {
 		}
 
 		$single_package = 1 === count( $packages );
-		$prices         = $this->classic_rate_prices( $delivery_options, $single_package );
+		$options        = $this->classic_rate_options( $delivery_options, $single_package );
 		foreach ( $packages as &$package ) {
 			if ( empty( $package['rates'] ) ) {
 				continue;
@@ -593,8 +613,18 @@ class ClassicCheckoutHandler {
 
 			foreach ( $package['rates'] as $rate_id => $rate ) {
 				$base = (string) preg_replace( '/:\d+$/', '', (string) $rate_id );
-				if ( isset( $prices[ $base ] ) && $rate instanceof \WC_Shipping_Rate ) {
-					$this->reprice_rate( $rate, $prices[ $base ] );
+				if ( ! isset( $options[ $base ] ) || ! $rate instanceof \WC_Shipping_Rate ) {
+					continue;
+				}
+				$option = $options[ $base ];
+				if ( ! isset( $option['price']['amount'] ) ) {
+					continue;
+				}
+				$this->reprice_rate( $rate, (int) $option['price']['amount'] );
+				// The composite pickup rate names the point of the option it is priced as.
+				$point_json = PickupRatePoint::meta_value( $option );
+				if ( 'shipbg_pickup_point' === $base && '' !== $point_json ) {
+					$rate->add_meta_data( PickupRatePoint::META_KEY, $point_json );
 				}
 			}
 		}
@@ -604,7 +634,7 @@ class ClassicCheckoutHandler {
 	}
 
 	/**
-	 * Price of each classic rate, by rate id, in minor units.
+	 * The option each classic rate is priced as, by rate id.
 	 *
 	 * The shipping method adds both classic rates at the cheapest option's
 	 * price, but the classic checkout highlights the customer's selection or
@@ -616,9 +646,9 @@ class ClassicCheckoutHandler {
 	 *
 	 * @param  array<string, mixed> $delivery_options  Session delivery options.
 	 * @param  bool                 $single_package    Whether the cart ships in one package.
-	 * @return array<string, int>
+	 * @return array<string, array<string, mixed>>
 	 */
-	private function classic_rate_prices( array $delivery_options, bool $single_package ): array {
+	private function classic_rate_options( array $delivery_options, bool $single_package ): array {
 		$options  = array();
 		$selected = $this->find_selected_delivery_option();
 		if ( null !== $selected ) {
@@ -638,14 +668,7 @@ class ClassicCheckoutHandler {
 			);
 		}
 
-		$prices = array();
-		foreach ( $options as $rate_id => $option ) {
-			if ( is_array( $option ) && isset( $option['price'] ) && is_array( $option['price'] ) && isset( $option['price']['amount'] ) ) {
-				$prices[ $rate_id ] = (int) $option['price']['amount'];
-			}
-		}
-
-		return $prices;
+		return array_filter( $options, 'is_array' );
 	}
 
 	/**
@@ -1411,7 +1434,7 @@ class ClassicCheckoutHandler {
 	 * @return array<string, string>
 	 */
 	private function get_js_labels(): array {
-		return array(
+		$labels = array(
 			'to_address'         => __( 'To Address', 'shipbg-for-woocommerce' ),
 			'to_pickup_point'    => __( 'To Pickup Point', 'shipbg-for-woocommerce' ),
 			'select_point'       => __( 'Select a pickup point', 'shipbg-for-woocommerce' ),
@@ -1439,6 +1462,8 @@ class ClassicCheckoutHandler {
 			'tag_recommended'    => __( 'Recommended', 'shipbg-for-woocommerce' ),
 			'tag_selected'       => __( 'Your pick', 'shipbg-for-woocommerce' ),
 		);
+
+		return PickerLabels::filter( $labels, \ShipBG\WooCommerce\Settings\CheckoutModeSetting::is_optimized() ? 'optimized' : 'classic' );
 	}
 
 	/**

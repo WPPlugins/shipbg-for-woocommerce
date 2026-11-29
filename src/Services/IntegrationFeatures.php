@@ -26,6 +26,8 @@ final class IntegrationFeatures {
 
 	public const FOREIGN_SHIPPING_METHOD_SWITCH = 'foreign_shipping_method_switch';
 
+	public const COD_AMOUNT_PREVIEW = 'cod_amount_preview';
+
 	/**
 	 * How long a verified answer is reused for admin chrome (menus, bulk actions).
 	 */

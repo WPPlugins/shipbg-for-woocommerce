@@ -50,7 +50,7 @@ class Client {
 	/**
 	 * Backend-controlled features this plugin can render.
 	 */
-	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review,order_batches,checkout_address_rejection,speedy_fiscal_receipt,shipment_sender_handover,declared_value_usage,foreign_shipping_method_switch';
+	private const SUPPORTED_FEATURES = 'integration_pilot_badge,editable_cod_amount,econt_bg_city_postcode,carrier_adjustment_review,order_batches,checkout_address_rejection,speedy_fiscal_receipt,shipment_sender_handover,declared_value_usage,foreign_shipping_method_switch,cod_amount_preview,pickup_point_details';
 
 	/**
 	 * Option holding the `ShipBG-API-Version` of the last backend response.

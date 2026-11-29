@@ -17,12 +17,13 @@
  * @var array     $carrier_account_info Configured/sandbox carrier slugs.
  * @var array     $declared_value_applies Carrier slug => whether Declared Value applies, or the field condition that decides it; empty when the backend does not say (#610).
  * @var bool      $editable_cod_enabled Whether manual COD amounts are enabled for this integration.
+ * @var bool      $cod_preview_enabled Whether the form shows the COD amount ShipBG would send (cod_amount_preview).
  * @var bool      $payer_locked Whether there is nothing to collect on delivery (transport payer locked to the sender).
  * @var bool      $pricing_rule_rate Whether the stored quote was priced by a pricing rule (locks only `transport_payer` fields to the sender).
  * @var string    $editable_cod_error Feature lookup error shown to the merchant.
  * @var bool      $speedy_fiscal_receipt_enabled Whether the backend enabled the Speedy fiscal receipt for this integration.
  * @var string    $speedy_fiscal_receipt_error Speedy fiscal receipt feature lookup error shown to the merchant.
- * @var array     $shipment Shipment data (id, tracking_code, label_url, carrier, service_type, status, rate_amount, rate_currency).
+ * @var array     $shipment Shipment data (id, tracking_code, label_url, carrier, service_type, status, rate_amount, rate_currency, cod_display).
  * @var array      $tracking       Tracking data (events, status).
  * @var array      $return         Return data (id, tracking_code, label_url).
  * @var array|null $upgrade_notice Upgrade notice data (level, text, manage_url) or null.
@@ -347,6 +348,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 						)
 					);
 				}
+				if ( ! empty( $cod_preview_enabled ) && $shipbg_is_cod_order ) :
+					?>
+					<p class="form-field shipbg-cod-preview-field">
+						<label for="shipbg-cod-preview"><?php esc_html_e( 'Courier collects', 'shipbg-for-woocommerce' ); ?></label>
+						<output id="shipbg-cod-preview" aria-live="polite"><?php esc_html_e( 'Calculating…', 'shipbg-for-woocommerce' ); ?></output>
+					</p>
+					<?php
+				endif;
 				$shipbg_declared_value_attrs = array(
 					'inputmode'    => 'decimal',
 					'autocomplete' => 'off',
@@ -553,6 +562,7 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 		// The Speedy sender-office override is only relevant when the sender side is an office.
 		$sender_office_visible = in_array( $defaults['service_type'] ?? '', array( 'office_to_office', 'office_to_door' ), true );
 
+		$boxnow_defaults           = isset( $defaults['boxnow_defaults'] ) && is_array( $defaults['boxnow_defaults'] ) ? $defaults['boxnow_defaults'] : array();
 		$sameday_manifest_defaults = isset( $defaults['sameday_defaults'] ) && is_array( $defaults['sameday_defaults'] ) ? $defaults['sameday_defaults'] : array();
 		$metabox_saved             = isset( $defaults['metabox_saved'] ) && is_array( $defaults['metabox_saved'] ) ? $defaults['metabox_saved'] : array();
 		$carrier_sections          = array(
@@ -610,6 +620,14 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 				'skip'       => array( 'content', 'insurance', 'cod_method' ),
 				'no_recalc'  => true,
 				'recalc'     => array( 'terms_of_delivery' ),
+			),
+			// BOX NOW offers only the locker size per shipment: the payment mode and the description are on its
+			// metabox surface too but are not exposed here. The size does not change the quote.
+			'boxnow'  => array(
+				'section_id' => 'shipbg-boxnow-section',
+				'defaults'   => $boxnow_defaults,
+				'skip'       => array( 'payment_mode', 'description' ),
+				'no_recalc'  => true,
 			),
 		);
 
@@ -1144,6 +1162,11 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							?>
 						</dd>
 					<?php endif; ?>
+
+					<?php if ( ! empty( $shipment['cod_display'] ) ) : ?>
+						<dt><?php esc_html_e( 'Cash on delivery', 'shipbg-for-woocommerce' ); ?></dt>
+						<dd class="shipbg-cod-sent"><?php echo esc_html( (string) $shipment['cod_display'] ); ?></dd>
+					<?php endif; ?>
 				</dl>
 			</div>
 
@@ -1170,6 +1193,11 @@ $can_create_shipment = $current_shipping > 0 || ( 0 === $current_shipping && $is
 							echo esc_html( number_format( (float) $shipment['rate_amount'] / 100, 2 ) . ' ' . $currency );
 							?>
 						</dd>
+					<?php endif; ?>
+
+					<?php if ( ! empty( $shipment['cod_display'] ) ) : ?>
+						<dt><?php esc_html_e( 'Cash on delivery', 'shipbg-for-woocommerce' ); ?></dt>
+						<dd class="shipbg-cod-sent"><?php echo esc_html( (string) $shipment['cod_display'] ); ?></dd>
 					<?php endif; ?>
 
 				</dl>

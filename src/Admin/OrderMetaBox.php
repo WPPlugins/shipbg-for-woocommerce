@@ -24,6 +24,7 @@ use ShipBG\WooCommerce\Services\CarrierOptionDefaults;
 use ShipBG\WooCommerce\Services\CarrierService;
 use ShipBG\WooCommerce\Services\IntegrationFeatures;
 use ShipBG\WooCommerce\Services\Money;
+use ShipBG\WooCommerce\Services\OrderShipmentService;
 use ShipBG\WooCommerce\Services\ParcelCalculator;
 use ShipBG\WooCommerce\Services\RateSnapshot;
 use ShipBG\WooCommerce\Shipping\CODHandler;
@@ -733,7 +734,7 @@ class OrderMetaBox {
 		$fiscal_receipt_feature = IntegrationFeatures::status_cached( IntegrationFeatures::SPEEDY_FISCAL_RECEIPT );
 		$manifest               = $this->carrier_service->get_carrier_manifest();
 		$carrier_entries        = array();
-		foreach ( array( 'speedy', 'econt', 'pigeon', 'postone', 'sameday', 'direx' ) as $manifest_slug ) {
+		foreach ( array( 'speedy', 'econt', 'pigeon', 'postone', 'sameday', 'direx', 'boxnow' ) as $manifest_slug ) {
 			$carrier_entries[ $manifest_slug ] = isset( $manifest[ $manifest_slug ] ) && is_array( $manifest[ $manifest_slug ] )
 				? $manifest[ $manifest_slug ]
 				: array();
@@ -755,6 +756,7 @@ class OrderMetaBox {
 			'carriers'                      => $this->get_carriers(),
 			'carrier_account_info'          => $this->get_carrier_account_info(),
 			'editable_cod_enabled'          => true === $editable_cod_feature,
+			'cod_preview_enabled'           => 'create' === $state && true === IntegrationFeatures::status_cached( IntegrationFeatures::COD_AMOUNT_PREVIEW ),
 			// Nothing to collect on delivery: the backend bills the sender, so the
 			// transport payer is locked once, server-side. A fully-paid COD order
 			// whose merchant types a manual COD amount keeps the sender as well.
@@ -775,6 +777,10 @@ class OrderMetaBox {
 				'status'        => $status,
 				'rate_amount'   => $order->get_meta( '_shipbg_rate_amount' ),
 				'rate_currency' => $order->get_meta( '_shipbg_rate_currency' ),
+				'cod_display'   => OrderShipmentService::cod_display(
+					is_numeric( $order->get_meta( ShipmentService::META_COD_AMOUNT ) ) ? (int) $order->get_meta( ShipmentService::META_COD_AMOUNT ) : null,
+					(string) $order->get_meta( ShipmentService::META_COD_CURRENCY )
+				),
 			),
 			'tracking'                      => array(
 				'events' => $this->get_tracking_events( $order ),
@@ -1440,6 +1446,7 @@ class OrderMetaBox {
 		 */
 		$pigeon_defaults  = isset( $all_defaults['pigeon'] ) && is_array( $all_defaults['pigeon'] ) ? $all_defaults['pigeon'] : array();
 		$sameday_defaults = isset( $all_defaults['sameday'] ) && is_array( $all_defaults['sameday'] ) ? $all_defaults['sameday'] : array();
+		$boxnow_defaults  = isset( $all_defaults['boxnow'] ) && is_array( $all_defaults['boxnow'] ) ? $all_defaults['boxnow'] : array();
 		// Which keys belong to a carrier bag, and which per-order values
 		// outrank the account default, are decided once in
 		// CarrierOptionDefaults so the orders-list row resolves them exactly
@@ -1451,6 +1458,7 @@ class OrderMetaBox {
 			'direx'   => &$direx_defaults,
 			'pigeon'  => &$pigeon_defaults,
 			'sameday' => &$sameday_defaults,
+			'boxnow'  => &$boxnow_defaults,
 		);
 		$saved_carrier = sanitize_title( (string) ( $saved['courier'] ?? '' ) );
 
@@ -1485,6 +1493,7 @@ class OrderMetaBox {
 		$defaults['direx_defaults']   = $direx_defaults;
 		$defaults['pigeon_defaults']  = $pigeon_defaults;
 		$defaults['sameday_defaults'] = $sameday_defaults;
+		$defaults['boxnow_defaults']  = $boxnow_defaults;
 		$defaults['metabox_saved']    = array(
 			'carrier' => $saved_carrier,
 			'values'  => $saved_overrides,
@@ -1882,6 +1891,10 @@ class OrderMetaBox {
 			/* translators: %s: carrier name. */
 			'serviceRequired'            => __( 'Choose a service for %s, then recalculate.', 'shipbg-for-woocommerce' ),
 			'servicesLoading'            => __( 'Loading services…', 'shipbg-for-woocommerce' ),
+			'codPreviewLoading'          => __( 'Calculating…', 'shipbg-for-woocommerce' ),
+			'codPreviewNone'             => __( 'Nothing to collect on delivery', 'shipbg-for-woocommerce' ),
+			/* translators: %s: error message. */
+			'codPreviewFailed'           => __( 'Could not calculate: %s', 'shipbg-for-woocommerce' ),
 			'servicesFailed'             => __( 'Services could not be loaded.', 'shipbg-for-woocommerce' ),
 			'serviceOfficeFirst'         => __( 'Choose the office first to see its services.', 'shipbg-for-woocommerce' ),
 			'servicesNone'               => __( 'No services for this courier and delivery type.', 'shipbg-for-woocommerce' ),

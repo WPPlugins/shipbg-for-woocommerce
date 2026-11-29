@@ -227,12 +227,12 @@ class OptimizedCheckoutPresentation {
 				$method
 			);
 
-			$label = (string) preg_replace(
-				'/^' . preg_quote( $native_label, '/' ) . '/',
-				\esc_html( $rate_label ),
-				$label,
-				1
-			);
+			// WooCommerce's label starts with the rate's own text. Put the escaped label in
+			// its place as it is: a pickup rate may carry the office name, and a regex
+			// replacement would read "$0" or "\1" in it as the raw text it replaced.
+			if ( '' === $native_label || 0 === strpos( $label, $native_label ) ) {
+				$label = \esc_html( $rate_label ) . substr( $label, strlen( $native_label ) );
+			}
 		}
 
 		if ( 0.0 === (float) $method->get_cost() ) {

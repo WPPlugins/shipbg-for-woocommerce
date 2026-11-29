@@ -87,6 +87,7 @@ use ShipBG\WooCommerce\Shipping\OptimizedCheckoutPresentation;
 use ShipBG\WooCommerce\Shipping\OptimizedFieldsMutator;
 use ShipBG\WooCommerce\Shipping\OptimizedSubFormRenderer;
 use ShipBG\WooCommerce\Shipping\OrderIntegration;
+use ShipBG\WooCommerce\Shipping\PickupRateRows;
 use ShipBG\WooCommerce\Shipping\RateRowRenderer;
 use ShipBG\WooCommerce\Shipping\ShipBGShippingMethod;
 /**
@@ -464,6 +465,7 @@ class Plugin {
 			( new RateRowRenderer() )->init_hooks();
 			( new OptimizedAssetsLoader() )->init_hooks();
 		}
+		( new PickupRateRows() )->init_hooks();
 		$shipping_zone_setup = new ShippingZoneSetup();
 		$shipping_zone_setup->init_hooks();
 

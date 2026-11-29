@@ -205,6 +205,8 @@ class PickupPointService {
 			'postal_code'      => isset( $point['postal_code'] ) ? (string) $point['postal_code'] : '',
 			'lat'              => isset( $coords['latitude'] ) ? (float) $coords['latitude'] : null,
 			'lng'              => isset( $coords['longitude'] ) ? (float) $coords['longitude'] : null,
+			'in_bias_city'     => isset( $point['in_bias_city'] ) && is_bool( $point['in_bias_city'] ) ? $point['in_bias_city'] : null,
+			'strong_match'     => isset( $point['strong_match'] ) && is_bool( $point['strong_match'] ) ? $point['strong_match'] : null,
 			'raw'              => $point,
 		);
 	}
@@ -250,7 +252,7 @@ class PickupPointService {
 	private function sanitize_search_params( array $params ): array {
 		$sanitized = array();
 
-		$string_keys = array( 'carrier', 'account_id', 'city', 'type', 'query', 'carrier_point_id', 'recipient_country_code' );
+		$string_keys = array( 'carrier', 'account_id', 'city', 'type', 'query', 'carrier_point_id', 'recipient_country_code', 'bias_city' );
 
 		foreach ( $string_keys as $key ) {
 			if ( isset( $params[ $key ] ) && '' !== (string) $params[ $key ] ) {

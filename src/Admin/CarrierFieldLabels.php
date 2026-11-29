@@ -291,6 +291,7 @@ final class CarrierFieldLabels {
 			'boxnow.payment_mode.cod'               => __( 'Cash on delivery', 'shipbg-for-woocommerce' ),
 			'boxnow.payment_mode.desc'              => __( 'Cash on delivery tells BoxNow to collect payment at the locker. COD requires a COD-eligible BoxNow account — contact BoxNow to enable it first.', 'shipbg-for-woocommerce' ),
 			'boxnow.parcel_size'                    => __( 'Default Parcel Size', 'shipbg-for-woocommerce' ),
+			'boxnow.parcel_size.metabox'            => __( 'Parcel size', 'shipbg-for-woocommerce' ),
 			'boxnow.parcel_size.1'                  => __( 'Small — 8×45×60 cm', 'shipbg-for-woocommerce' ),
 			'boxnow.parcel_size.2'                  => __( 'Medium — 17×45×60 cm', 'shipbg-for-woocommerce' ),
 			'boxnow.parcel_size.3'                  => __( 'Large — 36×45×60 cm', 'shipbg-for-woocommerce' ),
@@ -318,6 +319,16 @@ final class CarrierFieldLabels {
 		}
 
 		return $key;
+	}
+
+	/**
+	 * Whether the catalog defines a label for this exact key.
+	 *
+	 * @param string $key Stable dot-notation schema key.
+	 * @return bool True when the key is in the catalog.
+	 */
+	public static function has( string $key ): bool {
+		return isset( self::map()[ $key ] );
 	}
 
 	/**

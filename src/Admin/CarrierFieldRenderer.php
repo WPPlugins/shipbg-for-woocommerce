@@ -141,7 +141,7 @@ final class CarrierFieldRenderer {
 	}
 
 	/**
-	 * Resolve a field's label: the backend's own `label` when the descriptor carries one, else the label catalog.
+	 * Resolve a field's label: the backend's own `label` when the descriptor carries one, else the order-metabox label (`<carrier>.<key>.metabox`) when the catalog has one, else the shared label.
 	 *
 	 * @param array<string, mixed> $field Field descriptor.
 	 * @param string               $key   Field key.
@@ -152,7 +152,11 @@ final class CarrierFieldRenderer {
 			return $field['label'];
 		}
 
-		return CarrierFieldLabels::get( $this->carrier . '.' . $key );
+		$metabox_key = $this->carrier . '.' . $key . '.metabox';
+
+		return CarrierFieldLabels::has( $metabox_key )
+			? CarrierFieldLabels::get( $metabox_key )
+			: CarrierFieldLabels::get( $this->carrier . '.' . $key );
 	}
 
 	/**

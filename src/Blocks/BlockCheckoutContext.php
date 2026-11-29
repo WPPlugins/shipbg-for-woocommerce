@@ -42,6 +42,25 @@ class BlockCheckoutContext {
 	}
 
 	/**
+	 * True when this request is a full page load of the checkout block.
+	 *
+	 * Never a Store API request, never the order-received page. The block comes
+	 * from the rendered page's content, or from the saved template / Checkout
+	 * page of the store's Checkout (see {@see self::checkout_block_is_default()}).
+	 */
+	public static function is_block_checkout_page_load(): bool {
+		if ( self::is_store_api_request() || ( \function_exists( 'is_order_received_page' ) && \is_order_received_page() ) ) {
+			return false;
+		}
+
+		if ( self::$is_block_render ) {
+			return true;
+		}
+
+		return \function_exists( 'is_checkout' ) && \is_checkout() && self::checkout_block_is_default();
+	}
+
+	/**
 	 * True when rate calc is being performed for the block checkout.
 	 *
 	 * Three signals, any of which means "the block checkout is the surface":

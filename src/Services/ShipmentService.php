@@ -53,6 +53,20 @@ class ShipmentService {
 	const META_CARRIER = '_shipbg_carrier';
 
 	/**
+	 * Order meta key for the cash-on-delivery amount sent to the carrier, in minor units.
+	 *
+	 * @var string
+	 */
+	const META_COD_AMOUNT = '_shipbg_cod_amount';
+
+	/**
+	 * Order meta key for the currency of the cash-on-delivery amount sent to the carrier.
+	 *
+	 * @var string
+	 */
+	const META_COD_CURRENCY = '_shipbg_cod_currency';
+
+	/**
 	 * Order meta that belongs to the order's shipment, cleared when that
 	 * shipment is cancelled. The carrier choice, pickup selection, pricing
 	 * snapshot and the merchant's metabox input are the order's and survive,
@@ -71,6 +85,8 @@ class ShipmentService {
 		'_shipbg_status',
 		'_shipbg_tracking_events',
 		'_shipbg_tracking_status',
+		self::META_COD_AMOUNT,
+		self::META_COD_CURRENCY,
 	);
 
 	/**
@@ -356,6 +372,36 @@ class ShipmentService {
 	}
 
 	/**
+	 * Ask ShipBG which cash-on-delivery amount creating this order's shipment would send.
+	 *
+	 * Sends the same body {@see self::create_from_order()} would POST; the backend
+	 * resolves the amount with the creation's own rules and calls no carrier.
+	 *
+	 * @since 1.10.6
+	 *
+	 * @param \WC_Order            $order     WooCommerce order instance.
+	 * @param array<string, mixed> $overrides Request choices from OrderShipmentService::prepare_shipment().
+	 *
+	 * @return array{cod_amount: int|null, cod_currency: string|null} Amount in minor units, null when nothing is collected.
+	 *
+	 * @throws \InvalidArgumentException If required order data is missing.
+	 * @throws ApiException              If the API request fails.
+	 */
+	public function preview_cod_amount( \WC_Order $order, array $overrides ): array {
+		$response = $this->client->post(
+			'/shipments:cod-amount',
+			$this->build_order_payload( $order, array( 'creation_source' => 'metabox' ), $overrides ),
+			array( 'headers' => array( 'Accept-Language' => Client::accept_language() ) )
+		);
+		$data     = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : $response;
+
+		return array(
+			'cod_amount'   => isset( $data['cod_amount'] ) && is_int( $data['cod_amount'] ) ? $data['cod_amount'] : null,
+			'cod_currency' => isset( $data['cod_currency'] ) && is_string( $data['cod_currency'] ) ? $data['cod_currency'] : null,
+		);
+	}
+
+	/**
 	 * Get a shipment by ID from the ShipBG API.
 	 *
 	 * @since 1.0.0
@@ -491,6 +537,8 @@ class ShipmentService {
 				if ( ! empty( $shipment['rate_currency'] ) ) {
 					$order->update_meta_data( '_shipbg_rate_currency', (string) $shipment['rate_currency'] );
 				}
+
+				self::project_cod_meta( $order, $shipment );
 
 				$order->save();
 			} catch ( \Throwable $e ) {
@@ -925,6 +973,35 @@ class ShipmentService {
 		} else {
 			$order->delete_meta_data( '_shipbg_label_ready' );
 		}
+	}
+
+	/**
+	 * Store the cash-on-delivery amount the backend sent to the carrier, verbatim.
+	 *
+	 * The created shipment's `options.cod_amount` (minor units) and
+	 * `options.cod_currency` are what the carrier collects; the order box shows
+	 * them. A shipment without COD clears any earlier value.
+	 *
+	 * @since 1.10.6
+	 *
+	 * @param \WC_Order            $order    WooCommerce order to stamp.
+	 * @param array<string, mixed> $shipment Shipment payload from the ShipBG API.
+	 *
+	 * @return void
+	 */
+	public static function project_cod_meta( \WC_Order $order, array $shipment ): void {
+		$options  = isset( $shipment['options'] ) && is_array( $shipment['options'] ) ? $shipment['options'] : array();
+		$amount   = $options['cod_amount'] ?? null;
+		$currency = $options['cod_currency'] ?? null;
+		if ( is_int( $amount ) && $amount > 0 && is_string( $currency ) && '' !== $currency ) {
+			$order->update_meta_data( self::META_COD_AMOUNT, (string) $amount );
+			$order->update_meta_data( self::META_COD_CURRENCY, sanitize_text_field( $currency ) );
+
+			return;
+		}
+
+		$order->delete_meta_data( self::META_COD_AMOUNT );
+		$order->delete_meta_data( self::META_COD_CURRENCY );
 	}
 
 	/**

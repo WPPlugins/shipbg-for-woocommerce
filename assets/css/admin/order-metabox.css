@@ -528,6 +528,12 @@
 	}
 }
 
+#shipbg-shipping .shipbg-cod-preview-field output {
+	display: inline-block;
+	line-height: 40px;
+	font-weight: 600;
+}
+
 @media only screen and (max-width: 500px) {
 	/* The select2 picker container isn't covered by WC's native responsive
 	   rules, so force it full width to line up with the native inputs. */

@@ -71,11 +71,13 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 			'nonce'            => $this->create_rest_nonce(),
 			'map_provider'     => (string) $this->get_option( 'shipbg_map_provider', 'leaflet' ),
 			'google_maps_key'  => (string) $this->get_option( 'shipbg_google_maps_api_key', '' ),
+			'map_assets'       => $this->get_map_assets(),
 			'labels'           => array(
 				'delivery_to_address' => $this->translate( 'To address' ),
 				'delivery_to_pickup'  => $this->translate( 'To pickup point' ),
 				'checkout_title'      => $this->translate( 'ShipBG Delivery' ),
 			),
+			'label_overrides'  => (object) \ShipBG\WooCommerce\Shipping\PickerLabels::filter( array(), 'blocks' ),
 			'enabled_carriers' => $this->get_enabled_carriers(),
 			'carrier_icons'    => $this->get_carrier_icons(),
 			'carrier_names'    => \ShipBG\WooCommerce\Services\CarrierService::CARRIERS,
@@ -120,7 +122,7 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 
 		$this->register_map_assets();
 
-		$dependencies = array( 'wc-blocks-checkout', 'wc-blocks-components', 'wc-settings', 'wp-element', 'wp-hooks', 'leaflet' );
+		$dependencies = array( 'wc-blocks-checkout', 'wc-blocks-components', 'wc-settings', 'wp-element', 'wp-hooks' );
 		$version      = $this->plugin_version();
 
 		if ( is_array( $asset_data ) ) {
@@ -145,13 +147,11 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 	}
 
 	/**
-	 * Register/enqueue the bundled Leaflet assets for the block checkout map.
+	 * Register the bundled Leaflet handle and expose the map asset URLs.
 	 *
-	 * Leaflet ships vendored at assets/vendor/leaflet/. The classic checkout
-	 * registers it on its own pages; the block checkout does not load the
-	 * classic handler, so the map's global `L` must be made available here.
-	 * Registering the `leaflet` script handle lets it ride in as a dependency
-	 * of the block checkout bundle; the stylesheet is enqueued directly.
+	 * Leaflet and the marker-cluster plugin ship vendored under assets/vendor/.
+	 * They are NOT enqueued with the checkout: the bundle loads them (script and
+	 * style) the first time the map modal opens, from the URLs in `map_assets`.
 	 */
 	private function register_map_assets(): void {
 		if ( ! \function_exists( 'wp_register_script' ) ) {
@@ -162,10 +162,6 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 
 		if ( ! \wp_script_is( 'leaflet', 'registered' ) ) {
 			\wp_register_script( 'leaflet', $plugin_url . 'assets/vendor/leaflet/leaflet.js', array(), '1.9.4', true );
-		}
-
-		if ( \function_exists( 'wp_enqueue_style' ) && ! \wp_style_is( 'leaflet', 'enqueued' ) ) {
-			\wp_enqueue_style( 'leaflet', $plugin_url . 'assets/vendor/leaflet/leaflet.css', array(), '1.9.4' );
 		}
 
 		// The block checkout bundle shares the frontend stylesheet (build/index.css,
@@ -179,6 +175,20 @@ class ShipBGBlocksIntegration implements IntegrationInterface {
 				$this->plugin_version()
 			);
 		}
+	}
+
+	/**
+	 * Versioned URLs of the map libraries the bundle loads on first map open.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_map_assets(): array {
+		$base = $this->plugin_url() . 'assets/vendor/';
+
+		return array(
+			'leaflet_js'  => $base . 'leaflet/leaflet.js?ver=1.9.4',
+			'leaflet_css' => $base . 'leaflet/leaflet.css?ver=1.9.4',
+		);
 	}
 
 	/**

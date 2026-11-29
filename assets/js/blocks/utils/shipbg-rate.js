@@ -215,3 +215,22 @@ export const pickerReselectTarget = ( cartData, point, pending ) => {
 
 	return pickupRateToReselect( cartData, carrier, type );
 };
+
+/**
+ * Keys (`<package id>:<rate id>`, the way `extensions.shipbg.pickup_rates` names
+ * a rate) of the rate a pickup point applies to on every package that offers
+ * its carrier and type: the package's selected rate of that carrier and type,
+ * else its first.
+ *
+ * @param {Object} cartData Store API cart.
+ * @param {string} carrier  Carrier slug.
+ * @param {string} type     Pickup type (`office`, `locker`); empty matches any type.
+ * @return {string[]} Empty when no package offers that carrier and type.
+ */
+export const pickupRateKeys = ( cartData, carrier, type = '' ) =>
+	carrier
+		? ( cartData?.shippingRates || [] )
+				.map( ( pkg ) => carrierTarget( pkg, carrier, type ) )
+				.filter( Boolean )
+				.map( ( target ) => `${ target.packageId }:${ target.rateId }` )
+		: [];

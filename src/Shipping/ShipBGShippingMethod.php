@@ -677,6 +677,11 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 				'_shipbg_rate_snapshot'      => is_array( $pickup_template ) ? $this->build_rate_snapshot( $pickup_template, $tpl_rate_amount, $tpl_rate_currency ) : '',
 			);
 
+			$point_json = is_array( $pickup_template ) ? PickupRatePoint::meta_value( $pickup_template ) : '';
+			if ( '' !== $point_json ) {
+				$pickup_meta[ PickupRatePoint::META_KEY ] = $point_json;
+			}
+
 			$rate = array(
 				'id'        => 'shipbg_pickup_point',
 				'label'     => $pickup_label,
@@ -1114,12 +1119,19 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$is_pickup = ServiceType::is_pickup( $delivery_type );
 		if ( '' !== $service_label ) {
 			$label = $service_label;
+			$parts = array(
+				'point_name' => $location_name,
+				'service'    => isset( $option['checkout_name'] ) ? trim( (string) $option['checkout_name'] ) : '',
+			);
 		} elseif ( '' !== $checkout_label && ! ( $per_service && $is_pickup ) ) {
 			$label = $checkout_label;
+			$parts = array( 'checkout_label' => $checkout_label );
 		} elseif ( 'block' === $mode && $is_pickup && '' !== $location_name ) {
 			$label = $location_name;
+			$parts = array( 'point_name' => $location_name );
 		} else {
 			$label = DeliveryLabel::for_delivery_type( $carrier, $delivery_type );
+			$parts = array( 'delivery' => $label );
 		}
 		$meta = array(
 			'carrier'                    => $carrier,
@@ -1140,6 +1152,13 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 			'_shipbg_rate_snapshot'      => $this->build_rate_snapshot( $option, (string) $rate_amount_cents, $rate_currency ),
 			'_shipbg_mode'               => $mode,
 		);
+
+		if ( $is_pickup ) {
+			$point_json = PickupRatePoint::meta_value( $option );
+			if ( '' !== $point_json ) {
+				$meta[ PickupRatePoint::META_KEY ] = $point_json;
+			}
+		}
 
 		// From contract 2026-10-28 on the order keeps the name of the service the
 		// customer chose for the order screen, as the backend sent it.
@@ -1164,6 +1183,7 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		// The merchant's outage fallback wording stays fixed so it cannot pass
 		// as a carrier quote.
 		if ( ! isset( $meta[ self::FALLBACK_RATE_META_KEY ] ) ) {
+			$label = self::filter_label_parts( $label, $parts, $option, $mode, $package );
 			$label = self::filter_rate_label( $label, $option, 'option', $package );
 		}
 
@@ -1380,6 +1400,73 @@ class ShipBGShippingMethod extends \WC_Shipping_Method {
 		$filtered = self::wp_apply_filters( 'shipbg_checkout_rate_label', $label, $option, $context, $package );
 
 		return is_string( $filtered ) && '' !== trim( $filtered ) ? $filtered : $label;
+	}
+
+	/**
+	 * Let a theme rebuild a rate label from the parts it is made of.
+	 *
+	 * @param  string                $label    Label as ShipBG builds it.
+	 * @param  array<string, string> $parts   Parts the label is made of, by name.
+	 * @param  array<string, mixed>  $option   Backend option the rate was built from.
+	 * @param  string                $mode     `optimized` or `block`.
+	 * @param  array<string, mixed>  $package  Shipping package.
+	 * @return string The label unchanged unless the filter changed the parts.
+	 */
+	private static function filter_label_parts( string $label, array $parts, array $option, string $mode, array $package ): string {
+		$point = PickupRatePoint::from_option( $option );
+
+		/**
+		 * Filters the parts a ShipBG rate label is made of.
+		 *
+		 * `$parts` is ordered and keyed by what each part is: `point_name`
+		 * and `service` (a pickup point's name, and the service the merchant
+		 * named), `checkout_label` (a label the backend sent whole) or
+		 * `delivery` (the "Carrier — Type" name). Drop a part, reorder or add
+		 * your own (for instance `$point['address']`) and ShipBG joins what is
+		 * left with `shipbg_checkout_rate_label_separator`. The label stays as
+		 * ShipBG builds it while the parts are returned unchanged. Applies to
+		 * Blocks and optimized checkout rates, not to the merchant's fallback
+		 * rates. `shipbg_checkout_rate_label` still runs afterwards.
+		 *
+		 * `point_name` is the name the carrier gives the point; some carriers
+		 * (BOX NOW) put the street and city in it.
+		 *
+		 * @since 1.10.6
+		 *
+		 * @param array<string, string>     $parts   Ordered label parts.
+		 * @param array<string, mixed>|null $point   Quoted pickup point, see shipbg_get_pickup_rate_point(); null for rates without one.
+		 * @param array<string, mixed>      $option  Backend option behind the rate.
+		 * @param string                    $context `blocks` or `optimized`.
+		 * @param array<string, mixed>      $package WooCommerce shipping package.
+		 */
+		$context  = 'block' === $mode ? 'blocks' : $mode;
+		$filtered = self::wp_apply_filters( 'shipbg_checkout_rate_label_parts', $parts, $point, $option, $context, $package );
+		if ( ! is_array( $filtered ) || $filtered === $parts ) {
+			return $label;
+		}
+
+		$values = array();
+		foreach ( $filtered as $value ) {
+			if ( is_scalar( $value ) && '' !== trim( (string) $value ) ) {
+				$values[] = trim( (string) $value );
+			}
+		}
+		if ( array() === $values ) {
+			return $label;
+		}
+
+		/**
+		 * Filters the separator between the parts of a rate label.
+		 *
+		 * @since 1.10.6
+		 *
+		 * @param string               $separator Default ` · `.
+		 * @param array<string, mixed> $parts     The parts being joined.
+		 * @param string               $context   `blocks` or `optimized`.
+		 */
+		$separator = self::wp_apply_filters( 'shipbg_checkout_rate_label_separator', ' · ', $filtered, $context );
+
+		return implode( is_string( $separator ) ? $separator : ' · ', $values );
 	}
 
 	/**

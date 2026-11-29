@@ -87,6 +87,11 @@ class PickupPointsEndpoint extends RestController {
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
+			'bias_city'              => array(
+				'required'          => false,
+				'type'              => 'string',
+				'sanitize_callback' => 'sanitize_text_field',
+			),
 			'type'                   => array(
 				'required'          => false,
 				'type'              => 'string',
@@ -154,7 +159,7 @@ class PickupPointsEndpoint extends RestController {
 			$params['carrier'] = $this->sanitize_string( $carrier );
 		}
 
-		$forward_strings = array( 'account_id', 'city', 'type', 'query', 'carrier_point_id' );
+		$forward_strings = array( 'account_id', 'city', 'type', 'query', 'carrier_point_id', 'bias_city' );
 		foreach ( $forward_strings as $key ) {
 			$value = $request->get_param( $key );
 			if ( ! empty( $value ) ) {

@@ -152,6 +152,30 @@ class OrderShipmentsEndpoint extends RestController {
 
 		register_rest_route(
 			$this->namespace,
+			'/' . $this->rest_base . '/(?P<order_id>\d+)/shipments/cod-amount',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'preview_cod_amount' ),
+					'permission_callback' => $this->operation_permission( 'create_shipment' ),
+					'args'                => array(
+						'order_id'  => array(
+							'required'          => true,
+							'type'              => 'integer',
+							'sanitize_callback' => array( $this, 'sanitize_integer' ),
+						),
+						'form_data' => array(
+							'required' => false,
+							'type'     => 'object',
+							'default'  => array(),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
 			'/' . $this->rest_base . '/(?P<order_id>\d+)/shipments/apply-rate',
 			array(
 				array(
@@ -277,6 +301,31 @@ class OrderShipmentsEndpoint extends RestController {
 		$result = $this->order_shipment_service->recalculate_shipping( $order_id, $form_data );
 
 		return $this->result_response( $result );
+	}
+
+	/**
+	 * The cash-on-delivery amount creating the shipment from this form would send.
+	 *
+	 * @since 1.10.6
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function preview_cod_amount( \WP_REST_Request $request ) {
+		$order_id  = $request->get_param( 'order_id' );
+		$form_data = $request->get_param( 'form_data' ) ? $request->get_param( 'form_data' ) : array();
+
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof \WC_Order ) {
+			return $this->error_response( 'order_not_found', __( 'Order not found.', 'shipbg-for-woocommerce' ), 404 );
+		}
+		$form_data = \ShipBG\WooCommerce\Services\CarrierOptionDefaults::restore_form_data( $order, $form_data );
+		$cod_error = $this->get_manual_cod_amount_error( $form_data, $order );
+		if ( null !== $cod_error ) {
+			return $cod_error;
+		}
+
+		return $this->result_response( $this->order_shipment_service->preview_cod_amount( (int) $order_id, $form_data ) );
 	}
 
 	/**

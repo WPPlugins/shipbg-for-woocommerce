@@ -5,7 +5,7 @@
 	background: #f9f9f9;
 	padding: 15px;
 	border-radius: 4px;
-	border: 1px solid #ddd;
+	border: 1px solid var(--shipbg-border-color, #ddd);
 }
 
 /* 
@@ -37,14 +37,14 @@
 	border: 1px solid #e5e5e5;
 	border-radius: 8px;
 	padding: 15px;
-	background: #fff;
+	background: var(--shipbg-surface, #fff);
 	position: relative;
 	transition: all 0.2s ease;
 	cursor: pointer;
 }
 
 .shipbg-recommendation:hover {
-	border-color: #7f54b3;
+	border-color: var(--shipbg-accent, #7f54b3);
 	box-shadow: 0 2px 8px rgba(0,0,0,0.05);
 }
 
@@ -66,7 +66,7 @@
 	padding: 2px 6px;
 	border-radius: 4px;
 	background: #eee;
-	color: #666;
+	color: var(--shipbg-text-muted, #666);
 	font-weight: 700;
 }
 
@@ -87,7 +87,7 @@
 
 .shipbg-recommendation__tag--recommended {
 	background: #f3e8fb;
-	color: #6b4599;
+	color: var(--shipbg-accent-hover, #6b4599);
 }
 
 .shipbg-recommendation__tag--selected {
@@ -119,7 +119,7 @@
 	display: block;
 	text-align: center;
 	margin-top: 15px;
-	color: #7f54b3;
+	color: var(--shipbg-accent, #7f54b3);
 	text-decoration: underline;
 	cursor: pointer;
 	font-weight: 500;
@@ -132,13 +132,13 @@
 .shipbg-pickup-autocomplete {
   width: 100%;
   padding: 10px 130px 10px 12px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--shipbg-border-color, #ddd);
   border-radius: 6px;
   font-size: 14px;
   box-sizing: border-box;
 }
 .shipbg-pickup-autocomplete:focus {
-  border-color: #7f54b3;
+  border-color: var(--shipbg-accent, #7f54b3);
   outline: none;
   box-shadow: 0 0 0 2px rgba(127, 84, 179, 0.15);
 }
@@ -147,7 +147,7 @@
   right: 4px;
   top: 50%;
   transform: translateY(-50%);
-  background: #7f54b3;
+  background: var(--shipbg-accent, #7f54b3);
   color: #fff;
   border: none;
   border-radius: 4px;
@@ -159,15 +159,15 @@
   line-height: 1;
 }
 .shipbg-browse-map-btn:hover {
-  background: #6b4599;
+  background: var(--shipbg-accent-hover, #6b4599);
 }
 .shipbg-pickup-search-results {
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
-  background: #fff;
-  border: 1px solid #ddd;
+  background: var(--shipbg-surface, #fff);
+  border: 1px solid var(--shipbg-border-color, #ddd);
   border-top: none;
   border-radius: 0 0 6px 6px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
@@ -195,7 +195,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #fff;
+  background: var(--shipbg-surface, #fff);
   transition: background 0.12s ease;
 }
 .shipbg-pickup-search-results .shipbg-search-result-item:last-child {
@@ -236,7 +236,7 @@
   margin-top: 8px;
   border: 1px solid #e5e5e5;
   border-radius: 6px;
-  background: #fff;
+  background: var(--shipbg-surface, #fff);
   overflow: hidden;
 }
 
@@ -257,7 +257,7 @@
   padding: 10px 12px;
   border: 0;
   border-bottom: 1px solid #f0f0f0;
-  background: #fff;
+  background: var(--shipbg-surface, #fff);
   box-shadow: none;
   color: #222;
   cursor: pointer;
@@ -278,7 +278,7 @@
 }
 .shipbg-search-result-item:last-child { border-bottom: none; }
 .shipbg-search-result-name { font-weight: 500; font-size: 13px; }
-.shipbg-search-result-detail { font-size: 12px; color: #666; }
+.shipbg-search-result-detail { font-size: 12px; color: var(--shipbg-text-muted, #666); }
 .shipbg-search-result-icon {
   flex: 0 0 22px;
   width: 22px;
@@ -305,13 +305,13 @@ img.shipbg-search-result-icon {
  * -------------------------------------------------------------------------
  */
 .shipbg-recommendation--selected {
-	border-color: #7f54b3;
-	background: #f8f4ff;
+	border-color: var(--shipbg-accent, #7f54b3);
+	background: var(--shipbg-accent-tint, #f8f4ff);
 	border-width: 2px;
 }
 
 .shipbg-recommendation__check {
-	color: #7f54b3;
+	color: var(--shipbg-accent, #7f54b3);
 	font-weight: 700;
 	margin-right: 6px;
 }
@@ -352,7 +352,7 @@ img.shipbg-search-result-icon {
 	position: relative;
 	width: min(96vw, 1600px);
 	height: min(92vh, 980px);
-	background: #fff;
+	background: var(--shipbg-surface, #fff);
 	display: flex;
 	flex-direction: column;
 	border-radius: 8px;
@@ -368,7 +368,7 @@ img.shipbg-search-result-icon {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	background: #fff;
+	background: var(--shipbg-surface, #fff);
 	flex: 0 0 auto;
 }
 
@@ -402,7 +402,7 @@ img.shipbg-search-result-icon {
 .shipbg-smart-search-input {
 	width: 100%;
 	padding: 10px 76px 10px 46px;
-	border: 1px solid #ddd;
+	border: 1px solid var(--shipbg-border-color, #ddd);
 	border-radius: 8px;
 	font-size: 14px;
 	box-sizing: border-box;
@@ -412,10 +412,10 @@ img.shipbg-search-result-icon {
 
 .shipbg-map-smart-search input[type="text"].shipbg-smart-search-input:focus,
 .shipbg-smart-search-input:focus {
-	border-color: #7f54b3;
+	border-color: var(--shipbg-accent, #7f54b3);
 	outline: none;
 	box-shadow: 0 0 0 3px rgba(127, 84, 179, 0.12);
-    background: #fff;
+    background: var(--shipbg-surface, #fff);
 }
 
 .shipbg-smart-search-icon {
@@ -449,7 +449,7 @@ img.shipbg-search-result-icon {
     display: none;
     line-height: 0;
 }
-.shipbg-smart-search-clear:hover { color: #666; }
+.shipbg-smart-search-clear:hover { color: var(--shipbg-text-muted, #666); }
 .shipbg-smart-search-wrapper.has-value .shipbg-smart-search-clear { display: block; }
 
 .shipbg-smart-search-results {
@@ -458,8 +458,8 @@ img.shipbg-search-result-icon {
     left: 0;
     right: auto;
     width: min(760px, 100%);
-    background: #fff;
-    border: 1px solid #ddd;
+    background: var(--shipbg-surface, #fff);
+    border: 1px solid var(--shipbg-border-color, #ddd);
     border-radius: 8px;
     box-shadow: 0 8px 24px rgba(0,0,0,0.12);
     max-height: min(320px, calc(100vh - 210px));
@@ -489,7 +489,7 @@ img.shipbg-search-result-icon {
     align-items: center;
     gap: 10px;
 }
-.shipbg-smart-result-item:hover { background: #f8f4ff; }
+.shipbg-smart-result-item:hover { background: var(--shipbg-accent-tint, #f8f4ff); }
 .shipbg-smart-result-item:last-child { border-bottom: none; }
 
 .shipbg-smart-result-icon {
@@ -499,14 +499,14 @@ img.shipbg-search-result-icon {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    color: #7f54b3;
+    color: var(--shipbg-accent, #7f54b3);
 }
 .shipbg-smart-result-icon svg { width: 18px; height: 18px; }
 .shipbg-smart-result-icon img { width: 24px; height: 24px; object-fit: contain; }
 
 .shipbg-smart-result-content { flex: 1; min-width: 0; }
 .shipbg-smart-result-name { font-weight: 500; font-size: 13px; color: #333; }
-.shipbg-smart-result-address { font-size: 12px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shipbg-smart-result-address { font-size: 12px; color: var(--shipbg-text-muted, #666); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .shipbg-map-close {
 	background: none;
@@ -514,7 +514,7 @@ img.shipbg-search-result-icon {
 	font-size: 22px;
 	cursor: pointer;
 	line-height: 1;
-	color: #666;
+	color: var(--shipbg-text-muted, #666);
 	padding: 4px;
     width: 32px;
     height: 32px;
@@ -535,7 +535,7 @@ img.shipbg-search-result-icon {
 	min-height: 0;
 	display: flex;
 	overflow: hidden;
-	background: #fff;
+	background: var(--shipbg-surface, #fff);
 	z-index: 1;
 }
 
@@ -544,7 +544,7 @@ img.shipbg-search-result-icon {
 	width: 35%;
 	min-width: 280px;
 	max-width: 360px;
-	background: #fff;
+	background: var(--shipbg-surface, #fff);
 	border-right: 1px solid #eee;
 	display: flex;
 	flex-direction: column;
@@ -558,7 +558,7 @@ img.shipbg-search-result-icon {
     right: 6px;
     top: 50%;
     transform: translateY(-50%);
-    background: #7f54b3;
+    background: var(--shipbg-accent, #7f54b3);
     border: none;
     cursor: pointer;
     font-size: 12px;
@@ -570,15 +570,15 @@ img.shipbg-search-result-icon {
     transition: background 0.2s;
 }
 .shipbg-map-search-btn:hover {
-    background: #6b4599;
+    background: var(--shipbg-accent-hover, #6b4599);
 }
 
 .point-distance {
-	color: #7f54b3;
+	color: var(--shipbg-accent, #7f54b3);
 	font-weight: 500;
 	margin-left: 4px;
     font-size: 12px;
-    background: #f8f4ff;
+    background: var(--shipbg-accent-tint, #f8f4ff);
     padding: 2px 6px;
     border-radius: 10px;
 }
@@ -612,7 +612,7 @@ img.shipbg-search-result-icon {
 
 .shipbg-point-item.selected {
 	background: #f3f0ff;
-	border-left: 3px solid #7f54b3;
+	border-left: 3px solid var(--shipbg-accent, #7f54b3);
 }
 
 .shipbg-point-item .point-name {
@@ -624,7 +624,7 @@ img.shipbg-search-result-icon {
 
 .shipbg-point-item .point-address {
 	font-size: 12px;
-	color: #666;
+	color: var(--shipbg-text-muted, #666);
 	line-height: 1.3;
 }
 
@@ -650,7 +650,7 @@ img.shipbg-search-result-icon {
 	margin-bottom: 10px;
 	font-size: 14px;
 	padding: 8px;
-	background: #fff;
+	background: var(--shipbg-surface, #fff);
 	border: 1px solid #e5e5e5;
 	border-radius: 3px;
 }
@@ -703,8 +703,8 @@ img.shipbg-search-result-icon {
  */
 .shipbg-map-toggle {
   display: none;
-  border-bottom: 1px solid #ddd;
-  background: #fff;
+  border-bottom: 1px solid var(--shipbg-border-color, #ddd);
+  background: var(--shipbg-surface, #fff);
 }
 .shipbg-map-toggle button {
   flex: 1;
@@ -713,13 +713,13 @@ img.shipbg-search-result-icon {
   background: none;
   font-size: 14px;
   font-weight: 500;
-  color: #666;
+  color: var(--shipbg-text-muted, #666);
   cursor: pointer;
   border-bottom: 2px solid transparent;
 }
 .shipbg-map-toggle button.active {
-  color: #7f54b3;
-  border-bottom-color: #7f54b3;
+  color: var(--shipbg-accent, #7f54b3);
+  border-bottom-color: var(--shipbg-accent, #7f54b3);
 }
 
 @media (max-width: 768px) {
@@ -812,7 +812,7 @@ img.shipbg-search-result-icon {
     max-width: 100%;
     padding: 2px 8px 2px 4px;
     background: #f3eefb;
-    color: #7f54b3;
+    color: var(--shipbg-accent, #7f54b3);
     border-radius: 999px;
     font-size: 11px;
     font-weight: 600;
@@ -824,7 +824,7 @@ img.shipbg-search-result-icon {
     height: 18px;
     object-fit: contain;
     border-radius: 4px;
-    background: #fff;
+    background: var(--shipbg-surface, #fff);
 }
 .shipbg-map-popup-name {
     font-size: 14px;
@@ -840,7 +840,7 @@ img.shipbg-search-result-icon {
     width: 100%;
     margin-top: 6px;
     padding: 9px 12px;
-    background: #7f54b3;
+    background: var(--shipbg-accent, #7f54b3);
     color: #fff;
     border: none;
     border-radius: 6px;
@@ -854,7 +854,7 @@ img.shipbg-search-result-icon {
 }
 .leaflet-popup-content .shipbg-map-select-btn:hover,
 .leaflet-popup-content .shipbg-map-select-btn:focus {
-    background: #6b4599;
+    background: var(--shipbg-accent-hover, #6b4599);
     color: #fff;
 }
 .shipbg-map-popup .shipbg-map-selected-label {
@@ -908,7 +908,7 @@ body.shipbg-map-open {
 .shipbg-pulse-dot {
     width: 14px;
     height: 14px;
-    background: #7f54b3;
+    background: var(--shipbg-accent, #7f54b3);
     border: 2px solid #fff;
     border-radius: 50%;
     position: absolute;
@@ -924,7 +924,7 @@ body.shipbg-map-open {
     transform: translate(-50%, -50%);
     width: 24px;
     height: 24px;
-    border: 2px solid #7f54b3;
+    border: 2px solid var(--shipbg-accent, #7f54b3);
     border-radius: 50%;
     animation: shipbg-pulse 2s ease-out infinite;
 }
@@ -933,7 +933,7 @@ body.shipbg-map-open {
     100% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; }
 }
 .shipbg-customer-tooltip {
-    background: #7f54b3 !important;
+    background: var(--shipbg-accent, #7f54b3) !important;
     color: #fff !important;
     border: none !important;
     border-radius: 4px !important;
@@ -941,7 +941,7 @@ body.shipbg-map-open {
     padding: 2px 8px !important;
 }
 .shipbg-customer-tooltip::before {
-    border-top-color: #7f54b3 !important;
+    border-top-color: var(--shipbg-accent, #7f54b3) !important;
 }
 
 .shipbg-point-select-btn {
@@ -949,7 +949,7 @@ body.shipbg-map-open {
   width: 100%;
   margin-top: 8px;
   padding: 6px 12px;
-  background: #7f54b3;
+  background: var(--shipbg-accent, #7f54b3);
   color: #fff;
   border: none;
   border-radius: 4px;
@@ -959,7 +959,7 @@ body.shipbg-map-open {
   text-align: center;
 }
 .shipbg-point-select-btn:hover {
-  background: #6b4599;
+  background: var(--shipbg-accent-hover, #6b4599);
 }
 .shipbg-point-selected-btn {
   display: block;
@@ -976,11 +976,11 @@ body.shipbg-map-open {
 }
 
 .shipbg-carrier-pin.selected .shipbg-pin-body {
-    border: 2px solid #7f54b3;
+    border: 2px solid var(--shipbg-accent, #7f54b3);
     box-shadow: 0 0 0 3px rgba(127, 84, 179, 0.3), 0 2px 5px rgba(0,0,0,0.25);
 }
 .shipbg-carrier-pin.selected .shipbg-pin-tip {
-    border-top-color: #7f54b3;
+    border-top-color: var(--shipbg-accent, #7f54b3);
 }
 
 .shipbg-carrier-pin {
@@ -990,7 +990,7 @@ body.shipbg-map-open {
 .shipbg-pin-body {
     width: 34px;
     height: 34px;
-    background: #fff;
+    background: var(--shipbg-surface, #fff);
     border-radius: 6px;
     border: 2px solid #ccc;
     display: flex;
@@ -1032,7 +1032,7 @@ body.shipbg-map-open {
     margin: 0;
     padding: 10px 12px;
     background: #fafafa;
-    border: 1px dashed #ddd;
+    border: 1px dashed var(--shipbg-border-color, #ddd);
     border-radius: 4px;
     color: #555;
     font-size: 13px;
@@ -1073,13 +1073,359 @@ body.shipbg-map-open {
     padding: 10px 12px;
     border: 1px solid #e5e5e5;
     border-radius: 8px;
-    background: #fff;
+    background: var(--shipbg-surface, #fff);
     font-size: 14px;
     line-height: 1.4;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .shipbg-fallback-office__input:focus {
-    border-color: #7f54b3;
-    box-shadow: 0 0 0 1px #7f54b3;
+    border-color: var(--shipbg-accent, #7f54b3);
+    box-shadow: 0 0 0 1px var(--shipbg-accent, #7f54b3);
     outline: none;
 }
+
+/* Blocks finder and loader. Theme with --shipbg-* custom properties or these classes. */
+.shipbg-rates-spinner {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	background: rgba(255, 255, 255, 0.6);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.shipbg-finder__row {
+	display: flex;
+	gap: 6px;
+	align-items: stretch;
+}
+
+.shipbg-finder__row .shipbg-finder__input.shipbg-pickup-selector__input {
+	flex: 1;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 10px 12px;
+	border: 1px solid var(--shipbg-input-border-color, #c3c4c7);
+	border-radius: var(--shipbg-input-radius, 4px);
+}
+
+.shipbg-finder__row .shipbg-finder__map-button {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	align-self: stretch;
+	box-sizing: border-box;
+	height: auto;
+	min-height: 0;
+	margin: 0;
+	padding: 0 12px;
+	line-height: 1;
+	border: 1px solid var(--shipbg-input-border-color, #c3c4c7);
+	border-radius: var(--shipbg-input-radius, 4px);
+	background: var(--shipbg-surface, #fff);
+	color: #1e1e1e;
+	cursor: pointer;
+	opacity: 1;
+}
+
+.shipbg-finder__row .shipbg-finder__map-button:disabled {
+	cursor: not-allowed;
+	opacity: 0.6;
+}
+
+.shipbg-carrier-pin--selected .shipbg-pin-body {
+	box-shadow: 0 0 0 3px #1d4ed8;
+}
+
+.shipbg-map-locate-btn {
+	display: inline-flex;
+	align-self: flex-start;
+	align-items: center;
+	gap: 6px;
+	margin-top: 8px;
+	padding: 6px 12px;
+	background: transparent;
+	border: 1px solid var(--shipbg-accent, #7f54b3);
+	border-radius: 6px;
+	color: var(--shipbg-accent, #7f54b3);
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.shipbg-map-locate-btn:hover {
+	background: var(--shipbg-accent-tint, #f8f4ff);
+}
+
+.shipbg-map-header .shipbg-pickup-selector__error {
+	margin: 6px 0 0;
+}
+
+/* Blocks finder only. Classic checkout retains its existing layout.
+ * The finder reads the public --shipbg-* tokens through private --sf-* copies
+ * so a value set anywhere above it (:root, body, a theme rule) still wins; the
+ * defaults only follow the theme (block-theme presets, inherited text colour). */
+.shipbg-finder {
+	--sf-accent: var(--shipbg-accent, var(--wp--preset--color--contrast, #222));
+	--sf-accent-hover: var(--shipbg-accent-hover, var(--sf-accent));
+	--sf-accent-tint: var(--shipbg-accent-tint, color-mix(in srgb, var(--sf-accent) 8%, transparent));
+	--sf-surface: var(--shipbg-surface, var(--wp--preset--color--base, #fff));
+	--sf-border: var(--shipbg-border-color, color-mix(in srgb, currentColor 22%, transparent));
+	--sf-text: var(--shipbg-text, currentColor);
+	--sf-text-muted: var(--shipbg-text-muted, color-mix(in srgb, currentColor 65%, transparent));
+	--sf-input-border: var(--shipbg-input-border-color, var(--sf-border));
+	--sf-radius: var(--shipbg-input-radius, 10px);
+	--sf-on-accent: var(--shipbg-on-accent, #fff);
+	font-family: inherit;
+}
+.shipbg-finder .shipbg-finder__row { gap: 8px; }
+/* Only the input sets the row height; its neighbour stretches to match. */
+.shipbg-finder .shipbg-finder__row .shipbg-finder__input {
+	height: auto;
+	min-height: 2.75rem;
+	margin: 0;
+	box-sizing: border-box;
+	font: inherit;
+	color: var(--sf-text);
+	min-width: 0;
+	border-color: var(--sf-input-border);
+	background: var(--sf-surface);
+}
+.shipbg-finder .shipbg-finder__row .shipbg-finder__map-button {
+	width: 48px;
+	height: auto;
+	min-height: 0;
+	padding: 0;
+	font: inherit;
+	color: var(--sf-text);
+	border-color: var(--sf-input-border);
+	background: var(--sf-surface);
+}
+.shipbg-finder .shipbg-finder__map-button:hover {
+	background: var(--sf-accent-tint);
+}
+.shipbg-finder .shipbg-pickup-selector__input:focus,
+.shipbg-finder-modal .shipbg-map-smart-search input[type="text"].shipbg-smart-search-input:focus {
+	border-color: var(--sf-accent);
+	box-shadow: 0 0 0 1px var(--sf-accent);
+	outline: none;
+}
+.shipbg-finder .shipbg-office-results,
+.shipbg-finder .shipbg-smart-search-results,
+.shipbg-finder .shipbg-search-result-item {
+	border-color: var(--sf-border);
+	background: var(--sf-surface);
+	color: var(--sf-text);
+}
+.shipbg-finder .shipbg-search-result-detail {
+	color: var(--sf-text-muted);
+}
+.shipbg-finder .shipbg-search-result-item:hover,
+.shipbg-finder .shipbg-search-result-item:focus {
+	background: var(--sf-accent-tint);
+	color: var(--sf-text);
+}
+.shipbg-finder .shipbg-finder__map-button:focus-visible,
+.shipbg-finder .shipbg-search-result-item:focus-visible {
+	outline: 2px solid var(--sf-accent);
+	outline-offset: -2px;
+}
+.shipbg-finder-modal { color: var(--sf-text); font: inherit; }
+.shipbg-finder-modal * { box-sizing: border-box; }
+.shipbg-finder-modal button,
+.shipbg-finder-modal input { font-family: inherit; }
+.shipbg-finder-modal button { cursor: pointer; }
+.shipbg-finder-modal :is(button,input,a):focus-visible {
+	outline: 2px solid var(--sf-accent-hover);
+	outline-offset: 3px;
+}
+.shipbg-finder-modal .shipbg-map-overlay { background: color-mix(in srgb, var(--sf-text) 46%, transparent); }
+.shipbg-finder-modal .shipbg-map-container {
+	width: min(1120px, calc(100vw - 64px));
+	height: min(720px, calc(100dvh - 80px));
+	border-radius: calc(var(--sf-radius) * 2);
+	box-shadow: 0 24px 80px #0003;
+}
+.shipbg-finder-modal .shipbg-map-header { padding: 22px 24px 18px; gap: 20px; border-color: var(--sf-border); }
+.shipbg-finder-modal .shipbg-map-header h3 { color: inherit; font-size: 22px; font-weight: 750; letter-spacing: -.5px; }
+.shipbg-finder-heading p { margin: 5px 0 0; font-size: 13px; color: var(--sf-text-muted); }
+.shipbg-finder-modal .shipbg-map-close { width: 44px; height: 44px; font-size: 26px; color: inherit; background: var(--sf-accent-tint); border-radius: 50%; }
+.shipbg-finder-modal .shipbg-map-close:focus { box-shadow: none; }
+.shipbg-finder-modal .shipbg-map-close:focus:not(:focus-visible) { outline: none; }
+.shipbg-finder-modal .shipbg-map-close:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 3px; }
+.shipbg-finder-modal .shipbg-map-smart-search { display: flex; gap: 8px; align-items: center; }
+.shipbg-finder-modal .shipbg-map-smart-search .shipbg-smart-search-input {
+	flex: 1; min-width: 0; width: auto; height: 48px; margin: 0; padding: 0 16px;
+	border-radius: var(--sf-radius); border: 1px solid var(--sf-input-border);
+	background: var(--sf-surface); color: inherit; font-size: 14px; box-shadow: none;
+}
+.shipbg-finder-modal .shipbg-map-smart-search input[type="text"].shipbg-smart-search-input { padding: 0 16px; }
+.shipbg-finder-modal :is(.shipbg-map-search-btn,.shipbg-map-locate-btn) {
+	position: static; transform: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+	height: 48px; margin: 0; padding: 0 16px; flex: 0 0 auto; border-radius: var(--sf-radius);
+	border: 1px solid var(--sf-border); background: var(--sf-surface); color: inherit;
+	font-size: 13px; font-weight: 650;
+}
+.shipbg-finder-modal .shipbg-map-search-btn { background: var(--sf-accent); color: var(--sf-on-accent); border-color: var(--sf-accent); }
+.shipbg-finder-modal :is(.shipbg-map-search-btn,.shipbg-map-locate-btn) svg { width: 18px; height: 18px; }
+.shipbg-finder-modal .shipbg-map-toggle { display: none; }
+.shipbg-finder-modal .shipbg-map-sidebar { width: 380px; min-width: 380px; max-width: 380px; border-color: var(--sf-border); }
+.shipbg-finder-modal .shipbg-map-points-list { padding: 12px; scrollbar-width: thin; }
+.shipbg-finder-modal .shipbg-point-item { padding: 0; margin: 0 0 4px; border: 0; border-radius: var(--sf-radius); overflow: hidden; background: transparent; }
+.shipbg-finder-modal .shipbg-point-item:hover,
+.shipbg-finder-modal .shipbg-point-item.selected { background: var(--sf-accent-tint); border: 0; }
+.shipbg-point-inspect { display: flex; gap: 13px; width: 100%; padding: 16px 12px; text-align: left; border: 0; background: transparent; color: inherit; }
+.shipbg-point-logo { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; flex: 0 0 46px; background: #fff; border: 1px solid var(--sf-border); border-radius: 50%; }
+.shipbg-point-logo img { width: 34px; height: 24px; object-fit: contain; }
+.shipbg-point-copy { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.shipbg-finder-modal .point-name { color: inherit; font-size: 13px; line-height: 1.5; font-weight: 750; margin: 0; }
+.shipbg-finder-modal .point-address { color: var(--sf-text-muted); font-size: 12px; line-height: 1.65; }
+.shipbg-finder-modal .point-meta { color: var(--sf-text-muted); font-size: 11px; }
+.shipbg-finder-modal .shipbg-point-select-btn,
+.shipbg-finder-popup button {
+	display: block; min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--sf-radius);
+	background: var(--sf-accent); color: var(--sf-on-accent); font: inherit; font-size: 13px; font-weight: 700;
+}
+.shipbg-finder-modal .shipbg-point-select-btn { width: calc(100% - 24px); margin: 0 12px 12px; }
+.shipbg-finder-modal .shipbg-map-canvas { background: var(--sf-accent-tint); }
+.shipbg-finder-modal .leaflet-control-container { position: absolute; inset: 0; z-index: 800; pointer-events: none; }
+.shipbg-finder-modal .leaflet-control { pointer-events: auto; }
+.shipbg-finder-modal .leaflet-container .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; color: var(--sf-text); background: var(--sf-surface); }
+.shipbg-finder-modal .leaflet-popup-content-wrapper { color: var(--sf-text); background: var(--sf-surface); border-radius: 14px; box-shadow: 0 8px 30px #0003; }
+.shipbg-finder-modal .leaflet-popup-content { margin: 0; color: inherit; font-family: inherit; min-width: 0; }
+.shipbg-finder-modal .leaflet-popup-tip { background: var(--sf-surface); }
+.shipbg-finder-popup { display: flex; flex-direction: column; gap: 9px; padding: 20px; font-family: var(--font-sans, inherit); }
+.shipbg-finder-popup strong { font-size: 14px; padding-right: 10px; line-height: 1.5; }
+.shipbg-finder-modal .shipbg-finder-popup p { margin: 0; font-size: 12px; line-height: 1.6; }
+.shipbg-finder-popup small { font-size: 11px; color: var(--sf-text-muted); }
+.shipbg-finder-popup button { width: 100%; margin-top: 4px; }
+.shipbg-finder-modal .leaflet-container a.leaflet-popup-close-button { width: 44px; height: 44px; line-height: 40px; color: var(--sf-text-muted); }
+/* Pins sit inside Leaflet's marker pane, where Leaflet (".leaflet-container
+ * .leaflet-marker-pane img { width: auto }") and the theme ("img { height: auto }")
+ * out-rank a one-class rule and blow the logo up to its natural size; the
+ * selectors below are scoped to the finder's own marker so they win. */
+.shipbg-finder-modal .leaflet-marker-icon.shipbg-finder-pin { display: grid; place-items: center; margin: 0; padding: 0; border: 0; background: none; }
+.shipbg-finder-modal .leaflet-marker-icon.shipbg-finder-pin > span {
+	box-sizing: border-box; display: grid; place-items: center; flex: none;
+	width: 30px; height: 30px; min-width: 0; min-height: 0; max-width: none; max-height: none; margin: 0; padding: 0;
+	background: var(--sf-surface); border: 1px solid var(--sf-border); border-radius: 50%;
+	box-shadow: 0 1px 4px #0004; line-height: 0;
+}
+.shipbg-finder-modal .leaflet-marker-icon.shipbg-finder-pin > span > img {
+	display: block; width: 18px; height: 18px; min-width: 0; min-height: 0; max-width: none; max-height: none;
+	margin: 0; padding: 0; border: 0; object-fit: contain; aspect-ratio: auto;
+}
+.shipbg-finder-modal .leaflet-marker-icon.shipbg-finder-pin > .shipbg-finder-pin-dot::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #52525b; }
+.shipbg-finder-modal .leaflet-marker-icon.shipbg-finder-pin.is-selected > span { width: 36px; height: 36px; box-shadow: 0 0 0 2px var(--sf-accent), 0 2px 6px #0005; }
+.shipbg-finder-modal .leaflet-marker-icon.shipbg-finder-pin.is-selected > span > img { width: 22px; height: 22px; }
+.shipbg-finder-modal .shipbg-cluster-pill { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 32px; margin-top: 6px; padding: 0 6px; border: 1px solid var(--sf-border); border-radius: 16px; color: var(--sf-text); background: var(--sf-surface); box-shadow: 0 2px 7px #0004; font: 700 12px var(--font-sans, sans-serif); }
+.shipbg-finder-modal .shipbg-cluster-number { min-width: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.shipbg-finder-modal .shipbg-cluster-carriers { display: flex; align-items: center; gap: 2px; }
+.shipbg-finder-modal .leaflet-marker-icon .shipbg-cluster-carriers img,
+.shipbg-finder-modal .leaflet-marker-icon .shipbg-cluster-more { box-sizing: border-box; display: block; flex: none; width: 16px; height: 16px; min-width: 0; min-height: 0; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--sf-surface); aspect-ratio: auto; }
+.shipbg-finder-modal .leaflet-marker-icon .shipbg-cluster-carriers img { object-fit: contain; }
+.shipbg-finder-modal .leaflet-marker-icon .shipbg-cluster-more { display: grid; place-items: center; font-size: 10px; }
+.shipbg-finder-modal .shipbg-pulse-ring { animation: none; border-color: var(--sf-accent); background: var(--sf-accent-tint); }
+.shipbg-finder-modal .shipbg-pulse-dot { width: 18px; height: 18px; border: 3px solid #fff; background: var(--sf-accent); }
+.shipbg-finder-modal .shipbg-customer-tooltip { background: var(--sf-accent) !important; color: var(--sf-on-accent) !important; font-family: inherit; }
+.shipbg-finder-modal .shipbg-customer-tooltip::before { border-top-color: var(--sf-accent) !important; }
+.shipbg-finder-loading { padding: 12px; font-size: 13px; color: var(--sf-text-muted); }
+.shipbg-finder-skeleton { padding: 18px 0; }
+.shipbg-finder-skeleton i { display: block; width: 90%; height: 14px; background: var(--sf-accent-tint); margin: 8px 0; border-radius: 4px; }
+.shipbg-finder-skeleton i + i { width: 65%; }
+.shipbg-finder-map-loading { display: grid; place-items: center; height: 100%; font-size: 13px; color: var(--sf-text-muted); }
+@media (min-width: 769px) {
+	.shipbg-finder-modal .shipbg-map-container {
+		width: 100vw;
+		height: 100dvh;
+		max-width: none;
+		max-height: none;
+		border-radius: 0;
+		box-shadow: none;
+		display: grid;
+		grid-template-columns: 360px minmax(0, 1fr);
+		grid-template-rows: auto auto minmax(0, 1fr);
+	}
+	.shipbg-finder-modal .shipbg-map-header,
+	.shipbg-finder-modal .shipbg-map-body { display: contents; }
+	.shipbg-finder-modal .shipbg-map-header-top { grid-column: 1 / -1; grid-row: 1; padding: 18px 24px; border-bottom: 1px solid var(--sf-border); justify-content: flex-start; gap: 16px; }
+	.shipbg-finder-modal .shipbg-map-close { margin-left: auto; }
+	.shipbg-finder-modal .shipbg-finder-toolbar { grid-column: 1; grid-row: 2; padding: 18px 16px 10px; border-right: 1px solid var(--sf-border); z-index: 4; }
+	.shipbg-finder-modal .shipbg-map-smart-search { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+	.shipbg-finder-modal .shipbg-map-smart-search input[type="text"].shipbg-smart-search-input { grid-column: 1 / -1; width: 100%; }
+	.shipbg-finder-modal .shipbg-map-smart-search :is(.shipbg-map-search-btn,.shipbg-map-locate-btn) { width: 100%; }
+	.shipbg-finder-modal .shipbg-map-sidebar { grid-column: 1; grid-row: 3; width: 360px; min-width: 0; max-width: none; }
+	.shipbg-finder-modal .shipbg-map-canvas { grid-column: 2; grid-row: 2 / 4; }
+}
+@media (max-width: 768px) {
+	.shipbg-finder-modal .shipbg-map-container { border-radius: 0; }
+	.shipbg-finder-modal .shipbg-map-header { padding: max(16px, env(safe-area-inset-top)) 16px 14px; gap: 16px; }
+	.shipbg-finder-modal .shipbg-map-header h3 { font-size: 18px; }
+	.shipbg-finder-modal .shipbg-map-smart-search { gap: 6px; }
+	.shipbg-finder-modal .shipbg-map-smart-search .shipbg-smart-search-input { font-size: 16px; padding: 0 12px; }
+	.shipbg-finder-modal :is(.shipbg-map-search-btn,.shipbg-map-locate-btn) { width: 44px; height: 48px; padding: 0; }
+	.shipbg-finder-modal :is(.shipbg-map-search-btn,.shipbg-map-locate-btn) span { display: none; }
+	.shipbg-finder-modal .shipbg-map-body { flex-direction: column; }
+	.shipbg-finder-modal .shipbg-map-body .shipbg-map-canvas { display: block; order: 0; position: relative; inset: auto; height: 45%; min-height: 220px; flex: 0 0 45%; }
+	.shipbg-finder-modal .shipbg-map-body .shipbg-map-sidebar { display: flex; order: 1; position: relative; inset: auto; width: 100%; min-width: 0; max-width: none; flex: 1; height: auto; min-height: 0; }
+	.shipbg-finder-modal .shipbg-map-points-list { padding: 10px 10px max(10px, env(safe-area-inset-bottom)); }
+	.shipbg-finder-modal .shipbg-point-inspect { padding: 14px 10px; }
+}
+
+.shipbg-finder .shipbg-search { position: relative; display: flex; flex: 1; min-width: 0; color: var(--sf-text); }
+.shipbg-finder .shipbg-search-input { width: 100%; }
+.shipbg-finder .shipbg-search-trigger {
+	width: 100%; padding: 10px 12px; border: 1px solid var(--sf-input-border);
+	border-radius: var(--sf-radius); background: var(--sf-surface); color: var(--sf-text-muted);
+	text-align: left; font: inherit; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.shipbg-finder .shipbg-search-popup {
+	position: absolute; z-index: 1000; left: 0; right: 0; top: calc(100% + 8px);
+	border: 1px solid var(--sf-border); border-radius: var(--sf-radius);
+	background: var(--sf-surface); color: var(--sf-text); overflow: hidden;
+	box-shadow: 0 10px 28px color-mix(in srgb, var(--sf-text) 14%, transparent);
+}
+.shipbg-finder .shipbg-search-popup[data-side="top"] { top: auto; bottom: calc(100% + 8px); }
+.shipbg-finder .shipbg-search-results { max-height: var(--sf-search-popup-height, 360px); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 6px; }
+.shipbg-finder .shipbg-search-group-heading {
+	display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px 8px;
+	color: var(--sf-text-muted); font-size: 12px; font-weight: 650; line-height: 1.4;
+	background: var(--sf-surface);
+}
+.shipbg-finder .shipbg-search-group-heading span { font-variant-numeric: tabular-nums; }
+.shipbg-finder .shipbg-search-results [role="group"] + [role="group"] { border-top: 1px solid var(--sf-border); }
+.shipbg-finder .shipbg-search-option {
+	display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px;
+	min-height: 64px; cursor: pointer; color: var(--sf-text); background: var(--sf-surface);
+}
+.shipbg-finder .shipbg-search-option:hover,
+.shipbg-finder .shipbg-search-option.is-active { background: var(--sf-accent-tint); }
+.shipbg-finder .shipbg-search-option.is-active { box-shadow: inset 0 0 0 1px var(--sf-accent); }
+.shipbg-finder .shipbg-search-option img { flex: 0 0 28px; width: 28px; height: 28px; object-fit: contain; margin-top: 2px; }
+.shipbg-finder .shipbg-search-option-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.shipbg-finder .shipbg-search-option-name { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.shipbg-finder .shipbg-search-match { font-weight: 850; color: inherit; }
+.shipbg-finder .shipbg-search-option-address { font-size: 12px; line-height: 1.5; color: var(--sf-text-muted); }
+.shipbg-finder .shipbg-search-option-meta { font-size: 11px; line-height: 1.4; color: var(--sf-text-muted); }
+.shipbg-finder .shipbg-search-message { margin: 0; padding: 18px 14px; font-size: 14px; line-height: 1.55; color: var(--sf-text-muted); }
+.shipbg-finder .shipbg-search-message p { margin: 0 0 12px; }
+.shipbg-finder .shipbg-search-message--local { padding-bottom: 6px; color: var(--sf-text); }
+.shipbg-finder .shipbg-search-retry { min-height: 44px; padding: 10px 14px; border: 0; border-radius: var(--sf-radius); background: var(--sf-accent); color: var(--sf-on-accent); font: inherit; font-weight: 600; }
+.shipbg-finder .shipbg-search button:focus-visible { outline: 2px solid var(--sf-accent); outline-offset: 2px; }
+.shipbg-finder .shipbg-search-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.shipbg-finder .shipbg-search-sheet {
+	position: fixed; inset: var(--sf-search-viewport-top, 0px) 0 auto; margin: 0; padding: 0; box-sizing: border-box;
+	width: 100vw; max-width: none; height: var(--sf-search-viewport-height, 100dvh); max-height: none;
+	border: 0; background: var(--sf-surface); color: var(--sf-text); font: inherit; overflow: hidden;
+}
+.shipbg-finder .shipbg-search-sheet[open] { display: flex; flex-direction: column; }
+.shipbg-finder .shipbg-search-sheet::backdrop { background: color-mix(in srgb, var(--sf-text) 40%, transparent); }
+.shipbg-finder .shipbg-search-sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: max(16px, env(safe-area-inset-top)) 16px 12px; }
+.shipbg-finder .shipbg-search-sheet-header h3 { margin: 0; color: var(--sf-text); font: inherit; font-size: 18px; font-weight: 750; line-height: 1.3; }
+.shipbg-finder .shipbg-search-close { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; font: inherit; font-size: 26px; background: var(--sf-accent-tint); color: var(--sf-text); }
+.shipbg-finder .shipbg-search-close:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+.shipbg-finder .shipbg-search-sheet-field { padding: 0 16px 14px; border-bottom: 1px solid var(--sf-border); }
+.shipbg-finder .shipbg-search-sheet .shipbg-search-input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 12px; margin: 0; font: inherit; font-size: 16px; border: 1px solid var(--sf-input-border); border-radius: var(--sf-radius); color: var(--sf-text); background: var(--sf-surface); }
+.shipbg-finder .shipbg-search-sheet .shipbg-search-results { flex: 1; min-height: 0; max-height: none; padding-bottom: env(safe-area-inset-bottom); }

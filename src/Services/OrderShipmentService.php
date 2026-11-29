@@ -1961,6 +1961,79 @@ class OrderShipmentService {
 	}
 
 	/**
+	 * The cash-on-delivery amount ShipBG would send if the shipment were created from this form.
+	 *
+	 * The same preparation as {@see self::create_shipment()} turns the form into
+	 * the create body; ShipBG resolves the amount and calls no carrier.
+	 *
+	 * @since 1.10.6
+	 *
+	 * @param int                  $order_id  Order ID.
+	 * @param array<string, mixed> $form_data Metabox form data.
+	 * @return array<string, mixed> `cod_amount` (minor units) and `cod_currency`, both null when nothing is collected.
+	 */
+	public function preview_cod_amount( int $order_id, array $form_data ): array {
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof \WC_Order ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'Order not found', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_order_not_found',
+			);
+		}
+
+		$token = ( new AuthService() )->get_token();
+		if ( empty( $token ) ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'ShipBG is not connected', 'shipbg-for-woocommerce' ),
+				'type'    => 'shipbg_not_connected',
+			);
+		}
+
+		try {
+			$prepared = $this->prepare_shipment( $order, $form_data );
+			if ( ! $prepared['success'] ) {
+				return $prepared;
+			}
+
+			$client  = new Client( (string) \ShipBG\WooCommerce\Core\Plugin::get_api_url(), $token );
+			$preview = ( new ShipmentService( $client, $this->sender_settings ) )->preview_cod_amount( $order, $prepared['overrides'] );
+
+			return array_merge(
+				array(
+					'success'     => true,
+					'cod_display' => self::cod_display( $preview['cod_amount'], $preview['cod_currency'] ),
+				),
+				$preview
+			);
+		} catch ( RateLimitException $e ) {
+			return self::rate_limit_failure( $e );
+		} catch ( \Throwable $e ) {
+			Logger::error( 'preview_cod_amount error: ' . $e->getMessage() );
+
+			return self::failure_from_exception( $e, 'shipbg_cod_amount_preview_failed' );
+		}
+	}
+
+	/**
+	 * A cash-on-delivery amount as the order box shows it, e.g. "25.22 EUR".
+	 *
+	 * @since 1.10.6
+	 *
+	 * @param int|null    $amount   Amount in minor units.
+	 * @param string|null $currency ISO 4217 currency.
+	 * @return string|null Null when nothing is collected.
+	 */
+	public static function cod_display( ?int $amount, ?string $currency ): ?string {
+		if ( null === $amount || $amount <= 0 || null === $currency || '' === $currency ) {
+			return null;
+		}
+
+		return Money::format( $amount, $currency );
+	}
+
+	/**
 	 * Keep only the scalar fields of the backend carrier_adjustment block.
 	 *
 	 * Pure shape guard for the JS layer; it never computes or infers values.

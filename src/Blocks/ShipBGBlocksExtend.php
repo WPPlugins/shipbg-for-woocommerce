@@ -9,6 +9,8 @@
 namespace ShipBG\WooCommerce\Blocks;
 
 use ShipBG\WooCommerce\Shipping\OrderMetaWriter;
+use ShipBG\WooCommerce\Shipping\PickupRatePoint;
+use ShipBG\WooCommerce\Shipping\SelectionSyncService;
 use ShipBG\WooCommerce\Shipping\ServiceType;
 use ShipBG\WooCommerce\Shipping\ShipBGMethodId;
 use ShipBG\WooCommerce\Shipping\UnavailableRate;
@@ -67,6 +69,55 @@ class ShipBGBlocksExtend {
 		// (no checkout block) nor for Store API XHRs (those skip template_redirect
 		// and are covered by is_store_api_request()).
 		$this->add_action( 'template_redirect', array( $this, 'maybe_mark_block_render' ) );
+		$this->add_action( 'template_redirect', array( $this, 'forget_stale_pickup_point_on_load' ), 11 );
+
+		// The selection belongs to the cart: the checkout ended when it is emptied.
+		$this->add_action( 'woocommerce_cart_emptied', array( SelectionSyncService::class, 'forget_selection' ) );
+	}
+
+	/**
+	 * Drop a session pickup point that was picked for another address, on every full checkout page load.
+	 *
+	 * Never on Store API requests, so editing the address in the page keeps a
+	 * deliberate pick. See {@see self::drop_point_picked_for_another_address()}.
+	 */
+	public function forget_stale_pickup_point_on_load(): void {
+		if ( ! BlockCheckoutContext::is_block_checkout_page_load() ) {
+			return;
+		}
+
+		if ( ! $this->drop_point_picked_for_another_address() ) {
+			return;
+		}
+
+		// WooCommerce may have calculated the totals at wp_loaded, with the point
+		// still in the packages: recalculate so the hydrated rate and total agree.
+		$wc = $this->get_wc();
+		if ( null !== $wc && isset( $wc->cart ) && \is_object( $wc->cart ) && \method_exists( $wc->cart, 'calculate_totals' ) ) {
+			$wc->cart->calculate_totals();
+		}
+	}
+
+	/**
+	 * Clear the session pickup point when it has no destination stamp (an older plugin
+	 * version) or was stamped with another city/postcode than the customer ships to now.
+	 *
+	 * @return bool Whether a point was cleared.
+	 */
+	public function drop_point_picked_for_another_address(): bool {
+		$point = $this->get_session_value( self::PICKUP_POINT_KEY, null );
+		if ( ! \is_array( $point ) ) {
+			return false;
+		}
+
+		$stamp = $point['destination'] ?? null;
+		if ( null !== $stamp && $stamp === $this->current_destination() ) {
+			return false;
+		}
+
+		$this->set_session_value( self::PICKUP_POINT_KEY, null );
+
+		return true;
 	}
 
 	/**
@@ -115,6 +166,12 @@ class ShipBGBlocksExtend {
 				'context'     => array( 'view', 'edit' ),
 				'readonly'    => true,
 			),
+			'pickup_rates'          => array(
+				'description' => __( 'Pickup point each pickup shipping rate was quoted to, keyed by "<package id>:<rate id>". Fields the carrier did not provide are null.', 'shipbg-for-woocommerce' ),
+				'type'        => 'object',
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => true,
+			),
 		);
 	}
 
@@ -135,7 +192,29 @@ class ShipBGBlocksExtend {
 			'selected_pickup_point' => $this->get_session_value( self::PICKUP_POINT_KEY, null ),
 			'is_fallback'           => $is_fallback,
 			'unavailable_rates'     => $this->unavailable_rates(),
+			'pickup_rates'          => $this->pickup_rates(),
 		);
+	}
+
+	/**
+	 * Points of the pickup rates currently on offer, keyed `<package id>:<rate id>`.
+	 *
+	 * An empty map is a `stdClass` so the Store API serializes `{}`, not `[]`.
+	 *
+	 * @return array<string, array<string, mixed>>|\stdClass
+	 */
+	private function pickup_rates() {
+		$wc = $this->get_wc();
+		if ( null === $wc || ! \method_exists( $wc, 'shipping' ) ) {
+			return new \stdClass();
+		}
+
+		$shipping = $wc->shipping();
+		$points   = \is_object( $shipping ) && \method_exists( $shipping, 'get_packages' )
+			? PickupRatePoint::for_packages( (array) $shipping->get_packages() )
+			: array();
+
+		return array() === $points ? new \stdClass() : $points;
 	}
 
 	/**
@@ -608,7 +687,28 @@ class ShipBGBlocksExtend {
 			'carrier'          => isset( $pickup_point['carrier'] ) ? $this->sanitize_text( (string) $pickup_point['carrier'] ) : '',
 			'type'             => isset( $pickup_point['type'] ) ? $this->sanitize_text( (string) $pickup_point['type'] ) : '',
 			'rate_id'          => isset( $pickup_point['rate_id'] ) ? $this->sanitize_text( (string) $pickup_point['rate_id'] ) : '',
+			'destination'      => $this->current_destination(),
 		);
+	}
+
+	/**
+	 * `city|postcode` the customer ships to now (trimmed, lower case); empty without a city.
+	 *
+	 * Stamped on a picked point so a later checkout load can tell the point was picked for another address.
+	 */
+	private function current_destination(): string {
+		$wc       = $this->get_wc();
+		$customer = null !== $wc && isset( $wc->customer ) ? $wc->customer : null;
+		if ( ! \is_object( $customer ) || ! \method_exists( $customer, 'get_shipping_city' ) || ! \method_exists( $customer, 'get_shipping_postcode' ) ) {
+			return '';
+		}
+
+		$normalize = static function ( $value ): string {
+			return \mb_strtolower( \trim( (string) \preg_replace( '/[\s\x{00A0}]+/u', ' ', \wp_strip_all_tags( (string) $value ) ) ) );
+		};
+		$city      = $normalize( $customer->get_shipping_city() );
+
+		return '' === $city ? '' : $city . '|' . $normalize( $customer->get_shipping_postcode() );
 	}
 
 	/**

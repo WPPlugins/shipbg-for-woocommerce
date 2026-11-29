@@ -15,10 +15,16 @@ import {
 	rateIdentity,
 	stripRateInstance,
 } from './utils/shipbg-rate';
+import { loadMapAssets } from './utils/shipbg-map-assets';
+import { createRequestCache } from './utils/shipbg-request-cache';
+import { carrierSlots, groupMarkers, pillWidth } from './utils/shipbg-marker-groups';
+import { destinationKey, pickupPointClearReason } from './utils/shipbg-pickup-point';
+import PickupSearch from './components/pickup-search';
+import { pickupSearchUrl } from './utils/shipbg-pickup-search';
 import apiFetch from '@wordpress/api-fetch';
 import { dispatch, select as dataSelect, useSelect } from '@wordpress/data';
-import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { useCallback, useEffect, useMemo, useRef, useState } from '@wordpress/element';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { registerPlugin } from '@wordpress/plugins';
 import '../utils/extensibility';
 
@@ -36,25 +42,66 @@ const defaultLabels = () => ( {
 	fallback_office_placeholder: __( 'e.g. Sofia, Econt Express office ul. Ivan Vazov 5', 'shipbg-for-woocommerce' ),
 	fallback_office_status: __( 'Our system is temporarily offline. Type the carrier office where you want to collect your parcel.', 'shipbg-for-woocommerce' ),
 	search_placeholder: __( 'Search by city or office name…', 'shipbg-for-woocommerce' ),
-	browse_map: __( 'Browse offices on map', 'shipbg-for-woocommerce' ),
+	search_label: __( 'Pickup point search', 'shipbg-for-woocommerce' ),
+	search_hint: __( 'Enter at least 2 characters.', 'shipbg-for-woocommerce' ),
+	search_local: __( 'In %s', 'shipbg-for-woocommerce' ),
+	search_elsewhere: __( 'Other towns and cities', 'shipbg-for-woocommerce' ),
+	search_no_local: __( 'No pickup points found in %s. See matches in other towns and cities.', 'shipbg-for-woocommerce' ),
+	search_empty: __( 'No pickup points found. Check the spelling or search by office name.', 'shipbg-for-woocommerce' ),
+	search_retry: __( 'Retry search', 'shipbg-for-woocommerce' ),
+	search_close: __( 'Close search', 'shipbg-for-woocommerce' ),
+	search_count: __( 'Pickup points found: %d. Use the Up and Down arrow keys to browse and Enter to choose.', 'shipbg-for-woocommerce' ),
+	search_selected: __( 'Selected pickup point: %s.', 'shipbg-for-woocommerce' ),
+	browse_map: __( 'Choose on the map', 'shipbg-for-woocommerce' ),
 	searching: __( 'Searching…', 'shipbg-for-woocommerce' ),
 	no_results: __( 'No pickup points found.', 'shipbg-for-woocommerce' ),
 	error: __( 'Could not load pickup points. Please try again.', 'shipbg-for-woocommerce' ),
-	select_point: __( 'Select a pickup point', 'shipbg-for-woocommerce' ),
+	select_point: __( 'Select a delivery point', 'shipbg-for-woocommerce' ),
 	close: __( 'Close', 'shipbg-for-woocommerce' ),
-	search_or_address: __( 'Search office or type an address…', 'shipbg-for-woocommerce' ),
+	search_or_address: __( 'City, postcode or address…', 'shipbg-for-woocommerce' ),
 	search: __( 'Search', 'shipbg-for-woocommerce' ),
 	list: __( 'List', 'shipbg-for-woocommerce' ),
 	map: __( 'Map', 'shipbg-for-woocommerce' ),
-	no_options: __( 'Search an office or type your address to see nearby pickup points.', 'shipbg-for-woocommerce' ),
+	no_options: __( 'No pickup points found. Search another city or address.', 'shipbg-for-woocommerce' ),
 	selected: __( 'Selected', 'shipbg-for-woocommerce' ),
-	select: __( 'Select', 'shipbg-for-woocommerce' ),
+	select: __( 'Choose', 'shipbg-for-woocommerce' ),
+	my_location: __( 'Locate me', 'shipbg-for-woocommerce' ),
+	select_this_point: __( 'Select this pickup point', 'shipbg-for-woocommerce' ),
+	nearby_point: _n( '%s pickup point nearby', '%s pickup points nearby', 1, 'shipbg-for-woocommerce' ),
+	nearby_points: _n( '%s pickup point nearby', '%s pickup points nearby', 2, 'shipbg-for-woocommerce' ),
+	locker: __( 'Locker', 'shipbg-for-woocommerce' ),
+	office: __( 'Office', 'shipbg-for-woocommerce' ),
+	km: __( 'km', 'shipbg-for-woocommerce' ),
+	finding_points: __( 'Finding pickup points…', 'shipbg-for-woocommerce' ),
+	pickup_point_cleared: __( 'Your pickup point is not available for the new address. Please choose another.', 'shipbg-for-woocommerce' ),
+	load_error: __( 'We couldn\'t load the pickup points. Please try again.', 'shipbg-for-woocommerce' ),
+	locate_error: __( 'We couldn\'t find your location. Search for a city or address.', 'shipbg-for-woocommerce' ),
 } );
 
 let labelCache = null;
+
+// Singular and plural are separate labels so both stay overridable through the
+// labels hook; unless one is overridden, the real count picks the plural form.
+const nearbyText = ( count ) => {
+	const defaults = defaultLabels();
+	const overridden =
+		t( 'nearby_point' ) !== defaults.nearby_point ||
+		t( 'nearby_points' ) !== defaults.nearby_points;
+	const template = overridden
+		? t( 1 === count ? 'nearby_point' : 'nearby_points' )
+		: _n( '%s pickup point nearby', '%s pickup points nearby', count, 'shipbg-for-woocommerce' );
+	return sprintf( template, count );
+};
 const t = ( key ) => {
 	if ( ! labelCache ) {
-		labelCache = extend.labels( defaultLabels() );
+		const overrides = shipbgSettings.label_overrides || {};
+		const defaults = defaultLabels();
+		Object.keys( overrides ).forEach( ( name ) => {
+			if ( name in defaults && typeof overrides[ name ] === 'string' ) {
+				defaults[ name ] = overrides[ name ];
+			}
+		} );
+		labelCache = extend.labels( defaults );
 	}
 	return labelCache[ key ];
 };
@@ -77,6 +124,10 @@ const restBase = () => String( shipbgSettings?.rest_url || '' ).replace( /\/?$/,
 // Carrier slug → display name from CarrierService (e.g. "Econt Express"); an
 // unknown slug is shown as it is.
 const carrierLabel = ( c ) => ( shipbgSettings?.carrier_names || {} )[ c ] || c || '';
+
+// Leaflet renders a string popup or tooltip as HTML; catalog and geocoder text
+// goes in as a text node.
+const leafletText = ( text ) => document.createTextNode( String( text ) );
 
 // Carrier slug → icon URL, exposed by ShipBGBlocksIntegration (same source the
 // classic checkout uses), so the block map modal renders the same logos.
@@ -116,6 +167,8 @@ const KNOWN_POINT_FIELDS = [
 	'carrier',
 	'lat',
 	'lng',
+	'in_bias_city',
+	'strong_match',
 ];
 
 const normalizePoint = ( item ) => {
@@ -141,6 +194,8 @@ const normalizePoint = ( item ) => {
 		carrier: String( item?.carrier ?? '' ),
 		lat: lat === null ? null : Number( lat ),
 		lng: lng === null ? null : Number( lng ),
+		in_bias_city: typeof item?.in_bias_city === 'boolean' ? item.in_bias_city : null,
+		strong_match: typeof item?.strong_match === 'boolean' ? item.strong_match : null,
 		extra,
 	};
 };
@@ -286,16 +341,6 @@ const currentCustomerAddress = () => {
 	return customer.shippingAddress || customer.billingAddress || {};
 };
 
-const customerAddressKey = ( address ) =>
-	[
-		address?.country || '',
-		address?.postcode || '',
-		address?.city || '',
-		address?.address_1 || '',
-	]
-		.map( ( value ) => String( value ).trim().toLowerCase() )
-		.join( '|' );
-
 // Leaves out pickup points abroad (Speedy's partner lockers) for the country
 // the order ships to.
 const recipientCountryParam = ( address = currentCustomerAddress() ) => {
@@ -319,12 +364,248 @@ const geocodeUrl = ( query, address = currentCustomerAddress() ) => {
 	);
 };
 
+const mapRequestCache = createRequestCache();
+// An empty pickup-points answer may be a lookup that failed upstream, so it is
+// asked again next time instead of being remembered.
+const hasAnswer = ( response ) =>
+	( response?.data?.features || response?.features || response?.data?.items || [] )
+		.length > 0;
+// A geocode answer that arrived (apiFetch rejects on any non-2xx status, and an
+// aborted request is never stored by the cache) with a features list that is
+// empty is remembered too: it only routes the finder to the real city search,
+// so reusing it cannot show a wrong point, and the city fallback opens instantly.
+const isGeocodeUrl = ( url ) => url.startsWith( `${ restBase() }geocode?` );
+const hasGeocodeAnswer = ( response ) =>
+	Array.isArray( response?.data?.features ) || Array.isArray( response?.features );
+const cachedMapFetch = ( url, signal ) =>
+	mapRequestCache.get(
+		url,
+		( s ) => apiFetch( { url, signal: s } ),
+		signal,
+		( response ) =>
+			hasAnswer( response ) ||
+			( isGeocodeUrl( url ) && hasGeocodeAnswer( response ) )
+	);
+
+const isAbort = ( err ) => err?.name === 'AbortError';
+
+const nearPointsUrl = ( lat, lng, address = currentCustomerAddress() ) =>
+	`${ restBase() }pickup-points?lat=${ lat }&lng=${ lng }&radius_km=20${ recipientCountryParam( address ) }`;
+
+const cityPointsUrl = ( city, address ) =>
+	`${ restBase() }pickup-points?query=${ encodeURIComponent( city ) }${ recipientCountryParam( address ) }`;
+
+const geocodeCoords = ( geo ) => {
+	const feat = ( geo?.data?.features || geo?.features || [] )[ 0 ];
+	const coords = feat?.geometry?.coordinates || [];
+	return typeof coords[ 1 ] === 'number' && typeof coords[ 0 ] === 'number'
+		? { lat: coords[ 1 ], lng: coords[ 0 ] }
+		: null;
+};
+
+const finderAddressKey = ( address ) =>
+	[ 'country', 'city', 'postcode', 'address_1' ]
+		.map( ( field ) => String( address?.[ field ] || '' ).trim() )
+		.join( '\u0001' );
+
+const VIEWPORT_MAX_RADIUS_KM = 100;
+const VIEWPORT_MIN_RADIUS_KM = 0.5;
+const VIEWPORT_DEBOUNCE_MS = 500;
+const VIEWPORT_PER_PAGE = 100;
+
+const toMapPoints = ( response, view ) =>
+	displayPoints(
+		resolvePoints( response )
+			.map( normalizePoint )
+			.filter( ( p ) => p.id && p.lat !== null && p.lng !== null ),
+		view
+	);
+
+const mergePoints = ( base, extra ) => {
+	if ( ! extra.length ) {
+		return base;
+	}
+	const seen = new Set( base.map( ( p ) => p.id ) );
+	return [ ...base, ...extra.filter( ( p ) => ! seen.has( p.id ) ) ];
+};
+
+// Moves the code makes (fit, resize) are not the customer's: the flag lives on
+// the persistent map state so every later fit is covered, not only the first.
+const runSilently = ( state, move ) => {
+	state.silent = true;
+	try {
+		move();
+	} finally {
+		state.silent = false;
+	}
+};
+
+const geolocationAvailable = () =>
+	typeof navigator !== 'undefined' && Boolean( navigator.geolocation );
+
+const CLEAR_NOTICE_ID = 'shipbg-pickup-point-cleared';
+const CLEAR_NOTICE_CONTEXT = 'wc/checkout/shipping-methods';
+
+// With an address the map opens on it, at the zoom that shows the most of its
+// nearest points as single badges.
+const FIT_NEAREST_POINTS = 8;
+const FIT_ZOOM_MIN = 13;
+const FIT_ZOOM_MAX = 17;
+
+const isCoord = ( p ) =>
+	Boolean( p ) &&
+	p.lat !== null &&
+	p.lng !== null &&
+	Number.isFinite( Number( p.lat ) ) &&
+	Number.isFinite( Number( p.lng ) );
+
+const metresBetween = ( a, b ) => {
+	const radians = Math.PI / 180;
+	const dLat = ( b.lat - a.lat ) * radians;
+	const dLng = ( b.lng - a.lng ) * radians;
+	const h = Math.sin( dLat / 2 ) ** 2 + Math.cos( a.lat * radians ) * Math.cos( b.lat * radians ) * Math.sin( dLng / 2 ) ** 2;
+	return 6371000 * 2 * Math.asin( Math.sqrt( Math.min( 1, h ) ) );
+};
+
+// The zoom (within the clamp) at which most of the nearest points are single
+// badges inside a view centred on the address; the lowest zoom wins a tie.
+const pickFitZoom = ( map, focus, points ) => {
+	const size = map.getSize();
+	const nearest = points
+		.map( ( p ) => ( { id: p.id, metres: metresBetween( focus, p ) } ) )
+		.sort( ( a, b ) => a.metres - b.metres )
+		.slice( 0, FIT_NEAREST_POINTS )
+		.map( ( p ) => p.id );
+	let best = { zoom: FIT_ZOOM_MIN, score: -1 };
+	for ( let zoom = FIT_ZOOM_MIN; zoom <= FIT_ZOOM_MAX; zoom++ ) {
+		const c = map.project( focus, zoom );
+		const score = groupMarkers( points, ( p ) => map.project( p, zoom ), carrierIcon ).filter(
+			( g ) =>
+				g.members.length === 1 &&
+				nearest.includes( g.members[ 0 ].id ) &&
+				Math.abs( g.x - c.x ) <= size.x / 2 - 20 &&
+				Math.abs( g.y - c.y ) <= size.y / 2 - 20
+		).length;
+		if ( score > best.score ) {
+			best = { zoom, score };
+		}
+	}
+	return best.zoom;
+};
+
+const fitMapView = ( map, fit ) => {
+	if ( fit.focus ) {
+		map.setView( fit.focus, fit.zoom, { animate: false } );
+		return;
+	}
+	map.fitBounds( fit.bounds, { ...fit.options, animate: false } );
+};
+
+const buildCustomerIcon = ( L ) =>
+	L.divIcon( {
+		className: 'shipbg-customer-marker',
+		html: '<div class="shipbg-pulse-ring"></div><div class="shipbg-pulse-dot"></div>',
+		iconSize: [ 24, 24 ],
+		iconAnchor: [ 12, 12 ],
+	} );
+
+const groupKey = ( members ) =>
+	members.length === 1 ? members[ 0 ].id : `g:${ members.map( ( m ) => m.id ).sort().join( '|' ) }`;
+
+const pinIcons = new Map();
+const clusterTemplates = new Map();
+const clusterLogos = new Map();
+
+const buildClusterIcon = ( L, members ) => {
+	const count = String( members.length );
+	const carriers = [ ...new Set( members.map( member => member.carrier ) ) ].filter( carrierIcon ).sort();
+	const key = JSON.stringify( [ count.length, carriers ] );
+	let template = clusterTemplates.get( key );
+	if ( ! template ) {
+		const shown = carriers.length > 3 ? carriers.slice( 0, 2 ) : carriers;
+		const remaining = carriers.length - shown.length;
+		const logos = shown.map( carrier => {
+			if ( ! clusterLogos.has( carrier ) ) {
+				const image = document.createElement( 'img' );
+				image.src = carrierIcon( carrier );
+				image.alt = '';
+				image.decoding = 'async';
+				image.width = 16;
+				image.height = 16;
+				clusterLogos.set( carrier, image.outerHTML );
+			}
+			return clusterLogos.get( carrier );
+		} ).join( '' );
+		const extra = remaining > 0 ? `<span class="shipbg-cluster-more">+${ remaining }</span>` : '';
+		const slots = carrierSlots( carriers.length );
+		const badges = slots ? `<span class="shipbg-cluster-carriers">${ logos }${ extra }</span>` : '';
+		template = {
+			html: `<span class="shipbg-cluster-pill"><span class="shipbg-cluster-number">{count}</span>${ badges }</span>`,
+			width: pillWidth( count, carriers.length ),
+		};
+		clusterTemplates.set( key, template );
+	}
+	return L.divIcon( {
+		html: template.html.replace( '{count}', count ),
+		className: 'shipbg-finder-cluster',
+		iconSize: [ template.width, 44 ],
+		iconAnchor: [ template.width / 2, 22 ],
+	} );
+};
+
+const buildPinIcon = ( L, carrier, selected = false ) => {
+	const key = `${ carrier }:${ selected }`;
+	if ( pinIcons.has( key ) ) {
+		return pinIcons.get( key );
+	}
+	const badge = document.createElement( 'span' );
+	const logo = carrierIcon( carrier );
+	if ( logo ) {
+		const image = document.createElement( 'img' );
+		image.src = logo;
+		image.alt = '';
+		image.decoding = 'async';
+		image.width = selected ? 22 : 18;
+		image.height = selected ? 22 : 18;
+		badge.appendChild( image );
+	} else {
+		badge.className = 'shipbg-finder-pin-dot';
+	}
+	const size = selected ? 36 : 30;
+	const icon = L.divIcon( {
+		className:
+			'shipbg-finder-pin' + ( selected ? ' is-selected' : '' ),
+		html: badge.outerHTML,
+		iconSize: [ size, size ],
+		iconAnchor: [ size / 2, size / 2 ],
+		popupAnchor: [ 0, -size / 2 ],
+	} );
+	pinIcons.set( key, icon );
+	return icon;
+};
+
 let shipbgDeliveryTypeIntent = '';
 let shipbgPickupPointIntent = null;
 let shipbgMapOpenIntent = Boolean( window.shipbgMapOpenIntent );
 let shipbgMapQueryIntent = '';
+let shipbgMapViewIntent = 'list';
+// What the open map last loaded ({ kind: 'near', lat, lng, label } or
+// { kind: 'city', city, address }); a remounted control replays it.
+let shipbgMapLoadIntent = null;
+// Country the order shipped to when the selected point was chosen.
+let shipbgPointCountryIntent = '';
+// The point the shopper chose last. A quote is judged only against it: a cart
+// response made for an older pick (still in flight when the new one was made)
+// never clears the new pick.
+let shipbgPointSelectionIntent = '';
+// Destination (see destinationKey) the point was chosen or last confirmed
+// with: the point is judged again only when the destination differs from it.
+let shipbgPointDestinationIntent = '';
 let shipbgFinderQueryIntent = '';
 let shipbgFinderResultsIntent = [];
+let shipbgFinderResultsKey = '';
+let lastMapResult = null;
+const mapAddressKey = ( address = currentCustomerAddress() ) => finderAddressKey( address );
 
 const rememberMapOpen = ( isOpen ) => {
 	shipbgMapOpenIntent = isOpen;
@@ -446,12 +727,17 @@ const ShipBGCheckoutBlock = () => {
 	const selectedShipbgRate =
 		shipbgRates.find( ( rate ) => rate?.selected ) || null;
 
-	const checkoutAddressKey = useSelect( ( select ) => {
-		const cartStore = select( 'wc/store/cart' );
-		const customer = cartStore?.getCustomerData?.() || {};
-		return customerAddressKey(
-			customer.shippingAddress || customer.billingAddress || {}
-		);
+	// The country the shipping rates were calculated for (the server's answer,
+	// not the form's): judging a typed country before the server has it would
+	// send an update that takes the shopper's unsaved address back.
+	const checkoutCountry = useSelect( ( select ) => {
+		const cart = select( 'wc/store/cart' )?.getCartData?.() || {};
+		const destination = ( cart.shippingRates || [] )[ 0 ]?.destination;
+		return String( destination?.country || '' ).trim();
+	}, [] );
+	const mapDestinationKey = useSelect( ( select ) => {
+		const customer = select( 'wc/store/cart' )?.getCustomerData?.() || {};
+		return mapAddressKey( customer.shippingAddress || customer.billingAddress || {} );
 	}, [] );
 
 	const serverDeliveryType = normalizeDeliveryType( shipbgExtension.delivery_type );
@@ -506,24 +792,58 @@ const ShipBGCheckoutBlock = () => {
 		updateInFlight || deliveryIntentPending || pickupPointIntentPending;
 	const [ query, setQuery ] = useState( shipbgFinderQueryIntent );
 	const [ results, setResults ] = useState( shipbgFinderResultsIntent );
+	const [ resultsKey, setResultsKey ] = useState( shipbgFinderResultsKey );
+	const searchEndpoint = pickupSearchUrl( restBase(), query, currentCustomerAddress() );
+	const searchResults = useMemo( () => resultsKey === searchEndpoint ? results : [], [ resultsKey, searchEndpoint, results ] );
 	const [ loading, setLoading ] = useState( false );
 	const [ error, setError ] = useState( '' );
 	const [ selectedPoint, setSelectedPoint ] = useState( shipbgPickupPointIntent );
 	const [ mapOpen, setMapOpen ] = useState( shipbgMapOpenIntent );
-	const [ mapPoints, setMapPoints ] = useState( [] );
-	const [ mapFocus, setMapFocus ] = useState( null );
-	const [ mapView, setMapView ] = useState( 'list' );
+	const cachedResult = lastMapResult?.key === mapAddressKey() ? lastMapResult : null;
+	const [ mapPoints, setMapPoints ] = useState( cachedResult?.points || [] );
+	const [ mapFocus, setMapFocus ] = useState( cachedResult?.focus || null );
+	const [ previewPoint, setPreviewPoint ] = useState( null );
+	const [ mapView, setMapView ] = useState( shipbgMapViewIntent );
+	const [ mapExtraPoints, setMapExtraPoints ] = useState( [] );
+	const [ mapError, setMapError ] = useState( '' );
+	const [ geoError, setGeoError ] = useState( '' );
 	const [ mapQuery, setMapQuery ] = useState( shipbgMapQueryIntent );
 	const [ mapSearchResults, setMapSearchResults ] = useState( [] );
+	const [ mapSettled, setMapSettled ] = useState( false );
+	const [ mapAssetsReady, setMapAssetsReady ] = useState( false );
 	const mapNode = useRef( null );
+	const mapState = useRef( null );
+	const mapLoadToken = useRef( 0 );
+	const mapSearchAbort = useRef( null );
+	const mapHandlers = useRef( {} );
 	const mapSearchDebounce = useRef( null );
-	const previousAddressKey = useRef( '' );
+	const geoLocateToken = useRef( 0 );
+	const prefetchKey = useRef( '' );
+	const viewportAbort = useRef( null );
+	const viewportTimer = useRef( null );
+	const lastClearKey = useRef( '' );
 	const officePickGuard = useRef( { id: '', time: 0 } );
 	const announcedOptionsKey = useRef( null );
 	const announcedFallbackKey = useRef( '' );
 	const confirmedKey = useRef( '' );
 	const latestRates = useRef( [] );
 	latestRates.current = shipbgRates;
+	const shownPoints = useMemo(
+		() => mergePoints( mapPoints, mapExtraPoints ),
+		[ mapPoints, mapExtraPoints ]
+	);
+	useEffect( () => {
+		if ( previewPoint && mapOpen ) {
+			const list = document.querySelector( '.shipbg-finder-modal .shipbg-map-points-list' );
+			const item = Array.from( list?.querySelectorAll( '[data-id]' ) || [] ).find( node => node.dataset.id === previewPoint.id );
+			if ( list && item ) {
+				const itemRect = item.getBoundingClientRect();
+				const listRect = list.getBoundingClientRect();
+				if ( itemRect.bottom > listRect.bottom ) list.scrollTop += itemRect.bottom - listRect.bottom;
+				if ( itemRect.top < listRect.top ) list.scrollTop -= listRect.top - itemRect.top;
+			}
+		}
+	}, [ previewPoint, mapOpen ] );
 
 	useEffect( () => {
 		const key = shipbgRates
@@ -679,22 +999,88 @@ const ShipBGCheckoutBlock = () => {
 		} );
 	};
 
-	const loadMapPointsNear = ( lat, lng, label = '' ) => {
-		setMapFocus( { lat, lng, label } );
+	// Points and the customer marker are applied together, so the map moves to
+	// the final bounds once instead of once per piece.
+	// `centre` is the id of the selected point the load is centred on ('' for
+	// the address), so a cached result is only reused for the same centre.
+	const applyMapPoints = ( points, focus = null, centre = '' ) => {
+		lastMapResult = { key: mapAddressKey(), centre, points, focus };
+		setMapFocus( focus );
+		setMapPoints( points );
+		setMapExtraPoints( [] );
+		setMapError( '' );
+		setMapSettled( true );
+	};
 
-		return apiFetch( {
-			url: `${ restBase() }pickup-points?lat=${ lat }&lng=${ lng }&radius_km=20${ recipientCountryParam() }`,
-		} ).then( ( response ) => {
-			const points = displayPoints(
-				resolvePoints( response )
-					.map( normalizePoint )
-					.filter( ( p ) => p.id && p.lat !== null && p.lng !== null ),
-				'map'
-			);
-			setMapPoints( points );
-			setMapSearchResults( [] );
-			return points;
-		} );
+	const failMapLoad = () => {
+		setMapError( t( 'load_error' ) );
+		setMapSettled( true );
+	};
+
+	const changeMapView = ( view ) => {
+		shipbgMapViewIntent = view;
+		setMapView( view );
+	};
+
+	// opts.centre: id of the selected point the map is centred on (no customer
+	// marker); opts.first: text matches listed before the points by distance.
+	const loadMapPointsNear = ( lat, lng, label = '', opts = {} ) => {
+		const token = ( mapLoadToken.current += 1 );
+		shipbgMapLoadIntent = { kind: 'near', lat, lng, label, opts };
+
+		return cachedMapFetch( nearPointsUrl( lat, lng ) )
+			.then( ( response ) => {
+				if ( token !== mapLoadToken.current ) {
+					return [];
+				}
+				const first = opts.first || [];
+				const taken = new Set( first.map( ( p ) => p.id ) );
+				const points = [
+					...first,
+					...toMapPoints( response, 'map' ).filter( ( p ) => ! taken.has( p.id ) ),
+				];
+				applyMapPoints(
+					points,
+					{ lat, lng, label, ...( opts.centre || first.length > 0 ? { centre: true } : {} ) },
+					opts.centre || ''
+				);
+				setMapSearchResults( [] );
+				return points;
+			} )
+			.catch( ( err ) => {
+				if ( token === mapLoadToken.current && ! isAbort( err ) ) {
+					failMapLoad();
+				}
+				return [];
+			} );
+	};
+
+	// Same text search the finder runs for a typed city; the map fits the
+	// points it returns (no focus marker: there are no coordinates to trust).
+	const loadMapPointsByCity = ( city, addr ) => {
+		if ( '' === city ) {
+			applyMapPoints( [] );
+			return Promise.resolve( [] );
+		}
+
+		const token = ( mapLoadToken.current += 1 );
+		shipbgMapLoadIntent = { kind: 'city', city, address: addr };
+
+		return cachedMapFetch( cityPointsUrl( city, addr ) )
+			.then( ( response ) => {
+				if ( token !== mapLoadToken.current ) {
+					return [];
+				}
+				const points = toMapPoints( response, 'map' );
+				applyMapPoints( points );
+				return points;
+			} )
+			.catch( ( err ) => {
+				if ( token === mapLoadToken.current && ! isAbort( err ) ) {
+					failMapLoad();
+				}
+				return [];
+			} );
 	};
 
 	const closeMap = () => {
@@ -702,16 +1088,37 @@ const ShipBGCheckoutBlock = () => {
 			emit( 'map-closed', { carrier: null } );
 		}
 		rememberMapOpen( false );
+		shipbgMapLoadIntent = null;
+		shipbgMapViewIntent = 'list';
+		clearTimeout( mapSearchDebounce.current );
+		clearTimeout( viewportTimer.current );
+		mapSearchAbort.current?.abort();
+		viewportAbort.current?.abort();
+		mapLoadToken.current += 1;
+		geoLocateToken.current += 1;
+		setPreviewPoint( null );
 		setMapOpen( false );
 	};
 
-	const clearPickupPoint = () => {
-		emit( 'selection-cleared', { reason: 'address_changed' } );
+	const clearPickupPoint = ( reason ) => {
+		emit( 'selection-cleared', { reason } );
 		confirmedKey.current = '';
 		shipbgPickupPointIntent = null;
+		shipbgPointCountryIntent = '';
+		shipbgPointSelectionIntent = '';
+		shipbgPointDestinationIntent = '';
 		pickupPointReapplyCount.current = 0;
 		setIntendedPickupPoint( null );
 		setSelectedPoint( null );
+		dispatch( 'core/notices' )?.createNotice(
+			'warning',
+			t( 'pickup_point_cleared' ),
+			{
+				id: CLEAR_NOTICE_ID,
+				context: CLEAR_NOTICE_CONTEXT,
+				isDismissible: true,
+			}
+		);
 
 		return shipbgCartUpdate( {
 			namespace: 'shipbg',
@@ -722,35 +1129,83 @@ const ShipBGCheckoutBlock = () => {
 		} );
 	};
 
+	// A selected point stays through address changes and is dropped only when
+	// it no longer applies (see pickupPointClearReason). Judged on every change
+	// of the quote, not only of the address: the new rates may arrive after it.
 	useEffect( () => {
-		if ( checkoutAddressKey === '|||' ) {
-			return;
-		}
-
-		if ( '' === previousAddressKey.current ) {
-			previousAddressKey.current = checkoutAddressKey;
-			return;
-		}
-
-		if ( previousAddressKey.current === checkoutAddressKey ) {
-			return;
-		}
-
-		if ( updateInFlight ) {
-			return;
-		}
-
-		previousAddressKey.current = checkoutAddressKey;
-
 		if (
 			'pickup_point' !== deliveryType ||
-			( ! savedPoint && ! intendedPickupPoint )
+			! savedPoint ||
+			! checkoutCountry ||
+			isFallback ||
+			updateInFlight ||
+			deliveryIntentPending ||
+			pickupPointIntentPending
 		) {
 			return;
 		}
 
-		track( clearPickupPoint() );
-	}, [ checkoutAddressKey, deliveryType, savedPoint, intendedPickupPoint, updateInFlight ] ); // eslint-disable-line react-hooks/exhaustive-deps
+		if ( ! shipbgPointCountryIntent ) {
+			shipbgPointCountryIntent = checkoutCountry;
+		}
+		const cartData = dataSelect( 'wc/store/cart' )?.getCartData?.() || {};
+		// With no pick of this page waiting to be applied, the point the server
+		// holds IS the current selection (saved session, fallback text, a point
+		// the server replaced): the intent follows it, so it never goes stale.
+		if ( ! intendedPickupPoint || ! shipbgPointSelectionIntent ) {
+			shipbgPointSelectionIntent = String( savedPoint.id );
+		}
+		// A quote made for an older pick is not a verdict on the new one. The
+		// country is a fact about the order, not about the quote: always judged.
+		const staleQuote =
+			String( savedPoint.id ) !== shipbgPointSelectionIntent;
+
+		// Only a changed destination puts the point to the test: a re-quote of
+		// the same destination (cart change, outage) never clears it.
+		const destination = destinationKey( cartData );
+		if ( ! shipbgPointDestinationIntent ) {
+			shipbgPointDestinationIntent = destination;
+		}
+		const addressChanged = destination !== shipbgPointDestinationIntent;
+
+		const reason = pickupPointClearReason( {
+			point: savedPoint,
+			pointCountry: shipbgPointCountryIntent,
+			country: checkoutCountry,
+			ratesLoaded:
+				! staleQuote &&
+				addressChanged &&
+				Boolean( cartData.hasCalculatedShipping ),
+			cartData,
+			pickupRates: shipbgExtension.pickup_rates,
+		} );
+		if ( ! reason ) {
+			lastClearKey.current = '';
+			// Kept: this destination is now the one the point is confirmed for.
+			if ( ! staleQuote && cartData.hasCalculatedShipping ) {
+				shipbgPointDestinationIntent = destination;
+			}
+			return;
+		}
+
+		const key = reason + '|' + String( savedPoint.id );
+		if ( key === lastClearKey.current ) {
+			return;
+		}
+		lastClearKey.current = key;
+		track( clearPickupPoint( reason ) );
+	}, [
+		deliveryType,
+		savedPoint,
+		checkoutCountry,
+		isFallback,
+		shipbgRates,
+		shipbgExtension,
+		intendedPickupPoint,
+		updateInFlight,
+		deliveryIntentPending,
+		pickupPointIntentPending,
+	] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	useEffect( () => {
 		if (
@@ -891,11 +1346,16 @@ const ShipBGCheckoutBlock = () => {
 				confirmedKey.current = '';
 			}
 			shipbgPickupPointIntent = null;
+			shipbgPointCountryIntent = '';
+			shipbgPointSelectionIntent = '';
+			shipbgPointDestinationIntent = '';
 			pickupPointReapplyCount.current = 0;
 			setIntendedPickupPoint( null );
 			setSelectedPoint( null );
 			shipbgFinderQueryIntent = '';
 			shipbgFinderResultsIntent = [];
+			shipbgFinderResultsKey = '';
+			setResultsKey( '' );
 			setQuery( '' );
 			setResults( [] );
 		}
@@ -922,6 +1382,15 @@ const ShipBGCheckoutBlock = () => {
 			pickup_point: pointSnapshot( point ),
 		} );
 		shipbgDeliveryTypeIntent = 'pickup_point';
+		shipbgPointCountryIntent = checkoutCountry;
+		shipbgPointSelectionIntent = String( point.id );
+		shipbgPointDestinationIntent = destinationKey(
+			dataSelect( 'wc/store/cart' )?.getCartData?.() || {}
+		);
+		dispatch( 'core/notices' )?.removeNotice(
+			CLEAR_NOTICE_ID,
+			CLEAR_NOTICE_CONTEXT
+		);
 		intentReapplyCount.current = 0;
 		rateCarrierReapplyCount.current = 0;
 		pickerPickPending.current = true;
@@ -929,6 +1398,8 @@ const ShipBGCheckoutBlock = () => {
 		rememberPickupPoint( point );
 		shipbgFinderQueryIntent = '';
 		shipbgFinderResultsIntent = [];
+		shipbgFinderResultsKey = '';
+		setResultsKey( '' );
 		setQuery( '' );
 		setResults( [] );
 
@@ -953,6 +1424,8 @@ const ShipBGCheckoutBlock = () => {
 
 	// ── fallback free-text submit (backend offline) ──────────────────────────
 	const handleFallbackOffice = ( value ) => {
+		shipbgPointSelectionIntent = '';
+		shipbgPointDestinationIntent = '';
 		track(
 			shipbgCartUpdate( {
 				namespace: 'shipbg',
@@ -982,20 +1455,27 @@ const ShipBGCheckoutBlock = () => {
 
 		if ( trimmed.length < 2 ) {
 			shipbgFinderResultsIntent = [];
+			shipbgFinderResultsKey = '';
+			setResultsKey( '' );
 			setResults( [] );
 			setError( '' );
 			setLoading( false );
 			return;
 		}
 
-		const endpoint = `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }${ recipientCountryParam() }`;
+		const endpoint = pickupSearchUrl( restBase(), trimmed, currentCustomerAddress() );
 		const controller = new AbortController();
 		abortRef.current = controller;
 
 		setLoading( true );
 		setError( '' );
 
-		apiFetch( { url: endpoint, signal: controller.signal } )
+		mapRequestCache.get(
+			endpoint,
+			signal => apiFetch( { url: endpoint, signal } ),
+			controller.signal,
+			hasAnswer
+		)
 			.then( ( response ) => {
 				const points = displayPoints(
 					resolvePoints( response )
@@ -1003,7 +1483,7 @@ const ShipBGCheckoutBlock = () => {
 						.filter( ( p ) => p.id ),
 					'search'
 				);
-				if ( shipbgFinderQueryIntent.trim() !== trimmed ) {
+				if ( controller.signal.aborted || endpoint !== pickupSearchUrl( restBase(), shipbgFinderQueryIntent, currentCustomerAddress() ) ) {
 					return;
 				}
 				emit( 'pickup-search-completed', {
@@ -1011,19 +1491,23 @@ const ShipBGCheckoutBlock = () => {
 					count: points.length,
 				} );
 				shipbgFinderResultsIntent = points;
+				shipbgFinderResultsKey = endpoint;
 				setResults( points );
+				setResultsKey( endpoint );
 				setLoading( false );
 			} )
 			.catch( ( err ) => {
-				if ( err?.name === 'AbortError' ) {
+				if ( err?.name === 'AbortError' || controller.signal.aborted ) {
 					return;
 				}
-				if ( shipbgFinderQueryIntent.trim() !== trimmed ) {
+				if ( endpoint !== pickupSearchUrl( restBase(), shipbgFinderQueryIntent, currentCustomerAddress() ) ) {
 					return;
 				}
 				emit( 'pickup-search-failed', { carrier: null } );
 				shipbgFinderResultsIntent = [];
+				shipbgFinderResultsKey = '';
 				setResults( [] );
+				setResultsKey( '' );
 				setLoading( false );
 				setError(
 					t( 'error' )
@@ -1031,13 +1515,15 @@ const ShipBGCheckoutBlock = () => {
 			} );
 	}, [] ); // eslint-disable-line react-hooks/exhaustive-deps
 
-	const handleInputChange = ( e ) => {
-		const val = e.target.value;
+	const handleInputChange = ( val ) => {
 		shipbgFinderQueryIntent = val;
 		setQuery( val );
 		clearTimeout( debounceRef.current );
+		abortRef.current?.abort();
 		if ( val.trim().length < 2 ) {
 			shipbgFinderResultsIntent = [];
+			shipbgFinderResultsKey = '';
+			setResultsKey( '' );
 			setResults( [] );
 			setLoading( false );
 			setError( '' );
@@ -1049,25 +1535,31 @@ const ShipBGCheckoutBlock = () => {
 	};
 
 	useEffect( () => {
-		if (
-			shipbgFinderQueryIntent.trim().length >= 2 &&
-			shipbgFinderResultsIntent.length === 0
-		) {
-			search( shipbgFinderQueryIntent );
+		if ( shipbgFinderQueryIntent.trim().length < 2 || shipbgFinderResultsKey === searchEndpoint ) {
+			return;
 		}
-	}, [] ); // eslint-disable-line react-hooks/exhaustive-deps
+		clearTimeout( debounceRef.current );
+		abortRef.current?.abort();
+		shipbgFinderResultsIntent = [];
+		shipbgFinderResultsKey = '';
+		setResults( [] );
+		setResultsKey( '' );
+		setLoading( false );
+		setError( '' );
+		search( shipbgFinderQueryIntent );
+	}, [ mapDestinationKey ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// ── map: seed offices near the customer's shipping address ────────────────
 	const loadMapPoints = useCallback( () => {
-		// Prefer whatever the customer already searched (real points w/ coords).
-		const fromSearch = displayPoints(
-			results.filter( ( p ) => p.lat !== null && p.lng !== null ),
-			'map'
-		);
-		if ( fromSearch.length > 0 ) {
-			setMapFocus( null );
-			setMapPoints( fromSearch );
-			return;
+		// A selected point with coordinates centres the map; the inline search
+		// results never seed it.
+		if ( isCoord( selectedPoint ) ) {
+			return loadMapPointsNear(
+				selectedPoint.lat,
+				selectedPoint.lng,
+				'',
+				{ centre: String( selectedPoint.id ) }
+			).catch( failMapLoad );
 		}
 
 		const addr = currentCustomerAddress();
@@ -1075,43 +1567,272 @@ const ShipBGCheckoutBlock = () => {
 		const city = String( addr.city || '' ).trim();
 
 		if ( '' === q && '' === city ) {
-			setMapPoints( [] );
+			mapLoadToken.current += 1;
+			applyMapPoints( [] );
 			return;
 		}
 
-		apiFetch( { url: geocodeUrl( q || city, addr ) } )
+		const token = ( mapLoadToken.current += 1 );
+		return cachedMapFetch( geocodeUrl( q || city, addr ) )
 			.then( ( geo ) => {
-				const feat = ( geo?.data?.features || geo?.features || [] )[ 0 ];
-				const coords = feat?.geometry?.coordinates || [];
-				const lng = coords[ 0 ];
-				const lat = coords[ 1 ];
-				if ( typeof lat !== 'number' || typeof lng !== 'number' ) {
-					setMapPoints( [] );
-					return;
+				if ( token !== mapLoadToken.current ) {
+					return undefined;
 				}
+				const near = geocodeCoords( geo );
+				if ( ! near ) {
+					// The address does not geocode: list the points the text
+					// search finds for the checkout city, as typing it would.
+					return loadMapPointsByCity( city, addr );
+				}
+				const { lat, lng } = near;
 				return loadMapPointsNear( lat, lng, q || city );
 			} )
-			.catch( () => setMapPoints( [] ) );
-	}, [ results ] );
+			.catch( ( err ) => {
+				if ( token === mapLoadToken.current && ! isAbort( err ) ) {
+					failMapLoad();
+				}
+			} );
+	}, [ selectedPoint ] );
+
+	const prefetchMap = () => {
+		loadMapAssets( shipbgSettings.map_assets )
+			.then( () => setMapAssetsReady( true ) )
+			.catch( () => {} );
+		const key = mapAddressKey();
+		if ( ! mapOpen && prefetchKey.current !== key ) {
+			prefetchKey.current = key;
+			Promise.resolve( loadMapPoints() ).catch( () => {} );
+		}
+	};
+
+	const seenDestinationKey = useRef( mapDestinationKey );
+	useEffect( () => {
+		const destinationChanged = seenDestinationKey.current !== mapDestinationKey;
+		seenDestinationKey.current = mapDestinationKey;
+		if ( lastMapResult && lastMapResult.key !== mapDestinationKey ) {
+			lastMapResult = null;
+			mapLoadToken.current += 1;
+			setMapPoints( [] );
+			setMapExtraPoints( [] );
+			setMapFocus( null );
+			setPreviewPoint( null );
+			setMapSettled( false );
+		}
+		if ( deliveryType === 'pickup_point' && ! isFallback ) {
+			if ( mapOpen ) {
+				// On mount the remount replay below reloads; only a changed
+				// address needs a load here.
+				if ( destinationChanged ) {
+					Promise.resolve( loadMapPoints() ).catch( failMapLoad );
+				}
+			} else {
+				prefetchMap();
+			}
+		}
+	}, [ deliveryType, mapDestinationKey ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	const openMap = () => {
 		const initialQuery = shipbgMapQueryIntent || checkoutMapQuery();
 
 		rememberMapOpen( true );
 		emit( 'map-opened', { carrier: null } );
-		setMapView( 'list' );
+		changeMapView( 'list' );
 		shipbgMapQueryIntent = initialQuery;
+		shipbgMapLoadIntent = null;
 		setMapQuery( initialQuery );
 		setMapSearchResults( [] );
+		setMapExtraPoints( [] );
+		setMapError( '' );
+		setGeoError( '' );
 		setMapOpen( true );
-		Promise.resolve()
-			.then( loadMapPoints )
-			.catch( () => setMapPoints( [] ) );
+		setMapSettled( mapPoints.length > 0 );
+		const centre = isCoord( selectedPoint ) ? String( selectedPoint.id ) : '';
+		if (
+			lastMapResult?.key !== mapAddressKey() ||
+			( lastMapResult?.centre || '' ) !== centre ||
+			mapPoints.length === 0
+		) {
+			Promise.resolve().then( loadMapPoints ).catch( failMapLoad );
+		}
+		navigator.permissions?.query( { name: 'geolocation' } )
+			.then( ( permission ) => {
+				if ( permission.state === 'granted' && shipbgMapOpenIntent ) {
+					locateMe();
+				}
+			} ).catch( () => {} );
+	};
+
+	useEffect( () => {
+		if ( ! mapOpen ) {
+			return undefined;
+		}
+		const previous = document.activeElement;
+		const dialog = document.getElementById( 'shipbg-map-modal' );
+		const overflow = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		dialog?.querySelector( '.shipbg-map-close' )?.focus();
+		const keydown = ( event ) => {
+			if ( event.key === 'Escape' ) {
+				event.preventDefault();
+				closeMap();
+			}
+			if ( event.key === 'Tab' ) {
+				const controls = Array.from( ( dialog || document ).querySelectorAll( 'button:not(:disabled),input,a[href],[tabindex="0"]' ) ).filter( ( el ) => el.getClientRects().length );
+				const first = controls[ 0 ];
+				const last = controls[ controls.length - 1 ];
+				if ( event.shiftKey && document.activeElement === first ) {
+					event.preventDefault();
+					last?.focus();
+				} else if ( ! event.shiftKey && document.activeElement === last ) {
+					event.preventDefault();
+					first?.focus();
+				}
+			}
+		};
+		document.addEventListener( 'keydown', keydown );
+		return () => {
+			document.body.style.overflow = overflow;
+			document.removeEventListener( 'keydown', keydown );
+			previous?.focus();
+		};
+	}, [ mapOpen ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// Woo replaces the shipping subtree while the customer's address is saved:
+	// this control is then mounted again with the map still open (the intent
+	// lives at module scope) but without its points, and the load that was in
+	// flight belonged to the unmounted copy. Load again what the map last showed.
+	useEffect( () => {
+		if ( ! shipbgMapOpenIntent ) {
+			return;
+		}
+		const replay = shipbgMapLoadIntent;
+		let load;
+		if ( 'near' === replay?.kind ) {
+			load = loadMapPointsNear( replay.lat, replay.lng, replay.label, replay.opts );
+		} else if (
+			'city' === replay?.kind &&
+			String( replay.address?.country || '' ) ===
+				String( currentCustomerAddress()?.country || '' )
+		) {
+			load = loadMapPointsByCity( replay.city, replay.address );
+		} else {
+			load = Promise.resolve().then( loadMapPoints );
+		}
+		load.catch( failMapLoad );
+	}, [] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// Work this copy started must not land in the next one (or after close).
+	useEffect(
+		() => () => {
+			clearTimeout( mapSearchDebounce.current );
+			clearTimeout( viewportTimer.current );
+			clearTimeout( debounceRef.current );
+			mapSearchAbort.current?.abort();
+			viewportAbort.current?.abort();
+			abortRef.current?.abort();
+			mapLoadToken.current += 1;
+			geoLocateToken.current += 1;
+		},
+		[]
+	);
+
+	// "My location": centre the map on the customer and list the points near.
+	const locateMe = () => {
+		setGeoError( '' );
+		if ( document.activeElement?.matches( '.shipbg-finder-modal input' ) ) {
+			document.activeElement.blur();
+		}
+		const geoToken = ( geoLocateToken.current += 1 );
+		navigator.geolocation.getCurrentPosition(
+			( position ) => {
+				if ( geoToken !== geoLocateToken.current ) {
+					return;
+				}
+				const { latitude, longitude } = position.coords;
+				if ( mapState.current ) {
+					mapState.current.fitKey = null;
+					mapState.current.map.closePopup();
+				}
+				clearTimeout( mapSearchDebounce.current );
+				mapSearchAbort.current?.abort();
+				setMapSearchResults( [] );
+				loadMapPointsNear( latitude, longitude ).then( ( points ) => {
+					if ( geoToken !== geoLocateToken.current ) {
+						return;
+					}
+					const nearest = points.filter( isCoord ).sort( ( a, b ) =>
+						metresBetween( { lat: latitude, lng: longitude }, a ) -
+						metresBetween( { lat: latitude, lng: longitude }, b )
+					)[ 0 ];
+					const city = nearest?.city;
+					if ( city ) {
+						shipbgMapQueryIntent = city;
+						setMapQuery( city );
+					}
+				} );
+			},
+			() => {
+				if ( geoToken === geoLocateToken.current ) {
+					setGeoError( t( 'locate_error' ) );
+				}
+			},
+			{ timeout: 15000, maximumAge: 60000 }
+		);
+	};
+
+	// The map was moved by the customer: load the points of the area it shows
+	// (the way the classic checkout's map does) and add them to the list.
+	const loadViewportPoints = () => {
+		const state = mapState.current;
+		if ( ! state ) {
+			return;
+		}
+		const bounds = state.map.getBounds();
+		const center = bounds.getCenter();
+		const radiusKm = Math.min(
+			center.distanceTo( bounds.getNorthEast() ) / 1000,
+			VIEWPORT_MAX_RADIUS_KM
+		);
+		const hash = `${ center.lat.toFixed( 3 ) },${ center.lng.toFixed( 3 ) },${ radiusKm.toFixed( 1 ) }`;
+		if ( hash === state.viewportHash || radiusKm < VIEWPORT_MIN_RADIUS_KM ) {
+			return;
+		}
+		state.viewportHash = hash;
+
+		viewportAbort.current?.abort();
+		const controller = new AbortController();
+		viewportAbort.current = controller;
+
+		cachedMapFetch(
+			`${ restBase() }pickup-points?lat=${ center.lat }&lng=${ center.lng }&radius_km=${ radiusKm.toFixed( 1 ) }${ recipientCountryParam() }&per_page=${ VIEWPORT_PER_PAGE }`,
+			controller.signal
+		)
+			.then( ( response ) => {
+				if ( controller.signal.aborted ) {
+					return;
+				}
+				setMapError( '' );
+				const found = toMapPoints( response, 'map' );
+				if ( found.length ) {
+					setMapExtraPoints( ( current ) =>
+						mergePoints( current, found )
+					);
+				}
+			} )
+			.catch( ( err ) => {
+				if ( isAbort( err ) ) {
+					return;
+				}
+				// Asked again when the map moves to this area once more.
+				state.viewportHash = '';
+				setMapError( t( 'load_error' ) );
+			} );
 	};
 
 	const handleOpenMap = ( event ) => {
 		event.preventDefault();
 		event.stopPropagation();
+		event.currentTarget.focus();
 		openMap();
 	};
 
@@ -1122,23 +1843,34 @@ const ShipBGCheckoutBlock = () => {
 		shipbgMapQueryIntent = value;
 		setMapQuery( value );
 		clearTimeout( mapSearchDebounce.current );
+		mapSearchAbort.current?.abort();
 		const trimmed = value.trim();
 		if ( trimmed.length < 2 ) {
 			setMapSearchResults( [] );
 			return;
 		}
 		mapSearchDebounce.current = setTimeout( () => {
-			const geocodeRequest = apiFetch( { url: geocodeUrl( trimmed ) } )
+			const controller = new AbortController();
+			mapSearchAbort.current = controller;
+			const { signal } = controller;
+
+			const geocodeRequest = cachedMapFetch( geocodeUrl( trimmed ), signal )
 				.then( ( geo ) =>
 					( geo?.data?.features || geo?.features || [] )
 						.map( normalizeAddressFeature )
 						.filter( Boolean )
 				)
-				.catch( () => [] );
+				.catch( ( err ) => {
+					if ( isAbort( err ) ) {
+						throw err;
+					}
+					return [];
+				} );
 
-			const pickupRequest = apiFetch( {
-				url: `${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }${ recipientCountryParam() }`,
-			} )
+			const pickupRequest = cachedMapFetch(
+				`${ restBase() }pickup-points?query=${ encodeURIComponent( trimmed ) }${ recipientCountryParam() }`,
+				signal
+			)
 				.then( ( response ) => {
 					const found = displayPoints(
 						resolvePoints( response )
@@ -1146,24 +1878,39 @@ const ShipBGCheckoutBlock = () => {
 							.filter( ( p ) => p.id ),
 						'map-search'
 					);
-					emit( 'pickup-search-completed', {
-						carrier: null,
-						count: found.length,
-					} );
+					if ( ! signal.aborted ) {
+						emit( 'pickup-search-completed', {
+							carrier: null,
+							count: found.length,
+						} );
+					}
 					return found;
 				} )
-				.catch( () => {
+				.catch( ( err ) => {
+					if ( isAbort( err ) ) {
+						throw err;
+					}
 					emit( 'pickup-search-failed', {
 						carrier: null,
 					} );
 					return [];
 				} );
 
-			Promise.all( [ geocodeRequest, pickupRequest ] ).then(
-				( [ addresses, points ] ) => {
+			Promise.all( [ geocodeRequest, pickupRequest ] )
+				.then( ( [ addresses, points ] ) => {
+					if (
+						signal.aborted ||
+						shipbgMapQueryIntent.trim() !== trimmed
+					) {
+						return;
+					}
 					setMapSearchResults( [ ...addresses, ...points ] );
-				}
-			);
+				} )
+				.catch( ( err ) => {
+					if ( ! isAbort( err ) ) {
+						setMapSearchResults( [] );
+					}
+				} );
 		}, 350 );
 	};
 
@@ -1174,26 +1921,179 @@ const ShipBGCheckoutBlock = () => {
 		if ( q === '' ) {
 			return;
 		}
-		apiFetch( { url: geocodeUrl( q ) } )
+		const token = ( mapLoadToken.current += 1 );
+		cachedMapFetch( geocodeUrl( q ) )
 			.then( ( geo ) => {
+				if ( token !== mapLoadToken.current ) {
+					return undefined;
+				}
 				const feat = ( geo?.data?.features || geo?.features || [] )[ 0 ];
 				const coords = feat?.geometry?.coordinates || [];
 				const lng = coords[ 0 ];
 				const lat = coords[ 1 ];
 				if ( typeof lat !== 'number' || typeof lng !== 'number' ) {
-					return undefined;
+					return cachedMapFetch( cityPointsUrl( q, currentCustomerAddress() ) )
+						.then( ( response ) => {
+							if ( token !== mapLoadToken.current ) {
+								return undefined;
+							}
+							const matches = toMapPoints( response, 'map' ).filter( isCoord );
+							if ( matches.length === 0 ) {
+								return loadMapPointsByCity( q, currentCustomerAddress() );
+							}
+							return loadMapPointsNear( matches[ 0 ].lat, matches[ 0 ].lng, q, { first: matches } );
+						} );
 				}
 				const label = normalizeAddressFeature( feat, 0 )?.name || q;
 				shipbgMapQueryIntent = label;
 				setMapQuery( label );
 				return loadMapPointsNear( lat, lng, label );
 			} )
-			.catch( () => undefined );
+			.catch( failMapLoad );
 	};
 
 	const pickFromMap = ( point ) => {
 		selectOffice( point );
 		closeMap();
+	};
+
+	const pointDistance = ( point ) => {
+		const metres = mapFocus
+			? metresBetween( mapFocus, point )
+			: Number( point.extra?.distance_meters );
+		return Number.isFinite( metres ) && metres > 0 ? `${ ( metres / 1000 ).toFixed( 1 ) } ${ t( 'km' ) }` : '';
+	};
+
+	const popupContent = ( point ) => {
+		const card = document.createElement( 'div' );
+		card.className = 'shipbg-finder-popup';
+		[
+			[ 'small', `${ carrierLabel( point.carrier ) } · ${ t( point.type === 'locker' ? 'locker' : 'office' ) }` ],
+			[ 'strong', point.name ],
+			[ 'p', pointDetailsText( point, 'popup' ) ],
+			[ 'small', pointDistance( point ) ],
+			[ 'small', typeof point.extra?.working_hours === 'string' ? point.extra.working_hours : '' ],
+		].forEach( ( [ tag, text ] ) => {
+			if ( text ) {
+				const element = document.createElement( tag );
+				element.textContent = text;
+				card.appendChild( element );
+			}
+		} );
+		const button = document.createElement( 'button' );
+		button.type = 'button';
+		button.textContent = t( 'select' );
+		button.onclick = () => mapHandlers.current.pickFromMap( point );
+		card.appendChild( button );
+		return card;
+	};
+
+	const pinFor = ( marker, point ) => {
+		const selected = point.id === mapState.current?.selectedId;
+		marker.setIcon( buildPinIcon( window.L, point.carrier, selected ) );
+		marker.setZIndexOffset( selected ? 900 : 0 );
+		return marker;
+	};
+
+	const closeSpread = () => {
+		const state = mapState.current;
+		if ( ! state?.spread ) {
+			return;
+		}
+		state.map.removeLayer( state.spread.layer );
+		state.spread.members.forEach( ( m ) => state.markers.get( m.id )?.setLatLng( [ m.lat, m.lng ] ) );
+		state.spread = null;
+		renderGroups();
+	};
+
+	// Members that still touch at the maximum zoom are fanned out on a circle.
+	const spreadMembers = ( members ) => {
+		const L = window.L;
+		closeSpread();
+		const state = mapState.current;
+		const { map } = state;
+		const centreLatLng = L.latLngBounds( members.map( ( m ) => [ m.lat, m.lng ] ) ).getCenter();
+		const centre = map.latLngToLayerPoint( centreLatLng );
+		const radius = Math.max( 44, 34 / ( 2 * Math.sin( Math.PI / members.length ) ) );
+		const layer = L.layerGroup().addTo( map );
+		members.forEach( ( m, index ) => {
+			const angle = ( 2 * Math.PI * index ) / members.length;
+			const latLng = map.layerPointToLatLng( centre.add( L.point( radius * Math.cos( angle ), radius * Math.sin( angle ) ) ) );
+			layer.addLayer( L.polyline( [ centreLatLng, latLng ], { weight: 1, color: '#52525b', interactive: false } ) );
+			layer.addLayer( pinFor( state.markers.get( m.id ), m ).setLatLng( latLng ) );
+		} );
+		state.spread = { key: groupKey( members ), members, layer };
+		renderGroups();
+	};
+
+	// A group zooms in on its members; at the maximum zoom it fans out.
+	const openGroup = ( members ) => {
+		const { map } = mapState.current;
+		if ( map.getZoom() >= map.getMaxZoom() ) {
+			spreadMembers( members );
+			return;
+		}
+		const bounds = window.L.latLngBounds( members.map( ( m ) => [ m.lat, m.lng ] ) );
+		const zoom = Math.max( map.getBoundsZoom( bounds, false, window.L.point( 20, 20 ) ), map.getZoom() + 1 );
+		map.setView( bounds.getCenter(), Math.min( zoom, map.getMaxZoom() ), { animate: false } );
+	};
+
+	// Draws what the current zoom needs: single badges and group pills that
+	// never touch, only for the part of the map in view.
+	const renderGroups = () => {
+		const state = mapState.current;
+		const L = window.L;
+		if ( ! state || ! L ) {
+			return;
+		}
+		const { map } = state;
+		const zoom = map.getZoom();
+		const view = map.getPixelBounds().pad( 0.2 );
+		const next = new Map();
+		groupMarkers( state.points, ( p ) => map.project( p, zoom ), carrierIcon ).forEach( ( g ) => {
+			const key = groupKey( g.members );
+			if ( key === state.spread?.key || ! view.contains( L.point( g.x, g.y ) ) ) {
+				return;
+			}
+			let layer = state.groupLayers.get( key );
+			if ( g.members.length === 1 ) {
+				layer = pinFor( state.markers.get( g.members[ 0 ].id ), g.members[ 0 ] );
+			} else if ( ! layer ) {
+				layer = L.marker( map.unproject( L.point( g.x, g.y ), zoom ), {
+					icon: buildClusterIcon( L, g.members ),
+				} ).on( 'click', () => mapHandlers.current.openGroup( g.members ) );
+			}
+			next.set( key, layer );
+		} );
+		state.groupLayers.forEach( ( layer, key ) => ! next.has( key ) && state.layer.removeLayer( layer ) );
+		next.forEach( ( layer, key ) => ! state.groupLayers.has( key ) && state.layer.addLayer( layer ) );
+		state.groupLayers = next;
+	};
+
+	// The list row zooms until the point is a single badge, then opens it.
+	const inspectPoint = ( point ) => {
+		setPreviewPoint( point );
+		const state = mapState.current;
+		const marker = state?.markers.get( point.id );
+		if ( ! marker ) {
+			return;
+		}
+		const { map } = state;
+		const groupsAt = ( zoom ) => groupMarkers( state.points, ( p ) => map.project( p, zoom ), carrierIcon );
+		const isSingle = ( zoom ) => groupsAt( zoom ).some( ( g ) => g.members.length === 1 && g.members[ 0 ].id === point.id );
+		let zoom = map.getZoom();
+		while ( zoom < map.getMaxZoom() && ! isSingle( zoom ) ) {
+			zoom++;
+		}
+		if ( zoom !== map.getZoom() || ! map.getBounds().contains( [ point.lat, point.lng ] ) ) {
+			map.setView( [ point.lat, point.lng ], zoom, { animate: false } );
+		}
+		if ( isSingle( zoom ) ) {
+			renderGroups();
+		} else {
+			spreadMembers( groupsAt( zoom ).find( ( g ) => g.members.some( ( m ) => m.id === point.id ) ).members );
+		}
+		marker.openPopup();
 	};
 
 	const activateMapSearchResult = ( result ) => {
@@ -1205,7 +2105,9 @@ const ShipBGCheckoutBlock = () => {
 			return;
 		}
 
-		pickFromMap( result );
+		setMapSearchResults( [] );
+		setMapExtraPoints( ( current ) => mergePoints( current, [ result ] ) );
+		setPreviewPoint( result );
 	};
 
 	const handleMapSearchResult = ( event, result ) => {
@@ -1214,12 +2116,61 @@ const ShipBGCheckoutBlock = () => {
 		activateMapSearchResult( result );
 	};
 
-	// Render the Leaflet map (plugin's bundled global L) when the modal opens.
+	// ── map: load the libraries the first time the modal is open ─────────────
 	useEffect( () => {
-		const L = window.L;
-		if ( ! mapOpen || ! L || ! mapNode.current ) {
+		if ( ! mapOpen || mapAssetsReady ) {
 			return undefined;
 		}
+		let alive = true;
+		loadMapAssets( shipbgSettings.map_assets )
+			.then( () => alive && setMapAssetsReady( true ) )
+			.catch( () => alive && setMapError( t( 'load_error' ) ) );
+		return () => {
+			alive = false;
+		};
+	}, [ mapOpen, mapAssetsReady ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// One Leaflet instance lives as long as the modal is open.
+	useEffect( () => {
+		if ( ! mapOpen ) {
+			return undefined;
+		}
+		return () => {
+			clearTimeout( viewportTimer.current );
+			viewportAbort.current?.abort();
+			const state = mapState.current;
+			if ( state ) {
+				state.observer?.disconnect();
+				// Leaflet's zoom animation ends on a 250ms timer that remove()
+				// does not cancel; it would run _move() on the deleted map pane.
+				// Clearing the flag makes that timer return at its first line.
+				state.map._animatingZoom = false;
+				state.map.remove();
+				mapState.current = null;
+			}
+		};
+	}, [ mapOpen ] );
+
+	mapHandlers.current = { selectOffice, closeMap, loadViewportPoints, pickFromMap, popupContent, renderGroups, openGroup, closeSpread };
+
+	// Create the map once, then update markers incrementally and move the view
+	// straight to the final bounds (no intermediate zoom levels, no animation,
+	// tiles are only requested once the view is final).
+	useEffect( () => {
+		const L = window.L;
+		const node = mapNode.current;
+		if ( ! mapOpen || ! mapAssetsReady || ! L || ! node ) {
+			return;
+		}
+		// Hidden canvas (list tab on phones): build the map when it is shown.
+		if ( ! node.clientWidth || ! node.clientHeight ) {
+			return;
+		}
+		// Wait for the first points instead of drawing the whole country first.
+		if ( ! mapSettled && mapPoints.length === 0 ) {
+			return;
+		}
+
 		const mapOptions = extend.mapOptions(
 			{
 				map: {},
@@ -1227,7 +2178,7 @@ const ShipBGCheckoutBlock = () => {
 				zoom: 7,
 				fitBounds: {
 					padding: [ 40, 40 ],
-					maxZoom: mapFocus ? 15 : 13,
+					maxZoom: 13,
 				},
 				tile: {
 					url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -1236,80 +2187,187 @@ const ShipBGCheckoutBlock = () => {
 			},
 			{ surface: SURFACE, view: 'map', point_count: mapPoints.length }
 		);
-		const map = L.map( mapNode.current, mapOptions.map ).setView(
-			mapOptions.center,
-			mapOptions.zoom
-		);
-		L.tileLayer( mapOptions.tile.url, mapOptions.tile.options ).addTo( map );
 
-		const bounds = [];
-		// Carrier-icon pins, 1:1 with classic checkout's MapModal.buildPinIcon:
-		// a divIcon wrapping the carrier logo (the bundled Leaflet ships no
-		// marker PNGs, so the icon image carries the pin).
-		const buildCustomerIcon = () =>
-			L.divIcon( {
-				className: 'shipbg-customer-marker',
-				html: '<div class="shipbg-pulse-ring"></div><div class="shipbg-pulse-dot"></div>',
-				iconSize: [ 24, 24 ],
-				iconAnchor: [ 12, 12 ],
+		// The map may only zoom as far as its tiles go: past the tile layer's
+		// maxZoom Leaflet draws no tiles and the map turns blank. OSM serves z19.
+		const tileOptions = { maxZoom: 19, ...mapOptions.tile.options };
+
+		let state = mapState.current;
+		if ( ! state ) {
+			const map = L.map( node, { maxZoom: tileOptions.maxZoom, ...mapOptions.map } );
+			map.zoomControl?.setPosition( window.matchMedia( '(min-width: 769px)' ).matches ? 'topright' : 'topleft' );
+			map.createPane( 'shipbgCustomer' ).style.zIndex = 550;
+			map.setView( mapOptions.center, mapOptions.zoom, { animate: false } );
+			state = {
+				map,
+				tiles: null,
+				layer: L.layerGroup().addTo( map ),
+				markers: new Map(),
+				groupLayers: new Map(),
+				points: [],
+				spread: null,
+				focus: null,
+				fitKey: null,
+				fit: null,
+				size: `${ node.clientWidth }x${ node.clientHeight }`,
+				interacted: false,
+				observer: null,
+				silent: false,
+				viewportHash: '',
+				viewportStarted: false,
+			};
+			const markInteraction = () => {
+				state.interacted = true;
+			};
+			map.on( 'moveend', () => mapHandlers.current.renderGroups() );
+			map.on( 'zoomstart click', () => mapHandlers.current.closeSpread() );
+			// Moves the code makes (fit, resize) are not the customer's: only
+			// the customer's moves load the points of the new area.
+			map.on( 'moveend', () => {
+				if ( state.silent ) {
+					return;
+				}
+				clearTimeout( viewportTimer.current );
+				viewportTimer.current = setTimeout(
+					() => mapHandlers.current.loadViewportPoints(),
+					VIEWPORT_DEBOUNCE_MS
+				);
 			} );
-
-		const buildPinIcon = ( iconSrc ) => {
-			if ( ! iconSrc ) {
-				return new L.Icon.Default();
+			[ 'mousedown', 'touchstart', 'wheel' ].forEach( ( name ) =>
+				node.addEventListener( name, markInteraction, { passive: true } )
+			);
+			if ( typeof ResizeObserver === 'function' ) {
+				state.observer = new ResizeObserver( () => {
+					if ( ! node.clientWidth || ! node.clientHeight ) {
+						return;
+					}
+					const size = `${ node.clientWidth }x${ node.clientHeight }`;
+					if ( size === state.size ) {
+						return;
+					}
+					state.size = size;
+					runSilently( state, () => {
+						map.invalidateSize( { animate: false } );
+						map.zoomControl?.setPosition( window.matchMedia( '(min-width: 769px)' ).matches ? 'topright' : 'topleft' );
+						map.closePopup();
+						if ( ! state.interacted && state.fit ) {
+							fitMapView( map, state.fit );
+						}
+					} );
+				} );
+				state.observer.observe( node );
 			}
-			return L.divIcon( {
-				className: 'shipbg-carrier-pin',
-				html:
-					'<div class="shipbg-pin-body"><img src="' +
-					iconSrc +
-					'" alt=""></div><div class="shipbg-pin-tip"></div>',
-				iconSize: [ 36, 44 ],
-				iconAnchor: [ 18, 44 ],
-				popupAnchor: [ 0, -44 ],
-			} );
-		};
+			mapState.current = state;
+		}
 
-		if ( mapFocus ) {
+		const { map } = state;
+		const selectedId = isCoord( selectedPoint ) ? selectedPoint.id : '';
+
+		// Pins: every point, grouped by what is drawn (shipbg-marker-groups).
+		const wanted = new Map();
+		shownPoints.forEach( ( p ) => isCoord( p ) && wanted.set( p.id, p ) );
+		if ( selectedId && ! wanted.has( selectedId ) ) {
+			wanted.set( selectedId, selectedPoint );
+		}
+		state.markers.forEach( ( marker, id ) => ! wanted.has( id ) && state.markers.delete( id ) );
+		wanted.forEach( ( p, id ) => {
+			if ( ! state.markers.has( id ) ) {
+				const marker = L.marker( [ p.lat, p.lng ], {
+					icon: buildPinIcon( L, p.carrier ),
+					title: p.name,
+				} ).bindPopup( () => mapHandlers.current.popupContent( p ), { maxWidth: 260, minWidth: 210 } );
+				marker.on( 'click', () => setPreviewPoint( p ) );
+				state.markers.set( id, marker );
+			}
+		} );
+		state.points = [ ...wanted.values() ];
+		state.selectedId = selectedId;
+		mapHandlers.current.renderGroups();
+
+		// Customer marker.
+		const focusKey = mapFocus
+			? `${ mapFocus.lat },${ mapFocus.lng },${ mapFocus.label || '' }`
+			: '';
+		if ( state.focus && state.focus.key !== focusKey ) {
+			state.focus.marker.remove();
+			state.focus = null;
+		}
+		if ( mapFocus && ! mapFocus.centre && ! state.focus ) {
 			const marker = L.marker( [ mapFocus.lat, mapFocus.lng ], {
-				icon: buildCustomerIcon(),
-				zIndexOffset: 1000,
+				icon: buildCustomerIcon( L ),
+				pane: 'shipbgCustomer',
+				// The address marker has no action; it must not take the click
+				// of a group or a pin drawn under it.
+				interactive: false,
 			} ).addTo( map );
-
 			if ( mapFocus.label ) {
-				marker.bindTooltip( mapFocus.label, {
+				marker.bindTooltip( leafletText( mapFocus.label ), {
 					permanent: true,
 					direction: 'top',
 					offset: [ 0, -12 ],
 					className: 'shipbg-customer-tooltip',
+					pane: 'shipbgCustomer',
 				} );
 			}
-
-			bounds.push( [ mapFocus.lat, mapFocus.lng ] );
+			state.focus = { key: focusKey, marker };
 		}
 
-		mapPoints.forEach( ( p ) => {
-			const m = L.marker( [ p.lat, p.lng ], {
-				icon: buildPinIcon( carrierIcon( p.carrier ) ),
-			} )
-				.addTo( map )
-				.bindPopup( `${ carrierLabel( p.carrier ) } · ${ p.name }` );
-			m.on( 'click', () => {
-				selectOffice( p );
-				closeMap();
+		// Move the view on the first open and when the address changes; the
+		// viewport loads that follow a pan or zoom never come back here.
+		const fitKey = JSON.stringify( [
+			mapFocus ? [ mapFocus.lat, mapFocus.lng ] : null,
+			mapFocus ? mapPoints.length > 0 : mapPoints.map( ( p ) => p.id ),
+		] );
+		if ( state.fitKey !== fitKey ) {
+			state.fitKey = fitKey;
+			state.interacted = false;
+			const located = mapPoints.filter( isCoord );
+			runSilently( state, () => {
+				map.invalidateSize( { animate: false } );
+				let fit = null;
+				if ( mapFocus && located.length > 0 ) {
+					let zoom = pickFitZoom( map, mapFocus, located );
+					if ( mapFocus.centre && selectedId ) {
+						const isSingle = ( z ) =>
+							groupMarkers( state.points, ( p ) => map.project( p, z ), carrierIcon ).some(
+								( g ) => g.members.length === 1 && g.members[ 0 ].id === selectedId
+							);
+						while ( zoom < map.getMaxZoom() && ! isSingle( zoom ) ) {
+							zoom++;
+						}
+					}
+					fit = {
+						focus: [ mapFocus.lat, mapFocus.lng ],
+						zoom,
+					};
+				} else if ( located.length > 0 && mapOptions.fitBounds ) {
+					fit = {
+						bounds: located.map( ( p ) => [ p.lat, p.lng ] ),
+						options: mapOptions.fitBounds,
+					};
+				}
+				if ( fit ) {
+					state.fit = fit;
+					fitMapView( map, fit );
+				}
 			} );
-			bounds.push( [ p.lat, p.lng ] );
-		} );
-
-		if ( bounds.length > 0 && mapOptions.fitBounds ) {
-			map.fitBounds( bounds, mapOptions.fitBounds );
 		}
-		// Recalc size once laid out — and again whenever the modal switches to
-		// the map tab (the canvas is display:none under the list tab on mobile,
-		// so Leaflet must re-measure when it becomes visible).
-		setTimeout( () => map.invalidateSize(), 50 );
-		return () => map.remove();
-	}, [ mapOpen, mapPoints, mapFocus, mapView ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+		if ( ! state.tiles ) {
+			state.tiles = L.tileLayer( mapOptions.tile.url, {
+				updateWhenZooming: false,
+				...tileOptions,
+			} ).addTo( map );
+		}
+
+		// Nothing to fit: the customer sees the whole country, so list the
+		// points of that area instead of leaving the map empty.
+		if ( ! state.viewportStarted && mapPoints.length === 0 ) {
+			state.viewportStarted = true;
+			mapHandlers.current.loadViewportPoints();
+		}
+	}, [ mapOpen, mapAssetsReady, mapView, mapSettled, mapPoints, shownPoints, mapFocus, selectedPoint ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
 
 	// ── render ──────────────────────────────────────────────────────────────
 	return (
@@ -1320,15 +2378,6 @@ const ShipBGCheckoutBlock = () => {
 					className="shipbg-rates-spinner"
 					role="status"
 					aria-live="polite"
-					style={ {
-						position: 'absolute',
-						inset: 0,
-						zIndex: 5,
-						background: 'rgba(255,255,255,0.6)',
-						display: 'flex',
-						alignItems: 'center',
-						justifyContent: 'center',
-					} }
 				>
 					<Spinner />
 					<span className="screen-reader-text">
@@ -1395,20 +2444,29 @@ const ShipBGCheckoutBlock = () => {
 						</div>
 					) : (
 						<>
-							<div style={ { display: 'flex', gap: '6px', alignItems: 'stretch' } }>
-								<input
-									type="text"
-									className="shipbg-pickup-selector__input wc-block-components-text-input"
-									placeholder={ t( 'search_placeholder' ) }
-									value={ query }
-									onChange={ handleInputChange }
-									autoComplete="off"
-									style={ { flex: 1, padding: '10px 12px', border: '1px solid #c3c4c7', borderRadius: '4px' } }
+							<div className="shipbg-finder__row">
+								<PickupSearch
+									query={ query }
+									points={ searchResults }
+									loading={ loading }
+									error={ error }
+									busy={ isUpdating }
+									city={ String( currentCustomerAddress().city || '' ).trim() }
+									onQueryChange={ handleInputChange }
+									onRetry={ () => search( query ) }
+									onSelect={ pickOfficeFromResult }
+									t={ t }
+									carrierIcon={ carrierIcon }
+									carrierLabel={ carrierLabel }
+									pointDetailsText={ pointDetailsText }
 								/>
 								<button
 									type="button"
+									className="shipbg-finder__map-button"
 									data-testid="shipbg-map-btn"
 									onClick={ handleOpenMap }
+									onMouseEnter={ prefetchMap }
+									onFocus={ prefetchMap }
 									onMouseDown={ ( event ) => {
 										event.preventDefault();
 										event.stopPropagation();
@@ -1416,19 +2474,6 @@ const ShipBGCheckoutBlock = () => {
 									disabled={ isUpdating }
 									aria-label={ t( 'browse_map' ) }
 									title={ t( 'browse_map' ) }
-									style={ {
-										flex: '0 0 auto',
-										display: 'flex',
-										alignItems: 'center',
-										justifyContent: 'center',
-										padding: '0 12px',
-										border: '1px solid #c3c4c7',
-										borderRadius: '4px',
-										background: '#fff',
-										color: '#1e1e1e',
-										cursor: isUpdating ? 'not-allowed' : 'pointer',
-										opacity: isUpdating ? 0.6 : 1,
-									} }
 								>
 									{ /* Gutenberg's mapMarker pin (Google-style), inlined to avoid a
 									     frontend wp-icons enqueue dependency. */ }
@@ -1445,77 +2490,13 @@ const ShipBGCheckoutBlock = () => {
 								</button>
 							</div>
 
-							{ loading && (
-								<p className="shipbg-pickup-selector__status">
-									{ t( 'searching' ) }
-								</p>
-							) }
-
-							{ error && (
-								<p className="shipbg-pickup-selector__error">{ error }</p>
-							) }
-
-							{ ! loading && ! error && results.length === 0 && query.trim().length >= 2 && (
-								<p className="shipbg-pickup-selector__status">
-									{ t( 'no_results' ) }
-								</p>
-							) }
-
-							{ results.length > 0 && (
-								<div
-									data-testid="shipbg-office-results"
-									className="shipbg-office-results"
-								>
-									{ results.map( ( point ) => (
-										<button
-											key={ point.id }
-											type="button"
-											className="shipbg-search-result-item"
-											data-testid="shipbg-pickup-result"
-											onMouseDown={ ( event ) =>
-												pickOfficeFromResult( event, point )
-											}
-											onClick={ ( event ) =>
-												pickOfficeFromResult( event, point )
-											}
-											onKeyDown={ ( event ) => {
-												if (
-													'Enter' === event.key ||
-													' ' === event.key
-												) {
-													pickOfficeFromResult( event, point );
-												}
-											} }
-										>
-											<span className="shipbg-search-result-icon">
-												{ carrierIcon( point.carrier ) ? (
-													<img
-														src={ carrierIcon( point.carrier ) }
-														alt=""
-													/>
-												) : (
-													<span aria-hidden="true">[]</span>
-												) }
-											</span>
-											<span className="shipbg-search-result-body">
-												<span className="shipbg-search-result-name">
-													{ `${ carrierLabel( point.carrier ) } · ${ point.name }` }
-												</span>
-												<span className="shipbg-search-result-detail">
-													{ pointDetailsText( point, 'search-result' ) }
-												</span>
-											</span>
-										</button>
-									) ) }
-								</div>
-							) }
-
 							{ mapOpen && (
 								<div
 									id="shipbg-map-modal"
-									className="shipbg-map-modal"
+									className="shipbg-map-modal shipbg-finder-modal"
 									role="dialog"
 									aria-modal="true"
+									aria-labelledby="shipbg-map-modal-title"
 									data-testid="shipbg-map-modal"
 								>
 									<div
@@ -1526,9 +2507,10 @@ const ShipBGCheckoutBlock = () => {
 									<div className="shipbg-map-container">
 										<div className="shipbg-map-header">
 											<div className="shipbg-map-header-top">
-												<h3 id="shipbg-map-modal-title">
+												<div className="shipbg-finder-heading"><h3 id="shipbg-map-modal-title">
 													{ t( 'select_point' ) }
 												</h3>
+												<p aria-live="polite">{ ! mapSettled && shownPoints.length === 0 ? t( 'finding_points' ) : nearbyText( shownPoints.length ) }</p></div>
 												<button
 													type="button"
 													className="shipbg-map-close"
@@ -1538,12 +2520,12 @@ const ShipBGCheckoutBlock = () => {
 													×
 												</button>
 											</div>
-											<div className="shipbg-map-smart-search">
-												<span className="shipbg-smart-search-icon" aria-hidden="true">🔍</span>
+											<div className="shipbg-finder-toolbar"><div className="shipbg-map-smart-search">
 												<input
 													type="text"
 													className="shipbg-smart-search-input"
 													placeholder={ t( 'search_or_address' ) }
+													aria-label={ t( 'search_or_address' ) }
 													value={ mapQuery }
 													onChange={ ( e ) => onMapSearch( e.target.value ) }
 													onKeyDown={ ( e ) => {
@@ -1558,9 +2540,11 @@ const ShipBGCheckoutBlock = () => {
 													type="button"
 													className="shipbg-map-search-btn button"
 													onClick={ () => geocodeMapAddress( mapQuery ) }
+													aria-label={ t( 'search' ) }
 												>
-													{ t( 'search' ) }
+													<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" strokeWidth="2"/><path d="m15 15 5 5" stroke="currentColor" strokeWidth="2"/></svg><span>{ t( 'search' ) }</span>
 												</button>
+												{ geolocationAvailable() && <button type="button" className="shipbg-map-locate-btn" data-testid="shipbg-map-locate" aria-label={ t( 'my_location' ) } onClick={ locateMe }><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m21 3-7 18-4-7-7-4Z"/></svg><span>{ t( 'my_location' ) }</span></button> }
 												{ mapSearchResults.length > 0 && (
 													<div className="shipbg-smart-search-results open">
 														{ mapSearchResults.map( ( p ) => (
@@ -1602,13 +2586,19 @@ const ShipBGCheckoutBlock = () => {
 													</div>
 												) }
 											</div>
+											{ geoError && (
+												<p className="shipbg-pickup-selector__error" role="alert">
+													{ geoError }
+												</p>
+											) }
+											</div>
 										</div>
 										<div className="shipbg-map-toggle">
 											<button
 												type="button"
 												className={ `shipbg-toggle-list${ mapView === 'list' ? ' active' : '' }` }
 												data-view="list"
-												onClick={ () => setMapView( 'list' ) }
+												onClick={ () => changeMapView( 'list' ) }
 											>
 												📋 { t( 'list' ) }
 											</button>
@@ -1616,7 +2606,7 @@ const ShipBGCheckoutBlock = () => {
 												type="button"
 												className={ `shipbg-toggle-map${ mapView === 'map' ? ' active' : '' }` }
 												data-view="map"
-												onClick={ () => setMapView( 'map' ) }
+												onClick={ () => changeMapView( 'map' ) }
 											>
 												🗺️ { t( 'map' ) }
 											</button>
@@ -1624,13 +2614,20 @@ const ShipBGCheckoutBlock = () => {
 										<div className="shipbg-map-body" data-view={ mapView }>
 											<div className="shipbg-map-sidebar">
 												<div className="shipbg-map-points-list">
-													{ mapPoints.length === 0 ? (
+													{ mapError && (
+														<p className="shipbg-pickup-selector__error" role="alert">
+															{ mapError }
+														</p>
+													) }
+													{ ! mapSettled && shownPoints.length === 0 ? (
+														<div className="shipbg-finder-loading" role="status"><p>{ t( 'finding_points' ) }</p>{ [ 0, 1, 2 ].map( ( n ) => <div className="shipbg-finder-skeleton" key={ n }><i/><i/></div> ) }</div>
+													) : shownPoints.length === 0 ? (
 														<p className="shipbg-map-empty">
 															{ t( 'no_options' ) }
 														</p>
 													) : (
-														mapPoints.map( ( p ) => {
-															const isSel = selectedPoint?.id === p.id;
+														shownPoints.map( ( p ) => {
+															const isSel = ( previewPoint || selectedPoint )?.id === p.id;
 															return (
 																<div
 																	key={ p.id }
@@ -1638,23 +2635,11 @@ const ShipBGCheckoutBlock = () => {
 																	data-id={ p.id }
 																	data-testid="shipbg-point-item"
 																>
-																	<div className="point-name">{ p.name }</div>
-																	<div className="point-address">{ pointDetailsText( p, 'sidebar' ) }</div>
-																	<div className="point-type">
-																		{ carrierIcon( p.carrier ) ? (
-																			<img
-																				className="shipbg-point-item__icon"
-																				src={ carrierIcon( p.carrier ) }
-																				width="16"
-																				height="16"
-																				alt=""
-																			/>
-																		) : null }
-																		{ carrierLabel( p.carrier ) }
-																	</div>
-																	{ isSel ? (
-																		<div className="shipbg-point-selected-btn">✓ { t( 'selected' ) }</div>
-																	) : (
+																	<button type="button" className="shipbg-point-inspect" aria-pressed={ isSel } onClick={ () => inspectPoint( p ) }>
+																		<span className="shipbg-point-logo">{ carrierIcon( p.carrier ) && <img src={ carrierIcon( p.carrier ) } alt={ carrierLabel( p.carrier ) }/> }</span>
+																		<span className="shipbg-point-copy"><span className="point-name">{ p.name }</span><span className="point-address">{ pointDetailsText( p, 'sidebar' ) }</span><span className="point-meta">{ t( p.type === 'locker' ? 'locker' : 'office' ) }{ pointDistance( p ) && ` · ${ pointDistance( p ) }` }</span></span>
+																	</button>
+																	{ isSel && (
 																		<button
 																			type="button"
 																			className="shipbg-point-select-btn"
@@ -1662,7 +2647,7 @@ const ShipBGCheckoutBlock = () => {
 																			data-carrier={ p.carrier }
 																			onClick={ () => pickFromMap( p ) }
 																		>
-																			{ t( 'select' ) }
+																			{ t( 'select_this_point' ) }
 																		</button>
 																	) }
 																</div>
@@ -1671,7 +2656,7 @@ const ShipBGCheckoutBlock = () => {
 													) }
 												</div>
 											</div>
-											<div className="shipbg-map-canvas" ref={ mapNode } />
+											<div className="shipbg-map-canvas" ref={ mapNode }>{ ( ! mapAssetsReady || ( ! mapSettled && shownPoints.length === 0 ) ) && <div className="shipbg-finder-map-loading" role="status">{ t( 'finding_points' ) }</div> }</div>
 										</div>
 									</div>
 								</div>

@@ -97,6 +97,9 @@ class OrderMetaWriter {
 			return;
 		}
 
+		// The quoted point's display data belongs to the checkout rate only.
+		$item->delete_meta_data( PickupRatePoint::META_KEY );
+
 		$pickup_id   = (string) $item->get_meta( '_shipbg_pickup_point_id', true );
 		$pickup_name = (string) $item->get_meta( '_shipbg_pickup_point_name', true );
 

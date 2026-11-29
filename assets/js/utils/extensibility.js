@@ -183,6 +183,28 @@
 		);
 	}
 
+	function normalizeRows( result ) {
+		if ( ! Array.isArray( result ) ) {
+			return undefined;
+		}
+		const out = [];
+		for ( let i = 0; i < result.length; i++ ) {
+			const row = result[ i ];
+			if (
+				! isPlainObject( row ) ||
+				( typeof row.value !== 'string' &&
+					typeof row.value !== 'number' )
+			) {
+				return undefined;
+			}
+			out.push( {
+				label: text( row.label ),
+				value: text( row.value ),
+			} );
+		}
+		return out;
+	}
+
 	/**
 	 * `shipbg.checkout.pickupPointDetails` — `{label, value}` text rows.
 	 *
@@ -192,32 +214,10 @@
 	 * @return {Array} Rows.
 	 */
 	function pickupPointDetails( rows, point, where ) {
-		return filter(
-			'pickupPointDetails',
-			rows,
-			function ( result ) {
-				if ( ! Array.isArray( result ) ) {
-					return undefined;
-				}
-				const out = [];
-				for ( let i = 0; i < result.length; i++ ) {
-					const row = result[ i ];
-					if (
-						! isPlainObject( row ) ||
-						( typeof row.value !== 'string' &&
-							typeof row.value !== 'number' )
-					) {
-						return undefined;
-					}
-					out.push( {
-						label: text( row.label ),
-						value: text( row.value ),
-					} );
-				}
-				return out;
-			},
-			[ point, where ]
-		);
+		return filter( 'pickupPointDetails', rows, normalizeRows, [
+			point,
+			where,
+		] );
 	}
 
 	/**

@@ -8,6 +8,7 @@
 
 namespace ShipBG\WooCommerce\Shipping;
 
+use ShipBG\WooCommerce\Blocks\ShipBGBlocksExtend;
 use ShipBG\WooCommerce\Settings\CheckoutModeSetting;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -45,6 +46,23 @@ class SelectionSyncService {
 		'shipbg_recipient_lat',
 		'shipbg_recipient_lng',
 	);
+
+	/**
+	 * Forget the checkout selection (delivery type, pickup point, selected option, recipient coordinates).
+	 *
+	 * The selection belongs to the cart: it ends when the cart is emptied.
+	 * Covers the classic keys and the Blocks pickup point alike.
+	 */
+	public static function forget_selection(): void {
+		$session = WC()->session;
+		if ( ! is_object( $session ) ) {
+			return;
+		}
+
+		foreach ( array_merge( self::SELECTION_FIELDS, array( ShipBGBlocksExtend::PICKUP_POINT_KEY ) ) as $key ) {
+			$session->set( $key, null );
+		}
+	}
 
 	/**
 	 * Sync session from the update_order_review AJAX post_data string.

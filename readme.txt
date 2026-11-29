@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.10.5
+Stable tag: 1.10.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -122,6 +122,12 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 
 == Changelog ==
 
+= 1.10.6 =
+* New hooks let themes add a pickup point line inside each rate, rebuild rate labels and restyle the finder.
+* The order box can show the cash on delivery amount the carrier will collect, once ShipBG enables it.
+* The Blocks checkout map falls back to city or on-screen points, has "My location" and no longer opens the classic map.
+* A chosen pickup point stays unless the new address rules it out; names and addresses show as plain text, in emails too.
+
 = 1.10.5 =
 * Offices and lockers of one carrier are separate pickup options; an order must use the quoted point.
 * Bundle containers that are not shipped no longer add weight, size or customs goods to the parcel.
@@ -157,12 +163,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 * Refreshes delivery prices when a product is removed directly on the checkout page.
 * Lists offices once the city is entered, only in the customer's country. Orders keep the office's address.
 * Delivery names in the site language. Tracking email with your own text and store colour, sent on label creation.
-
-= 1.9.1 =
-* Keeps home delivery visible with the carrier's reason when an address is rejected, so customers can correct it.
-* Refreshes delivery prices when a product is removed directly from the checkout.
-* Tracking emails can carry your own text and store colour, and are sent when a label is generated.
-* Fixes office search by city, office addresses on orders and delivery names in the site language.
 
 == Upgrade Notice ==
 

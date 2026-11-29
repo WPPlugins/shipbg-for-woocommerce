@@ -81,10 +81,16 @@
 	// Utilities
 	// ---------------------------------------------------------------------
 
+	// Text for an HTML string, inside an element or a quoted attribute. Every
+	// value from the catalog, the geocoder or the customer goes through it;
+	// Leaflet popups and tooltips given a string render it as HTML too.
 	function esc( str ) {
-		const el = document.createElement( 'span' );
-		el.textContent = String( str === null || str === undefined ? '' : str );
-		return el.innerHTML;
+		return String( str === null || str === undefined ? '' : str )
+			.replace( /&/g, '&amp;' )
+			.replace( /</g, '&lt;' )
+			.replace( />/g, '&gt;' )
+			.replace( /"/g, '&quot;' )
+			.replace( /'/g, '&#39;' );
 	}
 
 	function optionCoordinates( option ) {
@@ -1877,7 +1883,7 @@
 				} ).addTo( this.map );
 			}
 			if ( displayName ) {
-				this.userMarker.bindTooltip( displayName, {
+				this.userMarker.bindTooltip( esc( displayName ), {
 					permanent: true,
 					direction: 'top',
 					offset: [ 0, -12 ],

@@ -177,6 +177,9 @@
 			this.loadTrackingOnOpen();
 			this.loadCarrierAdjustment();
 			this.loadServiceOptions( document.getElementById( 'shipbg-service' ), 0 );
+			this.loadCodPreview( 0 );
+			$( document ).on( 'change', '#shipbg-metabox-wrapper :input', () => this.loadCodPreview() );
+			$( document ).on( 'input', '#shipbg-cod-amount', () => this.loadCodPreview() );
 		},
 
 		/**
@@ -2866,6 +2869,53 @@
 				}
 				self.showNotice( 'error', baseMsg.replace( '%d', remaining ) );
 			}, 1000 );
+		},
+
+		/**
+		 * Show in "Courier collects" the COD amount ShipBG would send if the
+		 * shipment were created from the form now (cod_amount_preview). Asked
+		 * again 400 ms after the last change, only when the form changed; an
+		 * answer that arrives after a newer request started is dropped.
+		 *
+		 * @param {number} [delay] Milliseconds to wait, 400 by default.
+		 * @return {void}
+		 */
+		loadCodPreview( delay ) {
+			const output = document.getElementById( 'shipbg-cod-preview' );
+			if ( ! output ) {
+				return;
+			}
+			const i18n = shipbgMetabox.i18n;
+
+			clearTimeout( this._codPreviewTimer );
+			this._codPreviewTimer = setTimeout( () => {
+				const formData = this.collectFormData();
+				const key = JSON.stringify( formData );
+				if ( this._codPreviewKey === key ) {
+					return;
+				}
+				this._codPreviewKey = key;
+				this._codPreviewToken = ( this._codPreviewToken || 0 ) + 1;
+				const token = this._codPreviewToken;
+				output.textContent = i18n.codPreviewLoading;
+
+				ShipBGRestClient.post(
+					'orders/' + this.orderId + '/shipments/cod-amount',
+					{ form_data: formData }
+				).then( ( response ) => {
+					if ( token !== this._codPreviewToken ) {
+						return;
+					}
+					const data = response && typeof response.success !== 'undefined' ? response : ( response && response.data ) || {};
+					output.textContent = data.cod_display || i18n.codPreviewNone;
+				} ).catch( ( error ) => {
+					if ( token !== this._codPreviewToken ) {
+						return;
+					}
+					this._codPreviewKey = null;
+					output.textContent = i18n.codPreviewFailed.replace( '%s', ( error && error.message ) || '' );
+				} );
+			}, undefined === delay ? 400 : delay );
 		},
 
 		/**
