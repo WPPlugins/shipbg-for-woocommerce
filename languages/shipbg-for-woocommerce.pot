@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: ShipBG for WooCommerce 1.10.6\n"
+"Project-Id-Version: ShipBG for WooCommerce 1.10.7\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-woocommerce\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-11-27T13:21:17+00:00\n"
+"POT-Creation-Date: 2026-12-05T19:11:06+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: shipbg-for-woocommerce\n"
@@ -67,7 +67,7 @@ msgstr ""
 #: src/Admin/BulkOperationsPage.php:566
 #: src/Admin/BulkOperationsPage.php:614
 #: src/Admin/CarrierRoutingPage.php:302
-#: src/Admin/PricingRulesPage.php:546
+#: src/Admin/PricingRulesPage.php:548
 msgid "ShipBG API is not connected. Please configure your API credentials."
 msgstr ""
 
@@ -576,7 +576,8 @@ msgstr ""
 
 #: src/Admin/CarrierFieldLabels.php:154
 #: src/Admin/CarrierFieldLabels.php:212
-#: templates/admin/pricing-rules.php:38
+#: src/Admin/PricingRulesPage.php:816
+#: templates/admin/pricing-rules.php:27
 msgid "Priority"
 msgstr ""
 
@@ -957,7 +958,7 @@ msgstr ""
 
 #: src/Admin/CarrierRoutingPage.php:206
 #: src/Admin/OrderServiceOptions.php:50
-#: src/Admin/PricingRulesPage.php:291
+#: src/Admin/PricingRulesPage.php:294
 #: src/API/RestController.php:52
 #: src/Core/Capabilities.php:109
 msgid "You do not have permission to access this resource."
@@ -968,12 +969,12 @@ msgid "ShipBG API is not connected. Carrier routing cannot be edited."
 msgstr ""
 
 #: src/Admin/CarrierRoutingPage.php:374
-#: src/Admin/PricingRulesPage.php:744
+#: src/Admin/PricingRulesPage.php:753
 msgid "Saving…"
 msgstr ""
 
 #: src/Admin/CarrierRoutingPage.php:375
-#: src/Admin/PricingRulesPage.php:745
+#: src/Admin/PricingRulesPage.php:754
 msgid "Saved"
 msgstr ""
 
@@ -986,8 +987,9 @@ msgid "Error loading configuration."
 msgstr ""
 
 #: src/Admin/CarrierRoutingPage.php:378
-#: templates/admin/pricing-rules.php:42
-#: templates/admin/pricing-rules.php:129
+#: src/Admin/PricingRulesPage.php:820
+#: templates/admin/pricing-rules.php:30
+#: templates/admin/pricing-rules.php:102
 msgid "Enabled"
 msgstr ""
 
@@ -996,6 +998,7 @@ msgid "Disabled"
 msgstr ""
 
 #: src/Admin/CarrierRoutingPage.php:380
+#: src/Admin/PricingRulesPage.php:807
 msgid "Drag to reorder"
 msgstr ""
 
@@ -1011,8 +1014,9 @@ msgstr ""
 
 #: src/Admin/CheckoutExperience.php:59
 #: src/Admin/CheckoutExperience.php:74
+#: src/Admin/PricingRulesPage.php:809
 #: templates/admin/carrier-routing.php:21
-#: templates/admin/pricing-rules.php:48
+#: templates/admin/pricing-rules.php:36
 msgid "Loading…"
 msgstr ""
 
@@ -1206,9 +1210,9 @@ msgid "WooCommerce default customer location is not set to your shop base addres
 msgstr ""
 
 #: src/Admin/CheckoutFieldsNotice.php:619
+#: src/Admin/PricingRulesPage.php:817
 #: templates/admin/order-metabox.php:430
-#: templates/admin/pricing-rules.php:39
-#: templates/admin/pricing-rules.php:84
+#: templates/admin/pricing-rules.php:69
 msgid "Name"
 msgstr ""
 
@@ -1407,7 +1411,7 @@ msgstr ""
 
 #: src/Admin/OrderBatchesPage.php:323
 #: src/Admin/OrderBulkActions.php:278
-#: src/Shipping/ClassicCheckoutHandler.php:1436
+#: src/Shipping/ClassicCheckoutHandler.php:1508
 #: templates/admin/address-fix-modal.php:17
 #: templates/admin/order-metabox.php:1449
 #: templates/admin/order-metabox.php:1480
@@ -1529,6 +1533,7 @@ msgid "Order"
 msgstr ""
 
 #: src/Admin/OrderBatchesPage.php:358
+#: src/Admin/PricingRulesPage.php:780
 #: src/Frontend/ShippingDetailsDisplay.php:174
 #: src/Frontend/ShippingDetailsDisplay.php:219
 #: src/Frontend/ShippingDetailsDisplay.php:234
@@ -1552,8 +1557,9 @@ msgid "Reason"
 msgstr ""
 
 #: src/Admin/OrderBatchesPage.php:361
-#: templates/admin/pricing-rules.php:41
-#: templates/admin/pricing-rules.php:105
+#: src/Admin/PricingRulesPage.php:819
+#: templates/admin/pricing-rules.php:29
+#: templates/admin/pricing-rules.php:87
 msgid "Action"
 msgstr ""
 
@@ -2173,122 +2179,428 @@ msgstr ""
 msgid "The parcel to quote is missing. Reload the order and try again."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:109
+#: src/Admin/PricingRulesPage.php:112
 msgid "Order total"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:113
+#: src/Admin/PricingRulesPage.php:116
 msgid "Order total (incl. VAT)"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:114
+#: src/Admin/PricingRulesPage.php:117
 msgid "Order total (excl. VAT)"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:126
+#: src/Admin/PricingRulesPage.php:129
 msgid "Order total is the goods in the cart after discounts, without shipping."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:130
+#: src/Admin/PricingRulesPage.php:133
 msgid "Order total is the goods in the cart after discounts, without shipping. It includes VAT, the way the customer sees the cart."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:131
+#: src/Admin/PricingRulesPage.php:134
 msgid "Order total is the goods in the cart after discounts, without shipping. It excludes VAT, because the shop shows cart prices without VAT."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:743
-msgid "Delete this rule? This cannot be undone."
-msgstr ""
-
-#: src/Admin/PricingRulesPage.php:746
-msgid "Error saving rule."
+#: src/Admin/PricingRulesPage.php:744
+msgid "the order total"
 msgstr ""
 
 #: src/Admin/PricingRulesPage.php:747
-msgid "Enter a rule name."
+msgid "the order total including VAT"
 msgstr ""
 
 #: src/Admin/PricingRulesPage.php:748
+msgid "the order total excluding VAT"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:752
+msgid "Delete this rule? This cannot be undone."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:755
+msgid "Error saving rule."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:756
+msgid "Enter a rule name."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:757
 #: src/Admin/SetupWizard.php:298
 msgid "Enter amounts as a non-negative number with one \".\" or \",\" and at most two decimals (e.g. 4.50 or 4,50)."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:749
+#: src/Admin/PricingRulesPage.php:758
 msgid "Enter a non-negative number with one \".\" or \",\" and at most six decimals (e.g. 1.5 or 1,5)."
 msgstr ""
 
 #. translators: %s: store currency symbol.
-#: src/Admin/PricingRulesPage.php:751
+#: src/Admin/PricingRulesPage.php:760
 #, php-format
 msgid "Price incl. VAT (%s):"
 msgstr ""
 
 #. translators: %s: store currency symbol.
-#: src/Admin/PricingRulesPage.php:753
+#: src/Admin/PricingRulesPage.php:762
 #, php-format
 msgid "Amount off incl. VAT (%s):"
 msgstr ""
 
 #. translators: %s: store currency symbol.
-#: src/Admin/PricingRulesPage.php:755
+#: src/Admin/PricingRulesPage.php:764
 #, php-format
 msgid "Amount incl. VAT (%s):"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:756
+#: src/Admin/PricingRulesPage.php:765
 msgid "Error loading rules."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:757
+#: src/Admin/PricingRulesPage.php:766
 msgid "Error deleting rule."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:758
+#: src/Admin/PricingRulesPage.php:767
 msgid "Error saving new order."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:759
+#: src/Admin/PricingRulesPage.php:768
 msgid "No pricing rules yet. Click \"Add Rule\" to create one."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:760
-#: templates/admin/pricing-rules.php:28
-#: templates/admin/pricing-rules.php:60
+#: src/Admin/PricingRulesPage.php:769
+#: templates/admin/pricing-rules.php:21
+#: templates/admin/pricing-rules.php:47
 msgid "Add Rule"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:761
+#: src/Admin/PricingRulesPage.php:770
 msgid "Edit Rule"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:762
-#: templates/admin/pricing-rules.php:31
+#: src/Admin/PricingRulesPage.php:771
+#: templates/admin/pricing-rules.php:22
 msgid "From template"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:763
+#: src/Admin/PricingRulesPage.php:772
 msgid "Error loading templates."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:764
+#: src/Admin/PricingRulesPage.php:773
 msgid "No templates available for your configured carriers."
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:765
+#: src/Admin/PricingRulesPage.php:774
 msgid "Active"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:766
+#: src/Admin/PricingRulesPage.php:775
 msgid "Upcoming"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:767
+#: src/Admin/PricingRulesPage.php:776
 msgid "Expired"
 msgstr ""
 
-#: src/Admin/PricingRulesPage.php:768
+#: src/Admin/PricingRulesPage.php:777
 msgid "The end date cannot be before the start date."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:778
+msgid "Order weight"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:779
+msgid "Product shipping class"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:781
+msgid "Delivery type"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:782
+#: templates/admin/order-metabox.php:148
+msgid "Service"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:783
+msgid "Door to door"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:784
+msgid "Pickup point / Office"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:785
+msgid "in"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:786
+msgid "not in"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:787
+msgid "contains"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:788
+msgid "does not contain"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:789
+msgid "value"
+msgstr ""
+
+#. translators: %s: store currency code.
+#: src/Admin/PricingRulesPage.php:791
+#, php-format
+msgid "amount in %s (e.g. 50.00)"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:792
+msgid "No carriers configured"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:793
+msgid "No shipping classes configured"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:794
+msgid "Remove condition"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:795
+msgid "Always"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:796
+msgid "Free shipping"
+msgstr ""
+
+#. translators: %s: amount with currency symbol.
+#: src/Admin/PricingRulesPage.php:798
+#, php-format
+msgid "Flat rate: %s"
+msgstr ""
+
+#. translators: %s: percentage, e.g. 10%.
+#: src/Admin/PricingRulesPage.php:800
+#, php-format
+msgid "Discount: %s"
+msgstr ""
+
+#. translators: %s: amount with currency symbol.
+#: src/Admin/PricingRulesPage.php:802
+#, php-format
+msgid "Discount: %s off"
+msgstr ""
+
+#. translators: %s: amount with currency symbol or percentage.
+#: src/Admin/PricingRulesPage.php:804
+#, php-format
+msgid "Subsidy: %s"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:805
+msgid "Edit"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:806
+msgid "Delete"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:808
+msgid "Toggle enabled"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:810
+#: templates/admin/pricing-rules.php:66
+msgid "Dismiss"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:811
+msgid "Percent off:"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:812
+msgid "Percent:"
+msgstr ""
+
+#. translators: %s: store currency symbol.
+#: src/Admin/PricingRulesPage.php:814
+#, php-format
+msgid "Fixed amount (%s)"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:815
+msgid "Percentage"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:818
+#: templates/admin/pricing-rules.php:74
+msgid "Conditions"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:821
+#: templates/admin/pricing-rules.php:31
+msgid "Actions"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:822
+msgid "Rule and conditions"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:823
+msgid "Price"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:824
+msgid "Settings"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:825
+msgid "Active period (optional)"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:826
+msgid "In brief"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:827
+msgid "If"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:828
+msgid "and"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:829
+msgid "Field"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:830
+msgid "Comparison"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:831
+msgid "Value"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:832
+msgid "Close rule editor"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:833
+msgid "kg"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:834
+msgid "The customer does not pay for shipping."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:835
+msgid "Replaces the shipping price shown to the customer."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:836
+msgid "Reduces the shipping price by this percentage."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:837
+msgid "Reduces the shipping price by this amount."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:838
+msgid "The part of the shipping cost paid by the merchant."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:840
+msgid "the weight"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:841
+msgid "the carrier"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:842
+msgid "delivery"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:843
+msgid "the service"
+msgstr ""
+
+#. translators: %s: condition value, including its unit where applicable.
+#: src/Admin/PricingRulesPage.php:845
+#, php-format
+msgid "is %s"
+msgstr ""
+
+#. translators: %s: condition value, including its unit where applicable.
+#: src/Admin/PricingRulesPage.php:847
+#, php-format
+msgid "is not %s"
+msgstr ""
+
+#. translators: %s: lower bound, including its unit.
+#: src/Admin/PricingRulesPage.php:849
+#, php-format
+msgid "is at least %s"
+msgstr ""
+
+#. translators: %s: upper bound, including its unit.
+#: src/Admin/PricingRulesPage.php:851
+#, php-format
+msgid "is at most %s"
+msgstr ""
+
+#. translators: %s: exclusive lower bound, including its unit.
+#: src/Admin/PricingRulesPage.php:853
+#, php-format
+msgid "is more than %s"
+msgstr ""
+
+#. translators: %s: exclusive upper bound, including its unit.
+#: src/Admin/PricingRulesPage.php:855
+#, php-format
+msgid "is less than %s"
+msgstr ""
+
+#. translators: %s: permitted carriers or services.
+#: src/Admin/PricingRulesPage.php:857
+#, php-format
+msgid "is one of %s"
+msgstr ""
+
+#. translators: %s: product shipping class names.
+#: src/Admin/PricingRulesPage.php:859
+#, php-format
+msgid "the order contains products with shipping class %s"
+msgstr ""
+
+#. translators: %s: product shipping class names.
+#: src/Admin/PricingRulesPage.php:861
+#, php-format
+msgid "the order contains no products with shipping class %s"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:862
+msgid "to the address"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:863
+msgid "to a pickup point or office"
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:864
+msgid "Complete the conditions and price to see a summary."
+msgstr ""
+
+#: src/Admin/PricingRulesPage.php:865
+msgid "Contribution type"
 msgstr ""
 
 #: src/Admin/ProductCustomsFields.php:85
@@ -2725,8 +3037,8 @@ msgstr ""
 #: templates/admin/partials/concierge-offer.php:31
 #: templates/admin/partials/connection-panel.php:78
 #: templates/admin/partials/deactivation-modal.php:43
-#: templates/admin/pricing-rules.php:172
-#: templates/admin/pricing-rules.php:195
+#: templates/admin/pricing-rules.php:143
+#: templates/admin/pricing-rules.php:156
 msgid "Cancel"
 msgstr ""
 
@@ -3227,23 +3539,23 @@ msgstr ""
 
 #. translators: %s: the carrier's reason followed by what the customer can do.
 #: src/Blocks/ShipBGBlocksExtend.php:377
-#: src/Shipping/ClassicCheckoutHandler.php:514
+#: src/Shipping/ClassicCheckoutHandler.php:532
 #, php-format
 msgid "Home delivery is not possible: %s"
 msgstr ""
 
 #: src/Blocks/ShipBGBlocksExtend.php:393
-#: src/Shipping/ClassicCheckoutHandler.php:441
-#: src/Shipping/ClassicCheckoutHandler.php:534
+#: src/Shipping/ClassicCheckoutHandler.php:459
+#: src/Shipping/ClassicCheckoutHandler.php:552
 msgid "Please enter your preferred pickup office to continue."
 msgstr ""
 
 #: src/Blocks/ShipBGBlocksExtend.php:522
 #: src/Blocks/ShipBGBlocksExtend.php:541
-#: src/Shipping/ClassicCheckoutHandler.php:450
-#: src/Shipping/ClassicCheckoutHandler.php:458
-#: src/Shipping/ClassicCheckoutHandler.php:541
-#: src/Shipping/ClassicCheckoutHandler.php:550
+#: src/Shipping/ClassicCheckoutHandler.php:468
+#: src/Shipping/ClassicCheckoutHandler.php:476
+#: src/Shipping/ClassicCheckoutHandler.php:559
+#: src/Shipping/ClassicCheckoutHandler.php:568
 msgid "Please select a pickup point to continue."
 msgstr ""
 
@@ -3979,123 +4291,123 @@ msgstr ""
 msgid "If it keeps failing, contact ShipBG support with the message above."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:403
-#: src/Shipping/ClassicCheckoutHandler.php:427
+#: src/Shipping/ClassicCheckoutHandler.php:421
+#: src/Shipping/ClassicCheckoutHandler.php:445
 msgid "The selected shipping option is no longer available. Please choose a shipping option again."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:406
-#: src/Shipping/ClassicCheckoutHandler.php:523
+#: src/Shipping/ClassicCheckoutHandler.php:424
+#: src/Shipping/ClassicCheckoutHandler.php:541
 msgid "Please select a shipping option."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:463
-#: src/Shipping/ClassicCheckoutHandler.php:555
+#: src/Shipping/ClassicCheckoutHandler.php:481
+#: src/Shipping/ClassicCheckoutHandler.php:573
 msgid "Pickup point details are incomplete. Please choose a pickup point again."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1423
+#: src/Shipping/ClassicCheckoutHandler.php:1495
 msgid "To Address"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1424
+#: src/Shipping/ClassicCheckoutHandler.php:1496
 msgid "To Pickup Point"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1425
+#: src/Shipping/ClassicCheckoutHandler.php:1497
 msgid "Select a pickup point"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1426
+#: src/Shipping/ClassicCheckoutHandler.php:1498
 #: src/Shipping/OptimizedAssetsLoader.php:101
 msgid "Search for a pickup point"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1427
+#: src/Shipping/ClassicCheckoutHandler.php:1499
 msgid "Search by office name..."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1428
+#: src/Shipping/ClassicCheckoutHandler.php:1500
 msgid "Search office or enter address..."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1429
+#: src/Shipping/ClassicCheckoutHandler.php:1501
 msgid "Browse on map"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1430
+#: src/Shipping/ClassicCheckoutHandler.php:1502
 msgid "Loading..."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1431
+#: src/Shipping/ClassicCheckoutHandler.php:1503
 msgid "Searching..."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1432
+#: src/Shipping/ClassicCheckoutHandler.php:1504
 msgid "No results found"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1433
+#: src/Shipping/ClassicCheckoutHandler.php:1505
 msgid "Error fetching pickup points"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1434
+#: src/Shipping/ClassicCheckoutHandler.php:1506
 msgid "Select"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1435
+#: src/Shipping/ClassicCheckoutHandler.php:1507
 #: assets/js/blocks/checkout-block.js:66
 msgid "Selected"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1437
+#: src/Shipping/ClassicCheckoutHandler.php:1509
 #: assets/js/blocks/checkout-block.js:63
 msgid "List"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1438
+#: src/Shipping/ClassicCheckoutHandler.php:1510
 #: assets/js/blocks/checkout-block.js:64
 msgid "Map"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1439
+#: src/Shipping/ClassicCheckoutHandler.php:1511
 #: assets/js/blocks/checkout-block.js:62
 msgid "Search"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1440
+#: src/Shipping/ClassicCheckoutHandler.php:1512
 msgid "You are here"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1441
+#: src/Shipping/ClassicCheckoutHandler.php:1513
 msgid "Enter your address to see shipping options."
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1442
+#: src/Shipping/ClassicCheckoutHandler.php:1514
 msgid "Addresses"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1443
+#: src/Shipping/ClassicCheckoutHandler.php:1515
 msgid "Offices"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1444
+#: src/Shipping/ClassicCheckoutHandler.php:1516
 msgid "Closest"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1445
+#: src/Shipping/ClassicCheckoutHandler.php:1517
 msgid "Cheapest"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1446
+#: src/Shipping/ClassicCheckoutHandler.php:1518
 msgid "Fastest"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1447
+#: src/Shipping/ClassicCheckoutHandler.php:1519
 msgid "Recommended"
 msgstr ""
 
-#: src/Shipping/ClassicCheckoutHandler.php:1448
+#: src/Shipping/ClassicCheckoutHandler.php:1520
 msgid "Your pick"
 msgstr ""
 
@@ -4394,10 +4706,6 @@ msgstr ""
 
 #: templates/admin/order-metabox.php:119
 msgid "Test"
-msgstr ""
-
-#: templates/admin/order-metabox.php:148
-msgid "Service"
 msgstr ""
 
 #: templates/admin/order-metabox.php:175
@@ -4823,112 +5131,99 @@ msgstr ""
 msgid "Return receipt (electronic)"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:18
+#: templates/admin/pricing-rules.php:15
 msgid "ShipBG Pricing Rules"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:21
+#: templates/admin/pricing-rules.php:17
 msgid "Use pricing rules to change the shipping price shown to customers: fixed prices, free shipping, discounts, or merchant subsidies. Rules are evaluated in priority order (highest number first)."
 msgstr ""
 
-#: templates/admin/pricing-rules.php:40
-#: templates/admin/pricing-rules.php:92
-msgid "Conditions"
-msgstr ""
-
-#: templates/admin/pricing-rules.php:43
-msgid "Actions"
-msgstr ""
-
 #. translators: %s: store currency code (e.g. BGN, EUR)
-#: templates/admin/pricing-rules.php:66
+#: templates/admin/pricing-rules.php:52
 #, php-format
 msgid "Amounts in %s"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:73
+#: templates/admin/pricing-rules.php:64
 msgid "Started from template:"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:75
-msgid "Dismiss"
-msgstr ""
-
-#: templates/admin/pricing-rules.php:87
+#: templates/admin/pricing-rules.php:70
 msgid "e.g. Free shipping over a threshold"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:97
-msgid "+ Add Condition"
-msgstr ""
-
-#: templates/admin/pricing-rules.php:99
+#: templates/admin/pricing-rules.php:75
 msgid "All conditions must match (AND logic). Leave empty to match all rates."
 msgstr ""
 
-#: templates/admin/pricing-rules.php:109
+#: templates/admin/pricing-rules.php:82
+msgid "+ Add Condition"
+msgstr ""
+
+#: templates/admin/pricing-rules.php:89
 msgid "Free Shipping"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:110
+#: templates/admin/pricing-rules.php:90
 msgid "Flat Rate"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:111
+#: templates/admin/pricing-rules.php:91
 msgid "Percentage Discount"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:112
+#: templates/admin/pricing-rules.php:92
 msgid "Fixed Discount (amount off)"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:113
+#: templates/admin/pricing-rules.php:93
 msgid "Merchant Subsidy"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:120
+#: templates/admin/pricing-rules.php:106
 msgid "Stop on match"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:124
+#: templates/admin/pricing-rules.php:108
 msgid "Stop evaluating further rules after this one fires. Uncheck to allow stacking rules."
 msgstr ""
 
-#: templates/admin/pricing-rules.php:137
+#: templates/admin/pricing-rules.php:113
 msgid "Start date"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:141
+#: templates/admin/pricing-rules.php:115
 msgid "(optional) The rule applies from 00:00 on this day."
 msgstr ""
 
-#: templates/admin/pricing-rules.php:146
+#: templates/admin/pricing-rules.php:118
 msgid "End date"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:150
+#: templates/admin/pricing-rules.php:120
 msgid "(optional, inclusive) The rule applies until 23:59 on this day."
 msgstr ""
 
 #. translators: %s: store timezone from the WordPress settings (e.g. Europe/Sofia)
-#: templates/admin/pricing-rules.php:155
+#: templates/admin/pricing-rules.php:127
 #, php-format
 msgid "Days follow the store timezone: %s. An expired rule stays in the list and stays enabled; extend its end date or delete it."
 msgstr ""
 
-#: templates/admin/pricing-rules.php:161
+#: templates/admin/pricing-rules.php:132
 msgid "Clear dates"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:169
+#: templates/admin/pricing-rules.php:144
 msgid "Save Rule"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:186
+#: templates/admin/pricing-rules.php:153
 msgid "Start from a template"
 msgstr ""
 
-#: templates/admin/pricing-rules.php:188
+#: templates/admin/pricing-rules.php:154
 msgid "Pick a template to pre-fill the rule editor. You can adjust it before saving."
 msgstr ""
 

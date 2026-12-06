@@ -90,7 +90,10 @@ class PricingRulesPage {
 
 		wc_get_template(
 			'admin/pricing-rules.php',
-			array( 'order_total_hint' => $this->order_total_hint() ),
+			array(
+				'order_total_hint' => $this->order_total_hint(),
+				'i18n'             => $this->get_i18n_strings(),
+			),
 			'',
 			SHIPBG_PLUGIN_DIR . 'templates/'
 		);
@@ -105,13 +108,29 @@ class PricingRulesPage {
 	 * @return string
 	 */
 	private function order_total_label(): string {
+		$labels = array(
+			'none' => __( 'Order total', 'shipbg-for-woocommerce' ),
+			'incl' => __( 'Order total (incl. VAT)', 'shipbg-for-woocommerce' ),
+			'excl' => __( 'Order total (excl. VAT)', 'shipbg-for-woocommerce' ),
+		);
+
+		return $labels[ $this->order_total_vat_mode() ];
+	}
+
+	/**
+	 * Whether the "Order total" condition compares an amount with VAT, without
+	 * VAT, or in a shop without taxes.
+	 *
+	 * @since 1.10.7
+	 *
+	 * @return string 'none', 'incl' or 'excl'.
+	 */
+	private function order_total_vat_mode(): string {
 		if ( ! wc_tax_enabled() ) {
-			return __( 'Order total', 'shipbg-for-woocommerce' );
+			return 'none';
 		}
 
-		return PricingRuleOrderTotal::includes_tax()
-			? __( 'Order total (incl. VAT)', 'shipbg-for-woocommerce' )
-			: __( 'Order total (excl. VAT)', 'shipbg-for-woocommerce' );
+		return PricingRuleOrderTotal::includes_tax() ? 'incl' : 'excl';
 	}
 
 	/**
@@ -122,13 +141,13 @@ class PricingRulesPage {
 	 * @return string
 	 */
 	private function order_total_hint(): string {
-		if ( ! wc_tax_enabled() ) {
-			return __( 'Order total is the goods in the cart after discounts, without shipping.', 'shipbg-for-woocommerce' );
-		}
+		$hints = array(
+			'none' => __( 'Order total is the goods in the cart after discounts, without shipping.', 'shipbg-for-woocommerce' ),
+			'incl' => __( 'Order total is the goods in the cart after discounts, without shipping. It includes VAT, the way the customer sees the cart.', 'shipbg-for-woocommerce' ),
+			'excl' => __( 'Order total is the goods in the cart after discounts, without shipping. It excludes VAT, because the shop shows cart prices without VAT.', 'shipbg-for-woocommerce' ),
+		);
 
-		return PricingRuleOrderTotal::includes_tax()
-			? __( 'Order total is the goods in the cart after discounts, without shipping. It includes VAT, the way the customer sees the cart.', 'shipbg-for-woocommerce' )
-			: __( 'Order total is the goods in the cart after discounts, without shipping. It excludes VAT, because the shop shows cart prices without VAT.', 'shipbg-for-woocommerce' );
+		return $hints[ $this->order_total_vat_mode() ];
 	}
 
 	/**
@@ -331,7 +350,7 @@ class PricingRulesPage {
 	 * REST handler: list pricing rule templates from the ShipBG backend.
 	 *
 	 * Pre-built templates the merchant can use to seed the rule editor.
-	 * Forwards the merchant's WP locale (first two characters of get_locale())
+	 * Forwards the current user's language (bg or en, via Client::accept_language())
 	 * as Accept-Language so the backend translates name + description
 	 * server-side. No caching at either layer.
 	 *
@@ -348,8 +367,7 @@ class PricingRulesPage {
 		}
 
 		try {
-			$locale  = strtolower( substr( (string) get_locale(), 0, 2 ) );
-			$headers = array( 'Accept-Language' => '' === $locale ? 'en' : $locale );
+			$headers = array( 'Accept-Language' => Client::accept_language() );
 
 			$response = $this->client->get(
 				'/pricing-rule-templates',
@@ -739,33 +757,128 @@ class PricingRulesPage {
 	 * @return array<string, string> Translation strings keyed by identifier.
 	 */
 	private function get_i18n_strings(): array {
+		$order_total_subjects = array(
+			'none' => __( 'the order total', 'shipbg-for-woocommerce' ),
+			'incl' => __( 'the order total including VAT', 'shipbg-for-woocommerce' ),
+			'excl' => __( 'the order total excluding VAT', 'shipbg-for-woocommerce' ),
+		);
+		$order_total_subject  = $order_total_subjects[ $this->order_total_vat_mode() ];
+
 		return array(
-			'confirmDelete'         => __( 'Delete this rule? This cannot be undone.', 'shipbg-for-woocommerce' ),
-			'saving'                => __( 'Saving…', 'shipbg-for-woocommerce' ),
-			'saved'                 => __( 'Saved', 'shipbg-for-woocommerce' ),
-			'errorSaving'           => __( 'Error saving rule.', 'shipbg-for-woocommerce' ),
-			'nameRequired'          => __( 'Enter a rule name.', 'shipbg-for-woocommerce' ),
-			'invalidAmount'         => __( 'Enter amounts as a non-negative number with one "." or "," and at most two decimals (e.g. 4.50 or 4,50).', 'shipbg-for-woocommerce' ),
-			'invalidNumber'         => __( 'Enter a non-negative number with one "." or "," and at most six decimals (e.g. 1.5 or 1,5).', 'shipbg-for-woocommerce' ),
+			'confirmDelete'             => __( 'Delete this rule? This cannot be undone.', 'shipbg-for-woocommerce' ),
+			'saving'                    => __( 'Saving…', 'shipbg-for-woocommerce' ),
+			'saved'                     => __( 'Saved', 'shipbg-for-woocommerce' ),
+			'errorSaving'               => __( 'Error saving rule.', 'shipbg-for-woocommerce' ),
+			'nameRequired'              => __( 'Enter a rule name.', 'shipbg-for-woocommerce' ),
+			'invalidAmount'             => __( 'Enter amounts as a non-negative number with one "." or "," and at most two decimals (e.g. 4.50 or 4,50).', 'shipbg-for-woocommerce' ),
+			'invalidNumber'             => __( 'Enter a non-negative number with one "." or "," and at most six decimals (e.g. 1.5 or 1,5).', 'shipbg-for-woocommerce' ),
 			/* translators: %s: store currency symbol. */
-			'amountInclVat'         => __( 'Price incl. VAT (%s):', 'shipbg-for-woocommerce' ),
+			'amountInclVat'             => __( 'Price incl. VAT (%s):', 'shipbg-for-woocommerce' ),
 			/* translators: %s: store currency symbol. */
-			'amountOffInclVat'      => __( 'Amount off incl. VAT (%s):', 'shipbg-for-woocommerce' ),
+			'amountOffInclVat'          => __( 'Amount off incl. VAT (%s):', 'shipbg-for-woocommerce' ),
 			/* translators: %s: store currency symbol. */
-			'subsidyInclVat'        => __( 'Amount incl. VAT (%s):', 'shipbg-for-woocommerce' ),
-			'errorLoading'          => __( 'Error loading rules.', 'shipbg-for-woocommerce' ),
-			'errorDeleting'         => __( 'Error deleting rule.', 'shipbg-for-woocommerce' ),
-			'errorReordering'       => __( 'Error saving new order.', 'shipbg-for-woocommerce' ),
-			'noRules'               => __( 'No pricing rules yet. Click "Add Rule" to create one.', 'shipbg-for-woocommerce' ),
-			'addRule'               => __( 'Add Rule', 'shipbg-for-woocommerce' ),
-			'editRule'              => __( 'Edit Rule', 'shipbg-for-woocommerce' ),
-			'fromTemplate'          => __( 'From template', 'shipbg-for-woocommerce' ),
-			'errorLoadingTemplates' => __( 'Error loading templates.', 'shipbg-for-woocommerce' ),
-			'noTemplatesAvailable'  => __( 'No templates available for your configured carriers.', 'shipbg-for-woocommerce' ),
-			'scheduleActive'        => __( 'Active', 'shipbg-for-woocommerce' ),
-			'scheduleScheduled'     => __( 'Upcoming', 'shipbg-for-woocommerce' ),
-			'scheduleExpired'       => __( 'Expired', 'shipbg-for-woocommerce' ),
-			'endBeforeStart'        => __( 'The end date cannot be before the start date.', 'shipbg-for-woocommerce' ),
+			'subsidyInclVat'            => __( 'Amount incl. VAT (%s):', 'shipbg-for-woocommerce' ),
+			'errorLoading'              => __( 'Error loading rules.', 'shipbg-for-woocommerce' ),
+			'errorDeleting'             => __( 'Error deleting rule.', 'shipbg-for-woocommerce' ),
+			'errorReordering'           => __( 'Error saving new order.', 'shipbg-for-woocommerce' ),
+			'noRules'                   => __( 'No pricing rules yet. Click "Add Rule" to create one.', 'shipbg-for-woocommerce' ),
+			'addRule'                   => __( 'Add Rule', 'shipbg-for-woocommerce' ),
+			'editRule'                  => __( 'Edit Rule', 'shipbg-for-woocommerce' ),
+			'fromTemplate'              => __( 'From template', 'shipbg-for-woocommerce' ),
+			'errorLoadingTemplates'     => __( 'Error loading templates.', 'shipbg-for-woocommerce' ),
+			'noTemplatesAvailable'      => __( 'No templates available for your configured carriers.', 'shipbg-for-woocommerce' ),
+			'scheduleActive'            => __( 'Active', 'shipbg-for-woocommerce' ),
+			'scheduleScheduled'         => __( 'Upcoming', 'shipbg-for-woocommerce' ),
+			'scheduleExpired'           => __( 'Expired', 'shipbg-for-woocommerce' ),
+			'endBeforeStart'            => __( 'The end date cannot be before the start date.', 'shipbg-for-woocommerce' ),
+			'fieldOrderWeight'          => __( 'Order weight', 'shipbg-for-woocommerce' ),
+			'fieldProductShippingClass' => __( 'Product shipping class', 'shipbg-for-woocommerce' ),
+			'fieldCarrier'              => __( 'Carrier', 'shipbg-for-woocommerce' ),
+			'fieldDeliveryType'         => __( 'Delivery type', 'shipbg-for-woocommerce' ),
+			'fieldService'              => __( 'Service', 'shipbg-for-woocommerce' ),
+			'deliveryHome'              => __( 'Door to door', 'shipbg-for-woocommerce' ),
+			'deliveryPickup'            => __( 'Pickup point / Office', 'shipbg-for-woocommerce' ),
+			'opIn'                      => __( 'in', 'shipbg-for-woocommerce' ),
+			'opNotIn'                   => __( 'not in', 'shipbg-for-woocommerce' ),
+			'opContains'                => __( 'contains', 'shipbg-for-woocommerce' ),
+			'opDoesNotContain'          => __( 'does not contain', 'shipbg-for-woocommerce' ),
+			'valuePlaceholder'          => __( 'value', 'shipbg-for-woocommerce' ),
+			/* translators: %s: store currency code. */
+			'amountPlaceholder'         => __( 'amount in %s (e.g. 50.00)', 'shipbg-for-woocommerce' ),
+			'noCarriers'                => __( 'No carriers configured', 'shipbg-for-woocommerce' ),
+			'noShippingClasses'         => __( 'No shipping classes configured', 'shipbg-for-woocommerce' ),
+			'removeCondition'           => __( 'Remove condition', 'shipbg-for-woocommerce' ),
+			'always'                    => __( 'Always', 'shipbg-for-woocommerce' ),
+			'summaryFreeShipping'       => __( 'Free shipping', 'shipbg-for-woocommerce' ),
+			/* translators: %s: amount with currency symbol. */
+			'summaryFlatRate'           => __( 'Flat rate: %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: percentage, e.g. 10%. */
+			'summaryDiscountPercent'    => __( 'Discount: %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: amount with currency symbol. */
+			'summaryDiscountOff'        => __( 'Discount: %s off', 'shipbg-for-woocommerce' ),
+			/* translators: %s: amount with currency symbol or percentage. */
+			'summarySubsidy'            => __( 'Subsidy: %s', 'shipbg-for-woocommerce' ),
+			'edit'                      => __( 'Edit', 'shipbg-for-woocommerce' ),
+			'delete'                    => __( 'Delete', 'shipbg-for-woocommerce' ),
+			'dragToReorder'             => __( 'Drag to reorder', 'shipbg-for-woocommerce' ),
+			'toggleEnabled'             => __( 'Toggle enabled', 'shipbg-for-woocommerce' ),
+			'loading'                   => __( 'Loading…', 'shipbg-for-woocommerce' ),
+			'dismiss'                   => __( 'Dismiss', 'shipbg-for-woocommerce' ),
+			'percentOff'                => __( 'Percent off:', 'shipbg-for-woocommerce' ),
+			'percent'                   => __( 'Percent:', 'shipbg-for-woocommerce' ),
+			/* translators: %s: store currency symbol. */
+			'fixedAmountOption'         => __( 'Fixed amount (%s)', 'shipbg-for-woocommerce' ),
+			'percentageOption'          => __( 'Percentage', 'shipbg-for-woocommerce' ),
+			'colPriority'               => __( 'Priority', 'shipbg-for-woocommerce' ),
+			'colName'                   => __( 'Name', 'shipbg-for-woocommerce' ),
+			'colConditions'             => __( 'Conditions', 'shipbg-for-woocommerce' ),
+			'colAction'                 => __( 'Action', 'shipbg-for-woocommerce' ),
+			'colEnabled'                => __( 'Enabled', 'shipbg-for-woocommerce' ),
+			'colActions'                => __( 'Actions', 'shipbg-for-woocommerce' ),
+			'ruleAndConditions'         => __( 'Rule and conditions', 'shipbg-for-woocommerce' ),
+			'sectionPrice'              => __( 'Price', 'shipbg-for-woocommerce' ),
+			'sectionSettings'           => __( 'Settings', 'shipbg-for-woocommerce' ),
+			'activePeriod'              => __( 'Active period (optional)', 'shipbg-for-woocommerce' ),
+			'summaryHeading'            => __( 'In brief', 'shipbg-for-woocommerce' ),
+			'conditionIf'               => __( 'If', 'shipbg-for-woocommerce' ),
+			'conditionAnd'              => __( 'and', 'shipbg-for-woocommerce' ),
+			'conditionField'            => __( 'Field', 'shipbg-for-woocommerce' ),
+			'conditionComparison'       => __( 'Comparison', 'shipbg-for-woocommerce' ),
+			'conditionValue'            => __( 'Value', 'shipbg-for-woocommerce' ),
+			'closeEditor'               => __( 'Close rule editor', 'shipbg-for-woocommerce' ),
+			'weightUnit'                => __( 'kg', 'shipbg-for-woocommerce' ),
+			'explainFreeShipping'       => __( 'The customer does not pay for shipping.', 'shipbg-for-woocommerce' ),
+			'explainFlatRate'           => __( 'Replaces the shipping price shown to the customer.', 'shipbg-for-woocommerce' ),
+			'explainPercentageDiscount' => __( 'Reduces the shipping price by this percentage.', 'shipbg-for-woocommerce' ),
+			'explainFixedDiscount'      => __( 'Reduces the shipping price by this amount.', 'shipbg-for-woocommerce' ),
+			'explainMerchantSubsidy'    => __( 'The part of the shipping cost paid by the merchant.', 'shipbg-for-woocommerce' ),
+			'subjectOrderTotal'         => $order_total_subject,
+			'subjectWeight'             => __( 'the weight', 'shipbg-for-woocommerce' ),
+			'subjectCarrier'            => __( 'the carrier', 'shipbg-for-woocommerce' ),
+			'subjectDelivery'           => __( 'delivery', 'shipbg-for-woocommerce' ),
+			'subjectService'            => __( 'the service', 'shipbg-for-woocommerce' ),
+			/* translators: %s: condition value, including its unit where applicable. */
+			'isValue'                   => __( 'is %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: condition value, including its unit where applicable. */
+			'isNotValue'                => __( 'is not %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: lower bound, including its unit. */
+			'isAtLeast'                 => __( 'is at least %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: upper bound, including its unit. */
+			'isAtMost'                  => __( 'is at most %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: exclusive lower bound, including its unit. */
+			'isMoreThan'                => __( 'is more than %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: exclusive upper bound, including its unit. */
+			'isLessThan'                => __( 'is less than %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: permitted carriers or services. */
+			'isOneOf'                   => __( 'is one of %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: product shipping class names. */
+			'containsShippingClass'     => __( 'the order contains products with shipping class %s', 'shipbg-for-woocommerce' ),
+			/* translators: %s: product shipping class names. */
+			'excludesShippingClass'     => __( 'the order contains no products with shipping class %s', 'shipbg-for-woocommerce' ),
+			'sentenceHome'              => __( 'to the address', 'shipbg-for-woocommerce' ),
+			'sentencePickup'            => __( 'to a pickup point or office', 'shipbg-for-woocommerce' ),
+			'completeSummary'           => __( 'Complete the conditions and price to see a summary.', 'shipbg-for-woocommerce' ),
+			'subsidyMode'               => __( 'Contribution type', 'shipbg-for-woocommerce' ),
 		);
 	}
 }

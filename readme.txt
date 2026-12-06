@@ -4,7 +4,7 @@ Tags: shipping, woocommerce, speedy, econt, pigeon
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.10.6
+Stable tag: 1.10.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -83,7 +83,9 @@ Privacy Policy: https://wiki.osmfoundation.org/wiki/Privacy_Policy
 2. Activate the plugin through the 'Plugins' menu in WordPress.
 3. Open the ShipBG setup wizard and connect your store to your ShipBG account.
 4. Add the carrier accounts you want to use.
-5. Enable the ShipBG shipping method in your WooCommerce shipping zones.
+5. ShipBG adds its shipping method to your WooCommerce shipping zones on the first connection. Check the zones if you changed them later.
+
+Step-by-step setup instructions, also written for AI assistants: https://shipbg.com/agents.md
 
 == Frequently Asked Questions ==
 
@@ -93,11 +95,11 @@ Yes. The plugin connects WooCommerce to the ShipBG API, so an active ShipBG acco
 
 = Do I need my own carrier contracts? =
 
-Yes. ShipBG connects your existing carrier accounts. You keep your own Speedy, Econt, Pigeon, BoxNow, Sameday or PostOne account/contract, and the carrier invoices or pays you directly under that relationship.
+Yes. ShipBG connects your existing carrier accounts. You keep your own Speedy, Econt, Pigeon, BoxNow, Sameday, PostOne or Direx account/contract, and the carrier invoices or pays you directly under that relationship.
 
 = Which carriers are supported? =
 
-ShipBG currently supports Speedy, Econt, Pigeon, BoxNow, Sameday and PostOne. The exact carriers available in checkout depend on which accounts you connect and enable.
+ShipBG currently supports Speedy, Econt, Pigeon, BoxNow, Sameday, PostOne and Direx. The exact carriers available in checkout depend on which accounts you connect and enable.
 
 = Does this plugin support WooCommerce Blocks checkout? =
 
@@ -106,6 +108,10 @@ Yes. ShipBG supports both classic checkout and WooCommerce Blocks checkout.
 = Does ShipBG handle COD payouts? =
 
 No. COD is sent to the supported carrier as part of the shipment request. The carrier pays you directly according to your own carrier contract.
+
+= Can my AI assistant set up ShipBG for me? =
+
+Yes. Point it to https://shipbg.com/agents.md. It explains how to connect the store, where each carrier's credentials come from, every carrier setting, pricing rules and the order screen. Type passwords and API keys into the ShipBG screens yourself; never paste them into a chat.
 
 = What happens if a carrier or API is temporarily unavailable? =
 
@@ -121,6 +127,9 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 6. Pricing rules and ready-made templates.
 
 == Changelog ==
+
+= 1.10.7 =
+* Pricing rules screen in Bulgarian for Bulgarian users, with one line per condition and a plain sentence per rule.
 
 = 1.10.6 =
 * New hooks let themes add a pickup point line inside each rate, rebuild rate labels and restyle the finder.
@@ -157,12 +166,6 @@ The plugin can show an optional fallback delivery rate configured by the merchan
 * Creates shipments for many orders at once in the background, replacing the old bulk Create Shipments action.
 * Per-carrier fallback prices when live rates fail. Shipping lines name the carrier; amounts accept a decimal comma.
 * Removes the pickup-countries setting and the carrier-account hooks and credential-fields filter.
-
-= 1.9.2 =
-* Hides a carrier that cannot deliver to the address again, as in 1.9.0. In 1.9.1 it showed as an unpriced row.
-* Refreshes delivery prices when a product is removed directly on the checkout page.
-* Lists offices once the city is entered, only in the customer's country. Orders keep the office's address.
-* Delivery names in the site language. Tracking email with your own text and store colour, sent on label creation.
 
 == Upgrade Notice ==
 

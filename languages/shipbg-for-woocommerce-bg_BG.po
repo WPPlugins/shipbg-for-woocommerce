@@ -4,7 +4,7 @@ msgstr ""
 "Project-Id-Version: ShipBG for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/shipbg-for-"
 "woocommerce\n"
-"POT-Creation-Date: 2026-11-27T13:21:17+00:00\n"
+"POT-Creation-Date: 2026-12-05T18:57:17+00:00\n"
 "PO-Revision-Date: 2026-07-07 10:55:00+0000\n"
 "Last-Translator: ShipBG Team <info@shipbg.com>\n"
 "Language-Team: Bulgarian <info@shipbg.com>\n"
@@ -62,7 +62,7 @@ msgstr "Нямаш права за достъп до тази страница."
 #: src/Admin/BulkOperationsPage.php:393 src/Admin/BulkOperationsPage.php:422
 #: src/Admin/BulkOperationsPage.php:499 src/Admin/BulkOperationsPage.php:566
 #: src/Admin/BulkOperationsPage.php:614 src/Admin/CarrierRoutingPage.php:302
-#: src/Admin/PricingRulesPage.php:546
+#: src/Admin/PricingRulesPage.php:548
 msgid "ShipBG API is not connected. Please configure your API credentials."
 msgstr "ShipBG API не е свързан. Конфигурирай своите API данни за достъп."
 
@@ -597,7 +597,7 @@ msgid "Default HS tariff code classifying the goods for customs."
 msgstr "HS тарифен код по подразбиране, класифициращ стоките за митницата."
 
 #: src/Admin/CarrierFieldLabels.php:154 src/Admin/CarrierFieldLabels.php:212
-#: templates/admin/pricing-rules.php:38
+#: src/Admin/PricingRulesPage.php:816 templates/admin/pricing-rules.php:27
 msgid "Priority"
 msgstr "Приоритет"
 
@@ -950,7 +950,7 @@ msgid "To locker"
 msgstr "До автомат"
 
 #: src/Admin/CarrierRoutingPage.php:206 src/Admin/OrderServiceOptions.php:50
-#: src/Admin/PricingRulesPage.php:291 src/API/RestController.php:52
+#: src/Admin/PricingRulesPage.php:294 src/API/RestController.php:52
 #: src/Core/Capabilities.php:109
 msgid "You do not have permission to access this resource."
 msgstr "Нямаш права за достъп до този ресурс."
@@ -961,11 +961,11 @@ msgstr ""
 "ShipBG API не е свързан. Маршрутизирането на куриерите не може да се "
 "редактира."
 
-#: src/Admin/CarrierRoutingPage.php:374 src/Admin/PricingRulesPage.php:744
+#: src/Admin/CarrierRoutingPage.php:374 src/Admin/PricingRulesPage.php:753
 msgid "Saving…"
 msgstr "Запазване…"
 
-#: src/Admin/CarrierRoutingPage.php:375 src/Admin/PricingRulesPage.php:745
+#: src/Admin/CarrierRoutingPage.php:375 src/Admin/PricingRulesPage.php:754
 msgid "Saved"
 msgstr "Запазено"
 
@@ -977,8 +977,8 @@ msgstr "Грешка при запазване на конфигурацията
 msgid "Error loading configuration."
 msgstr "Грешка при зареждане на конфигурацията."
 
-#: src/Admin/CarrierRoutingPage.php:378 templates/admin/pricing-rules.php:42
-#: templates/admin/pricing-rules.php:129
+#: src/Admin/CarrierRoutingPage.php:378 src/Admin/PricingRulesPage.php:820
+#: templates/admin/pricing-rules.php:30 templates/admin/pricing-rules.php:102
 msgid "Enabled"
 msgstr "Активирано"
 
@@ -986,7 +986,7 @@ msgstr "Активирано"
 msgid "Disabled"
 msgstr "Деактивирано"
 
-#: src/Admin/CarrierRoutingPage.php:380
+#: src/Admin/CarrierRoutingPage.php:380 src/Admin/PricingRulesPage.php:807
 msgid "Drag to reorder"
 msgstr "Плъзни, за да пренаредиш"
 
@@ -1001,7 +1001,8 @@ msgid "Replay"
 msgstr "Пусни отново"
 
 #: src/Admin/CheckoutExperience.php:59 src/Admin/CheckoutExperience.php:74
-#: templates/admin/carrier-routing.php:21 templates/admin/pricing-rules.php:48
+#: src/Admin/PricingRulesPage.php:809 templates/admin/carrier-routing.php:21
+#: templates/admin/pricing-rules.php:36
 msgid "Loading…"
 msgstr "Зареждане…"
 
@@ -1217,8 +1218,8 @@ msgstr ""
 "Местоположението на клиента по подразбиране в WooCommerce не е настроено към "
 "адреса на магазина"
 
-#: src/Admin/CheckoutFieldsNotice.php:619 templates/admin/order-metabox.php:430
-#: templates/admin/pricing-rules.php:39 templates/admin/pricing-rules.php:84
+#: src/Admin/CheckoutFieldsNotice.php:619 src/Admin/PricingRulesPage.php:817
+#: templates/admin/order-metabox.php:430 templates/admin/pricing-rules.php:69
 msgid "Name"
 msgstr "Име"
 
@@ -1449,7 +1450,7 @@ msgid "Done"
 msgstr "Готово"
 
 #: src/Admin/OrderBatchesPage.php:323 src/Admin/OrderBulkActions.php:278
-#: src/Shipping/ClassicCheckoutHandler.php:1436
+#: src/Shipping/ClassicCheckoutHandler.php:1508
 #: templates/admin/address-fix-modal.php:17
 #: templates/admin/order-metabox.php:1449
 #: templates/admin/order-metabox.php:1480
@@ -1567,7 +1568,7 @@ msgstr "Група %s"
 msgid "Order"
 msgstr "Поръчка"
 
-#: src/Admin/OrderBatchesPage.php:358
+#: src/Admin/OrderBatchesPage.php:358 src/Admin/PricingRulesPage.php:780
 #: src/Frontend/ShippingDetailsDisplay.php:174
 #: src/Frontend/ShippingDetailsDisplay.php:219
 #: src/Frontend/ShippingDetailsDisplay.php:234
@@ -1588,8 +1589,8 @@ msgstr "Резултат"
 msgid "Reason"
 msgstr "Причина"
 
-#: src/Admin/OrderBatchesPage.php:361 templates/admin/pricing-rules.php:41
-#: templates/admin/pricing-rules.php:105
+#: src/Admin/OrderBatchesPage.php:361 src/Admin/PricingRulesPage.php:819
+#: templates/admin/pricing-rules.php:29 templates/admin/pricing-rules.php:87
 msgid "Action"
 msgstr "Действие"
 
@@ -2240,25 +2241,25 @@ msgid "The parcel to quote is missing. Reload the order and try again."
 msgstr ""
 "Липсва пратката за изчисление. Презаредете поръчката и опитайте отново."
 
-#: src/Admin/PricingRulesPage.php:109
+#: src/Admin/PricingRulesPage.php:112
 msgid "Order total"
 msgstr "Сума на поръчката"
 
-#: src/Admin/PricingRulesPage.php:113
+#: src/Admin/PricingRulesPage.php:116
 msgid "Order total (incl. VAT)"
 msgstr "Сума на поръчката (с ДДС)"
 
-#: src/Admin/PricingRulesPage.php:114
+#: src/Admin/PricingRulesPage.php:117
 msgid "Order total (excl. VAT)"
 msgstr "Сума на поръчката (без ДДС)"
 
-#: src/Admin/PricingRulesPage.php:126
+#: src/Admin/PricingRulesPage.php:129
 msgid "Order total is the goods in the cart after discounts, without shipping."
 msgstr ""
 "Сумата на поръчката е стойността на стоките в количката след отстъпките, без "
 "доставката."
 
-#: src/Admin/PricingRulesPage.php:130
+#: src/Admin/PricingRulesPage.php:133
 msgid ""
 "Order total is the goods in the cart after discounts, without shipping. It "
 "includes VAT, the way the customer sees the cart."
@@ -2266,7 +2267,7 @@ msgstr ""
 "Сумата на поръчката е стойността на стоките в количката след отстъпките, без "
 "доставката. Тя е с ДДС, както клиентът вижда количката."
 
-#: src/Admin/PricingRulesPage.php:131
+#: src/Admin/PricingRulesPage.php:134
 msgid ""
 "Order total is the goods in the cart after discounts, without shipping. It "
 "excludes VAT, because the shop shows cart prices without VAT."
@@ -2275,19 +2276,31 @@ msgstr ""
 "доставката. Тя е без ДДС, защото магазинът показва цените в количката без "
 "ДДС."
 
-#: src/Admin/PricingRulesPage.php:743
+#: src/Admin/PricingRulesPage.php:744
+msgid "the order total"
+msgstr "сумата"
+
+#: src/Admin/PricingRulesPage.php:747
+msgid "the order total including VAT"
+msgstr "сумата с ДДС"
+
+#: src/Admin/PricingRulesPage.php:748
+msgid "the order total excluding VAT"
+msgstr "сумата без ДДС"
+
+#: src/Admin/PricingRulesPage.php:752
 msgid "Delete this rule? This cannot be undone."
 msgstr "Изтриване на това правило? Това действие не може да бъде отменено."
 
-#: src/Admin/PricingRulesPage.php:746
+#: src/Admin/PricingRulesPage.php:755
 msgid "Error saving rule."
 msgstr "Грешка при запазване на правилото."
 
-#: src/Admin/PricingRulesPage.php:747
+#: src/Admin/PricingRulesPage.php:756
 msgid "Enter a rule name."
 msgstr "Въведи име на правилото."
 
-#: src/Admin/PricingRulesPage.php:748 src/Admin/SetupWizard.php:298
+#: src/Admin/PricingRulesPage.php:757 src/Admin/SetupWizard.php:298
 msgid ""
 "Enter amounts as a non-negative number with one \".\" or \",\" and at most "
 "two decimals (e.g. 4.50 or 4,50)."
@@ -2295,7 +2308,7 @@ msgstr ""
 "Въведи сума, която не е отрицателна, с един знак „.“ или „,“ и най-много две "
 "цифри след него (напр. 4.50 или 4,50)."
 
-#: src/Admin/PricingRulesPage.php:749
+#: src/Admin/PricingRulesPage.php:758
 msgid ""
 "Enter a non-negative number with one \".\" or \",\" and at most six decimals "
 "(e.g. 1.5 or 1,5)."
@@ -2304,77 +2317,367 @@ msgstr ""
 "след него (напр. 1.5 или 1,5)."
 
 #. translators: %s: store currency symbol.
-#: src/Admin/PricingRulesPage.php:751
+#: src/Admin/PricingRulesPage.php:760
 #, php-format
 msgid "Price incl. VAT (%s):"
 msgstr "Цена с ДДС (%s):"
 
 #. translators: %s: store currency symbol.
-#: src/Admin/PricingRulesPage.php:753
+#: src/Admin/PricingRulesPage.php:762
 #, php-format
 msgid "Amount off incl. VAT (%s):"
 msgstr "Отстъпка с ДДС (%s):"
 
 #. translators: %s: store currency symbol.
-#: src/Admin/PricingRulesPage.php:755
+#: src/Admin/PricingRulesPage.php:764
 #, php-format
 msgid "Amount incl. VAT (%s):"
 msgstr "Сума с ДДС (%s):"
 
-#: src/Admin/PricingRulesPage.php:756
+#: src/Admin/PricingRulesPage.php:765
 msgid "Error loading rules."
 msgstr "Грешка при зареждане на правилата."
 
-#: src/Admin/PricingRulesPage.php:757
+#: src/Admin/PricingRulesPage.php:766
 msgid "Error deleting rule."
 msgstr "Грешка при изтриване на правилото."
 
-#: src/Admin/PricingRulesPage.php:758
+#: src/Admin/PricingRulesPage.php:767
 msgid "Error saving new order."
 msgstr "Грешка при запазване на новия ред."
 
-#: src/Admin/PricingRulesPage.php:759
+#: src/Admin/PricingRulesPage.php:768
 msgid "No pricing rules yet. Click \"Add Rule\" to create one."
 msgstr ""
 "Все още няма ценови правила. Кликни \"Добави правило\", за да създадеш "
 "такова."
 
-#: src/Admin/PricingRulesPage.php:760 templates/admin/pricing-rules.php:28
-#: templates/admin/pricing-rules.php:60
+#: src/Admin/PricingRulesPage.php:769 templates/admin/pricing-rules.php:21
+#: templates/admin/pricing-rules.php:47
 msgid "Add Rule"
 msgstr "Добави правило"
 
-#: src/Admin/PricingRulesPage.php:761
+#: src/Admin/PricingRulesPage.php:770
 msgid "Edit Rule"
 msgstr "Редактирай правило"
 
-#: src/Admin/PricingRulesPage.php:762 templates/admin/pricing-rules.php:31
+#: src/Admin/PricingRulesPage.php:771 templates/admin/pricing-rules.php:22
 msgid "From template"
 msgstr "От шаблон"
 
-#: src/Admin/PricingRulesPage.php:763
+#: src/Admin/PricingRulesPage.php:772
 msgid "Error loading templates."
 msgstr "Грешка при зареждане на шаблоните."
 
-#: src/Admin/PricingRulesPage.php:764
+#: src/Admin/PricingRulesPage.php:773
 msgid "No templates available for your configured carriers."
 msgstr "Няма налични шаблони за конфигурираните куриери."
 
-#: src/Admin/PricingRulesPage.php:765
+#: src/Admin/PricingRulesPage.php:774
 msgid "Active"
 msgstr "Активно"
 
-#: src/Admin/PricingRulesPage.php:766
+#: src/Admin/PricingRulesPage.php:775
 msgid "Upcoming"
 msgstr "Предстои"
 
-#: src/Admin/PricingRulesPage.php:767
+#: src/Admin/PricingRulesPage.php:776
 msgid "Expired"
 msgstr "Изтекло"
 
-#: src/Admin/PricingRulesPage.php:768
+#: src/Admin/PricingRulesPage.php:777
 msgid "The end date cannot be before the start date."
 msgstr "Крайната дата не може да е преди началната."
+
+#: src/Admin/PricingRulesPage.php:778
+msgid "Order weight"
+msgstr "Тегло на поръчката"
+
+#: src/Admin/PricingRulesPage.php:779
+msgid "Product shipping class"
+msgstr "Клас на доставка на продукта"
+
+#: src/Admin/PricingRulesPage.php:781
+msgid "Delivery type"
+msgstr "Вид доставка"
+
+#: src/Admin/PricingRulesPage.php:782 templates/admin/order-metabox.php:148
+msgid "Service"
+msgstr "Услуга"
+
+#: src/Admin/PricingRulesPage.php:783
+msgid "Door to door"
+msgstr "До адрес"
+
+#: src/Admin/PricingRulesPage.php:784
+msgid "Pickup point / Office"
+msgstr "До офис или автомат"
+
+#: src/Admin/PricingRulesPage.php:785
+msgid "in"
+msgstr "в"
+
+#: src/Admin/PricingRulesPage.php:786
+msgid "not in"
+msgstr "не е в"
+
+#: src/Admin/PricingRulesPage.php:787
+msgid "contains"
+msgstr "съдържа"
+
+#: src/Admin/PricingRulesPage.php:788
+msgid "does not contain"
+msgstr "не съдържа"
+
+#: src/Admin/PricingRulesPage.php:789
+msgid "value"
+msgstr "стойност"
+
+#. translators: %s: store currency code.
+#: src/Admin/PricingRulesPage.php:791
+#, php-format
+msgid "amount in %s (e.g. 50.00)"
+msgstr "сума в %s (напр. 50.00)"
+
+#: src/Admin/PricingRulesPage.php:792
+msgid "No carriers configured"
+msgstr "Няма настроени куриери"
+
+#: src/Admin/PricingRulesPage.php:793
+msgid "No shipping classes configured"
+msgstr "Няма настроени класове на доставка"
+
+#: src/Admin/PricingRulesPage.php:794
+msgid "Remove condition"
+msgstr "Премахни условието"
+
+#: src/Admin/PricingRulesPage.php:795
+msgid "Always"
+msgstr "Винаги"
+
+#: src/Admin/PricingRulesPage.php:796
+msgid "Free shipping"
+msgstr "Безплатна доставка"
+
+#. translators: %s: amount with currency symbol.
+#: src/Admin/PricingRulesPage.php:798
+#, php-format
+msgid "Flat rate: %s"
+msgstr "Фиксирана цена: %s"
+
+#. translators: %s: percentage, e.g. 10%.
+#: src/Admin/PricingRulesPage.php:800
+#, php-format
+msgid "Discount: %s"
+msgstr "Отстъпка: %s"
+
+#. translators: %s: amount with currency symbol.
+#: src/Admin/PricingRulesPage.php:802
+#, php-format
+msgid "Discount: %s off"
+msgstr "Отстъпка: %s намаление"
+
+#. translators: %s: amount with currency symbol or percentage.
+#: src/Admin/PricingRulesPage.php:804
+#, php-format
+msgid "Subsidy: %s"
+msgstr "Субсидия: %s"
+
+#: src/Admin/PricingRulesPage.php:805
+msgid "Edit"
+msgstr "Редактирай"
+
+#: src/Admin/PricingRulesPage.php:806
+msgid "Delete"
+msgstr "Изтрий"
+
+#: src/Admin/PricingRulesPage.php:808
+msgid "Toggle enabled"
+msgstr "Включи или изключи"
+
+#: src/Admin/PricingRulesPage.php:810 templates/admin/pricing-rules.php:66
+msgid "Dismiss"
+msgstr "Отхвърли"
+
+#: src/Admin/PricingRulesPage.php:811
+msgid "Percent off:"
+msgstr "Процент отстъпка:"
+
+#: src/Admin/PricingRulesPage.php:812
+msgid "Percent:"
+msgstr "Процент:"
+
+#. translators: %s: store currency symbol.
+#: src/Admin/PricingRulesPage.php:814
+#, php-format
+msgid "Fixed amount (%s)"
+msgstr "Фиксирана сума (%s)"
+
+#: src/Admin/PricingRulesPage.php:815
+msgid "Percentage"
+msgstr "Процент"
+
+#: src/Admin/PricingRulesPage.php:818 templates/admin/pricing-rules.php:74
+msgid "Conditions"
+msgstr "Условия"
+
+#: src/Admin/PricingRulesPage.php:821 templates/admin/pricing-rules.php:31
+msgid "Actions"
+msgstr "Действия"
+
+#: src/Admin/PricingRulesPage.php:822
+msgid "Rule and conditions"
+msgstr "Правило и условия"
+
+#: src/Admin/PricingRulesPage.php:823
+msgid "Price"
+msgstr "Цена"
+
+#: src/Admin/PricingRulesPage.php:824
+msgid "Settings"
+msgstr "Настройки"
+
+#: src/Admin/PricingRulesPage.php:825
+msgid "Active period (optional)"
+msgstr "Период на действие (по избор)"
+
+#: src/Admin/PricingRulesPage.php:826
+msgid "In brief"
+msgstr "Накратко"
+
+#: src/Admin/PricingRulesPage.php:827
+msgid "If"
+msgstr "Ако"
+
+#: src/Admin/PricingRulesPage.php:828
+msgid "and"
+msgstr "и"
+
+#: src/Admin/PricingRulesPage.php:829
+msgid "Field"
+msgstr "Поле"
+
+#: src/Admin/PricingRulesPage.php:830
+msgid "Comparison"
+msgstr "Сравнение"
+
+#: src/Admin/PricingRulesPage.php:831
+msgid "Value"
+msgstr "Стойност"
+
+#: src/Admin/PricingRulesPage.php:832
+msgid "Close rule editor"
+msgstr "Затвори редактора на правило"
+
+#: src/Admin/PricingRulesPage.php:833
+msgid "kg"
+msgstr "кг"
+
+#: src/Admin/PricingRulesPage.php:834
+msgid "The customer does not pay for shipping."
+msgstr "Клиентът не плаща за доставката."
+
+#: src/Admin/PricingRulesPage.php:835
+msgid "Replaces the shipping price shown to the customer."
+msgstr "Заменя цената на доставката за клиента."
+
+#: src/Admin/PricingRulesPage.php:836
+msgid "Reduces the shipping price by this percentage."
+msgstr "Намалява цената на доставката с посочения процент."
+
+#: src/Admin/PricingRulesPage.php:837
+msgid "Reduces the shipping price by this amount."
+msgstr "Намалява цената на доставката с посочената сума."
+
+#: src/Admin/PricingRulesPage.php:838
+msgid "The part of the shipping cost paid by the merchant."
+msgstr "Частта от доставката, която поема търговецът."
+
+#: src/Admin/PricingRulesPage.php:840
+msgid "the weight"
+msgstr "теглото"
+
+#: src/Admin/PricingRulesPage.php:841
+msgid "the carrier"
+msgstr "куриерът"
+
+#: src/Admin/PricingRulesPage.php:842
+msgid "delivery"
+msgstr "доставката"
+
+#: src/Admin/PricingRulesPage.php:843
+msgid "the service"
+msgstr "услугата"
+
+#. translators: %s: condition value, including its unit where applicable.
+#: src/Admin/PricingRulesPage.php:845
+#, php-format
+msgid "is %s"
+msgstr "е %s"
+
+#. translators: %s: condition value, including its unit where applicable.
+#: src/Admin/PricingRulesPage.php:847
+#, php-format
+msgid "is not %s"
+msgstr "не е %s"
+
+#. translators: %s: lower bound, including its unit.
+#: src/Admin/PricingRulesPage.php:849
+#, php-format
+msgid "is at least %s"
+msgstr "е поне %s"
+
+#. translators: %s: upper bound, including its unit.
+#: src/Admin/PricingRulesPage.php:851
+#, php-format
+msgid "is at most %s"
+msgstr "е до %s"
+
+#. translators: %s: exclusive lower bound, including its unit.
+#: src/Admin/PricingRulesPage.php:853
+#, php-format
+msgid "is more than %s"
+msgstr "е над %s"
+
+#. translators: %s: exclusive upper bound, including its unit.
+#: src/Admin/PricingRulesPage.php:855
+#, php-format
+msgid "is less than %s"
+msgstr "е под %s"
+
+#. translators: %s: permitted carriers or services.
+#: src/Admin/PricingRulesPage.php:857
+#, php-format
+msgid "is one of %s"
+msgstr "е сред %s"
+
+#. translators: %s: product shipping class names.
+#: src/Admin/PricingRulesPage.php:859
+#, php-format
+msgid "the order contains products with shipping class %s"
+msgstr "поръчката съдържа продукти с клас за доставка %s"
+
+#. translators: %s: product shipping class names.
+#: src/Admin/PricingRulesPage.php:861
+#, php-format
+msgid "the order contains no products with shipping class %s"
+msgstr "поръчката не съдържа продукти с клас за доставка %s"
+
+#: src/Admin/PricingRulesPage.php:862
+msgid "to the address"
+msgstr "до адрес"
+
+#: src/Admin/PricingRulesPage.php:863
+msgid "to a pickup point or office"
+msgstr "до офис или автомат"
+
+#: src/Admin/PricingRulesPage.php:864
+msgid "Complete the conditions and price to see a summary."
+msgstr "Попълнете условията и цената, за да видите резюмето."
+
+#: src/Admin/PricingRulesPage.php:865
+msgid "Contribution type"
+msgstr "Вид субсидия"
 
 #: src/Admin/ProductCustomsFields.php:85
 msgid "Search a labeled catalog or enter an exact HS code"
@@ -2860,7 +3163,7 @@ msgstr "Получихме заявката ти. Екипът на ShipBG ще 
 #: templates/admin/partials/concierge-offer.php:31
 #: templates/admin/partials/connection-panel.php:78
 #: templates/admin/partials/deactivation-modal.php:43
-#: templates/admin/pricing-rules.php:172 templates/admin/pricing-rules.php:195
+#: templates/admin/pricing-rules.php:143 templates/admin/pricing-rules.php:156
 msgid "Cancel"
 msgstr "Отказ"
 
@@ -3421,22 +3724,22 @@ msgstr ""
 
 #. translators: %s: the carrier's reason followed by what the customer can do.
 #: src/Blocks/ShipBGBlocksExtend.php:377
-#: src/Shipping/ClassicCheckoutHandler.php:514
+#: src/Shipping/ClassicCheckoutHandler.php:532
 #, php-format
 msgid "Home delivery is not possible: %s"
 msgstr "Доставката до адрес не е възможна: %s"
 
 #: src/Blocks/ShipBGBlocksExtend.php:393
-#: src/Shipping/ClassicCheckoutHandler.php:441
-#: src/Shipping/ClassicCheckoutHandler.php:534
+#: src/Shipping/ClassicCheckoutHandler.php:459
+#: src/Shipping/ClassicCheckoutHandler.php:552
 msgid "Please enter your preferred pickup office to continue."
 msgstr "Моля, въведете предпочитания от вас офис за вземане, за да продължите."
 
 #: src/Blocks/ShipBGBlocksExtend.php:522 src/Blocks/ShipBGBlocksExtend.php:541
-#: src/Shipping/ClassicCheckoutHandler.php:450
-#: src/Shipping/ClassicCheckoutHandler.php:458
-#: src/Shipping/ClassicCheckoutHandler.php:541
-#: src/Shipping/ClassicCheckoutHandler.php:550
+#: src/Shipping/ClassicCheckoutHandler.php:468
+#: src/Shipping/ClassicCheckoutHandler.php:476
+#: src/Shipping/ClassicCheckoutHandler.php:559
+#: src/Shipping/ClassicCheckoutHandler.php:568
 msgid "Please select a pickup point to continue."
 msgstr "Моля, изберете точка за вземане, за да продължите."
 
@@ -4303,8 +4606,8 @@ msgstr ""
 "Ако проблемът продължава, свържи се с поддръжката на ShipBG, като приложиш "
 "съобщението по-горе."
 
-#: src/Shipping/ClassicCheckoutHandler.php:403
-#: src/Shipping/ClassicCheckoutHandler.php:427
+#: src/Shipping/ClassicCheckoutHandler.php:421
+#: src/Shipping/ClassicCheckoutHandler.php:445
 msgid ""
 "The selected shipping option is no longer available. Please choose a "
 "shipping option again."
@@ -4312,121 +4615,121 @@ msgstr ""
 "Избраната опция за доставка вече не е налична. Моля, изберете доставка "
 "отново."
 
-#: src/Shipping/ClassicCheckoutHandler.php:406
-#: src/Shipping/ClassicCheckoutHandler.php:523
+#: src/Shipping/ClassicCheckoutHandler.php:424
+#: src/Shipping/ClassicCheckoutHandler.php:541
 msgid "Please select a shipping option."
 msgstr "Моля, изберете опция за доставка."
 
-#: src/Shipping/ClassicCheckoutHandler.php:463
-#: src/Shipping/ClassicCheckoutHandler.php:555
+#: src/Shipping/ClassicCheckoutHandler.php:481
+#: src/Shipping/ClassicCheckoutHandler.php:573
 msgid ""
 "Pickup point details are incomplete. Please choose a pickup point again."
 msgstr ""
 "Данните за точката за вземане са непълни. Моля, изберете точка за вземане "
 "отново."
 
-#: src/Shipping/ClassicCheckoutHandler.php:1423
+#: src/Shipping/ClassicCheckoutHandler.php:1495
 msgid "To Address"
 msgstr "До адрес"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1424
+#: src/Shipping/ClassicCheckoutHandler.php:1496
 msgid "To Pickup Point"
 msgstr "До пункт за вземане"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1425
+#: src/Shipping/ClassicCheckoutHandler.php:1497
 msgid "Select a pickup point"
 msgstr "Изберете пункт за вземане"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1426
+#: src/Shipping/ClassicCheckoutHandler.php:1498
 #: src/Shipping/OptimizedAssetsLoader.php:101
 msgid "Search for a pickup point"
 msgstr "Търсене на пункт за вземане"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1427
+#: src/Shipping/ClassicCheckoutHandler.php:1499
 msgid "Search by office name..."
 msgstr "Търсене по име на офис..."
 
-#: src/Shipping/ClassicCheckoutHandler.php:1428
+#: src/Shipping/ClassicCheckoutHandler.php:1500
 msgid "Search office or enter address..."
 msgstr "Търсете офис или въведете адрес..."
 
-#: src/Shipping/ClassicCheckoutHandler.php:1429
+#: src/Shipping/ClassicCheckoutHandler.php:1501
 msgid "Browse on map"
 msgstr "Разгледай на картата"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1430
+#: src/Shipping/ClassicCheckoutHandler.php:1502
 msgid "Loading..."
 msgstr "Зареждане..."
 
-#: src/Shipping/ClassicCheckoutHandler.php:1431
+#: src/Shipping/ClassicCheckoutHandler.php:1503
 msgid "Searching..."
 msgstr "Търсене..."
 
-#: src/Shipping/ClassicCheckoutHandler.php:1432
+#: src/Shipping/ClassicCheckoutHandler.php:1504
 msgid "No results found"
 msgstr "Няма намерени резултати"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1433
+#: src/Shipping/ClassicCheckoutHandler.php:1505
 msgid "Error fetching pickup points"
 msgstr "Грешка при зареждане на пунктове за вземане"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1434
+#: src/Shipping/ClassicCheckoutHandler.php:1506
 msgid "Select"
 msgstr "Избор"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1435
+#: src/Shipping/ClassicCheckoutHandler.php:1507
 #: assets/js/blocks/checkout-block.js:66
 msgid "Selected"
 msgstr "Избран"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1437
+#: src/Shipping/ClassicCheckoutHandler.php:1509
 #: assets/js/blocks/checkout-block.js:63
 msgid "List"
 msgstr "Списък"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1438
+#: src/Shipping/ClassicCheckoutHandler.php:1510
 #: assets/js/blocks/checkout-block.js:64
 msgid "Map"
 msgstr "Карта"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1439
+#: src/Shipping/ClassicCheckoutHandler.php:1511
 #: assets/js/blocks/checkout-block.js:62
 msgid "Search"
 msgstr "Търсене"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1440
+#: src/Shipping/ClassicCheckoutHandler.php:1512
 msgid "You are here"
 msgstr "Вие сте тук"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1441
+#: src/Shipping/ClassicCheckoutHandler.php:1513
 msgid "Enter your address to see shipping options."
 msgstr "Въведете вашия адрес, за да видите опции за доставка."
 
-#: src/Shipping/ClassicCheckoutHandler.php:1442
+#: src/Shipping/ClassicCheckoutHandler.php:1514
 msgid "Addresses"
 msgstr "Адреси"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1443
+#: src/Shipping/ClassicCheckoutHandler.php:1515
 msgid "Offices"
 msgstr "Офиси"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1444
+#: src/Shipping/ClassicCheckoutHandler.php:1516
 msgid "Closest"
 msgstr "Най-близък"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1445
+#: src/Shipping/ClassicCheckoutHandler.php:1517
 msgid "Cheapest"
 msgstr "Най-евтин"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1446
+#: src/Shipping/ClassicCheckoutHandler.php:1518
 msgid "Fastest"
 msgstr "Най-бърз"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1447
+#: src/Shipping/ClassicCheckoutHandler.php:1519
 msgid "Recommended"
 msgstr "Препоръчан"
 
-#: src/Shipping/ClassicCheckoutHandler.php:1448
+#: src/Shipping/ClassicCheckoutHandler.php:1520
 msgid "Your pick"
 msgstr "Вашият избор"
 
@@ -4730,10 +5033,6 @@ msgstr "Не е конфигуриран"
 #: templates/admin/order-metabox.php:119
 msgid "Test"
 msgstr "Тестов"
-
-#: templates/admin/order-metabox.php:148
-msgid "Service"
-msgstr "Услуга"
 
 #: templates/admin/order-metabox.php:175
 msgid "Customer's requested office"
@@ -5208,11 +5507,11 @@ msgstr "Разреши плащане с карта при наложен пла
 msgid "Return receipt (electronic)"
 msgstr "Обратна разписка (електронна)"
 
-#: templates/admin/pricing-rules.php:18
+#: templates/admin/pricing-rules.php:15
 msgid "ShipBG Pricing Rules"
 msgstr "ShipBG Ценови правила"
 
-#: templates/admin/pricing-rules.php:21
+#: templates/admin/pricing-rules.php:17
 msgid ""
 "Use pricing rules to change the shipping price shown to customers: fixed "
 "prices, free shipping, discounts, or merchant subsidies. Rules are evaluated "
@@ -5223,92 +5522,80 @@ msgstr ""
 "субсидиране от търговеца. Правилата се прилагат по приоритет (най-високото "
 "число първо)."
 
-#: templates/admin/pricing-rules.php:40 templates/admin/pricing-rules.php:92
-msgid "Conditions"
-msgstr "Условия"
-
-#: templates/admin/pricing-rules.php:43
-msgid "Actions"
-msgstr "Действия"
-
 #. translators: %s: store currency code (e.g. BGN, EUR)
-#: templates/admin/pricing-rules.php:66
+#: templates/admin/pricing-rules.php:52
 #, php-format
 msgid "Amounts in %s"
 msgstr "Суми в %s"
 
-#: templates/admin/pricing-rules.php:73
+#: templates/admin/pricing-rules.php:64
 msgid "Started from template:"
 msgstr "Стартирано от шаблон:"
 
-#: templates/admin/pricing-rules.php:75
-msgid "Dismiss"
-msgstr "Отхвърли"
-
-#: templates/admin/pricing-rules.php:87
+#: templates/admin/pricing-rules.php:70
 msgid "e.g. Free shipping over a threshold"
 msgstr "напр. Безплатна доставка над определен праг"
 
-#: templates/admin/pricing-rules.php:97
-msgid "+ Add Condition"
-msgstr "+ Добави условие"
-
-#: templates/admin/pricing-rules.php:99
+#: templates/admin/pricing-rules.php:75
 msgid "All conditions must match (AND logic). Leave empty to match all rates."
 msgstr ""
 "Всички условия трябва да съвпаднат (AND логика). Остави празно, за да "
 "съвпадат всички цени."
 
-#: templates/admin/pricing-rules.php:109
+#: templates/admin/pricing-rules.php:82
+msgid "+ Add Condition"
+msgstr "+ Добави условие"
+
+#: templates/admin/pricing-rules.php:89
 msgid "Free Shipping"
 msgstr "Безплатна доставка"
 
-#: templates/admin/pricing-rules.php:110
+#: templates/admin/pricing-rules.php:90
 msgid "Flat Rate"
 msgstr "Фиксирана цена"
 
-#: templates/admin/pricing-rules.php:111
+#: templates/admin/pricing-rules.php:91
 msgid "Percentage Discount"
 msgstr "Процентна отстъпка"
 
-#: templates/admin/pricing-rules.php:112
+#: templates/admin/pricing-rules.php:92
 msgid "Fixed Discount (amount off)"
 msgstr "Фиксирана отстъпка (сума намаление)"
 
-#: templates/admin/pricing-rules.php:113
+#: templates/admin/pricing-rules.php:93
 msgid "Merchant Subsidy"
 msgstr "Субсидия от търговеца"
 
-#: templates/admin/pricing-rules.php:120
+#: templates/admin/pricing-rules.php:106
 msgid "Stop on match"
 msgstr "Спри при съвпадение"
 
-#: templates/admin/pricing-rules.php:124
+#: templates/admin/pricing-rules.php:108
 msgid ""
 "Stop evaluating further rules after this one fires. Uncheck to allow "
 "stacking rules."
 msgstr ""
 "Спиране на оценяването на следващи правила след активирането на това. "
-"Премахни отметката, за да позволиш сумаиране на правила."
+"Премахни отметката, за да позволиш сумиране на правила."
 
-#: templates/admin/pricing-rules.php:137
+#: templates/admin/pricing-rules.php:113
 msgid "Start date"
 msgstr "Начална дата"
 
-#: templates/admin/pricing-rules.php:141
+#: templates/admin/pricing-rules.php:115
 msgid "(optional) The rule applies from 00:00 on this day."
 msgstr "(по желание) Правилото важи от 00:00 на този ден."
 
-#: templates/admin/pricing-rules.php:146
+#: templates/admin/pricing-rules.php:118
 msgid "End date"
 msgstr "Крайна дата"
 
-#: templates/admin/pricing-rules.php:150
+#: templates/admin/pricing-rules.php:120
 msgid "(optional, inclusive) The rule applies until 23:59 on this day."
 msgstr "(по желание, включително) Правилото важи до 23:59 на този ден."
 
 #. translators: %s: store timezone from the WordPress settings (e.g. Europe/Sofia)
-#: templates/admin/pricing-rules.php:155
+#: templates/admin/pricing-rules.php:127
 #, php-format
 msgid ""
 "Days follow the store timezone: %s. An expired rule stays in the list and "
@@ -5317,19 +5604,19 @@ msgstr ""
 "Дните са по часовата зона на магазина: %s. Изтеклото правило остава в "
 "списъка и остава включено; удължете крайната дата или го изтрийте."
 
-#: templates/admin/pricing-rules.php:161
+#: templates/admin/pricing-rules.php:132
 msgid "Clear dates"
 msgstr "Изчисти датите"
 
-#: templates/admin/pricing-rules.php:169
+#: templates/admin/pricing-rules.php:144
 msgid "Save Rule"
 msgstr "Запази правилото"
 
-#: templates/admin/pricing-rules.php:186
+#: templates/admin/pricing-rules.php:153
 msgid "Start from a template"
 msgstr "Започни от шаблон"
 
-#: templates/admin/pricing-rules.php:188
+#: templates/admin/pricing-rules.php:154
 msgid ""
 "Pick a template to pre-fill the rule editor. You can adjust it before saving."
 msgstr ""
@@ -5749,9 +6036,6 @@ msgstr "Не успяхме да намерим местоположението
 
 #~ msgid "Pickup price"
 #~ msgstr "Цена при вземане"
-
-#~ msgid "Price"
-#~ msgstr "Цена"
 
 #~ msgid "Could not load or save the checkout appearance. Try again."
 #~ msgstr ""

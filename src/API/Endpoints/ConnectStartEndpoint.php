@@ -122,7 +122,7 @@ class ConnectStartEndpoint extends RestController {
 	 * host than the server-side API calls do (local Docker: the API is
 	 * http://app, the browser needs the backend's host URL). Without it the
 	 * popup opens the API URL's root (https://shipbg.com/api/v1 →
-	 * https://shipbg.com), the same host in staging and production.
+	 * https://shipbg.com), the same host everywhere it is deployed.
 	 *
 	 * @return string Root URL without a trailing slash, or '' when no API URL is configured.
 	 */
